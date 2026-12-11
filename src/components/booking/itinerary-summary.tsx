@@ -162,22 +162,29 @@ function CabSummary({ it }: { it: CabIt }) {
   return (
     <>
       <div className="flex items-center gap-4 p-4 sm:p-5">
-        <div className="w-28 shrink-0 rounded-xl bg-gradient-to-br from-brand-50 to-white p-2 sm:w-36">
-          <CabArt category={c.category} />
+        <div className="grid w-28 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-50 to-white p-2 sm:w-36">
+          {c.image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={c.image} alt="" className="h-16 w-auto object-contain" />
+          ) : (
+            <CabArt category={c.category} />
+          )}
         </div>
         <div className="min-w-0">
           <p className="text-xs font-bold uppercase tracking-wide text-accent-600">{TRIP_LABEL[q.tripType]}</p>
           <h3 className="text-lg font-bold text-ink-900">
-            {CAB_LABEL[c.category]} <span className="font-medium text-ink-500">· {c.model}</span>
+            {c.label || CAB_LABEL[c.category]} <span className="font-medium text-ink-500">· {c.model}</span>
           </h3>
           <p className="text-sm text-ink-500">
-            {c.seats} seats · {c.bags} bags · {c.fuel} · {c.vendor}
+            {[`${c.seats} seats`, `${c.bags} bags`, c.fuel, c.vendor].filter(Boolean).join(" · ")}
           </p>
         </div>
       </div>
       <div className="grid gap-px border-t border-ink-100 bg-ink-100 sm:grid-cols-2">
         <Info icon={<Route className="h-4 w-4" />} label="Route" value={`${q.from}${q.to ? ` → ${q.to}` : ""}`} />
-        <Info icon={<CalendarDays className="h-4 w-4" />} label="Pickup" value={`${fmtDate(q.date)}, ${q.time}${q.hours ? ` · ${q.hours} hrs` : ""}`} />
+        <Info icon={<CalendarDays className="h-4 w-4" />} label="Pickup" value={`${fmtDate(q.date)}, ${q.time}${q.hours ? ` · ${q.hours} hrs` : ""} · ${q.pax ?? 1} pax`} />
+        {q.returnDate && <Info icon={<CalendarDays className="h-4 w-4" />} label="Return pickup" value={`${fmtDate(q.returnDate)}, ${q.returnTime ?? q.time}`} />}
+        {it.notes?.flightNo && <Info icon={<Plane className="h-4 w-4" />} label="Flight" value={it.notes.flightNo} />}
       </div>
       <div className="grid gap-3 border-t border-ink-100 p-4 text-xs sm:grid-cols-2 sm:p-5">
         <ul className="space-y-1">
@@ -193,9 +200,13 @@ function CabSummary({ it }: { it: CabIt }) {
               <CircleX className="h-3.5 w-3.5 text-ink-400" /> {x}
             </li>
           ))}
-          <li className="flex items-center gap-1.5 font-semibold text-emerald-700">
-            <BadgeCheck className="h-3.5 w-3.5" /> Free cancellation till {c.freeCancelHours}h before pickup
-          </li>
+          {c.freeCancelHours >= 0 ? (
+            <li className="flex items-center gap-1.5 font-semibold text-emerald-700">
+              <BadgeCheck className="h-3.5 w-3.5" /> Free cancellation {c.freeCancelHours > 0 ? `till ${c.freeCancelHours}h before pickup` : "until pickup"}
+            </li>
+          ) : (
+            <li className="font-semibold text-ink-500">Non-refundable</li>
+          )}
         </ul>
       </div>
     </>
@@ -212,9 +223,12 @@ function InsuranceSummary({ it }: { it: InsIt }) {
           <ShieldCheck className="h-7 w-7" />
         </span>
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-ink-500">{p.insurer}</p>
+          <p className="text-xs font-semibold text-ink-500">{p.product ?? p.insurer}</p>
           <h3 className="text-lg font-bold text-ink-900">{p.name}</h3>
-          <p className="text-sm text-ink-500">Sum insured ₹{p.sumInsured.toLocaleString("en-IN")}</p>
+          <p className="text-sm text-ink-500">
+            {p.sumInsuredLabel ? `In-patient care up to ${p.sumInsuredLabel}` : `Sum insured ₹${p.sumInsured.toLocaleString("en-IN")}`}
+            {p.product ? ` · insured by ${p.insurer}` : ""}
+          </p>
         </div>
       </div>
       <div className="grid gap-px border-t border-ink-100 bg-ink-100 sm:grid-cols-2">
@@ -222,12 +236,13 @@ function InsuranceSummary({ it }: { it: InsIt }) {
         <Info icon={<CalendarDays className="h-4 w-4" />} label="Cover period" value={`${fmtDate(q.startDate)} – ${fmtDate(q.endDate)}`} />
       </div>
       <ul className="grid gap-2 border-t border-ink-100 p-4 text-sm sm:grid-cols-2 sm:p-5">
-        {p.covers.map((c) => (
+        {p.covers.slice(0, 8).map((c) => (
           <li key={c.label} className="flex items-center justify-between gap-3 rounded-lg bg-ink-50 px-3 py-2">
             <span className="text-ink-600">{c.label}</span>
-            <span className="font-semibold text-ink-900">{c.amount}</span>
+            <span className="text-right font-semibold text-ink-900">{c.amount}</span>
           </li>
         ))}
+        {p.covers.length > 8 && <li className="px-1 text-xs text-ink-500 sm:col-span-2">Plus {p.covers.length - 8} more covers{p.extras?.length ? " and 24/7 travel assistance" : ""}. Amounts are per traveller.</li>}
       </ul>
     </>
   );

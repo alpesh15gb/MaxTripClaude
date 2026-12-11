@@ -1,10 +1,12 @@
 "use client";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/format";
 import { tileClass, useDismiss } from "./primitives";
 
 export interface Suggestion {
   value: string;
+  /** Optional supplier id for the picked place. */
+  id?: string;
   title: string;
   subtitle?: string;
   icon?: ReactNode;
@@ -22,6 +24,8 @@ export function TextSuggest({
   className,
   error,
   name,
+  remote,
+  onPick,
 }: {
   label: string;
   icon?: ReactNode;
@@ -33,13 +37,35 @@ export function TextSuggest({
   className?: string;
   error?: string | null;
   name?: string;
+  /** Extra suggestions fetched as the user types (debounced), shown after the local ones. */
+  remote?: (q: string) => Promise<Suggestion[]>;
+  /** Called when a suggestion is chosen (onChange also fires with its value). */
+  onPick?: (s: Suggestion) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
   useDismiss(open, () => setOpen(false), ref);
-  const list = open ? suggest(value) : [];
+  const [fetched, setFetched] = useState<{ q: string; items: Suggestion[] }>({ q: "", items: [] });
+  useEffect(() => {
+    if (!remote || !open || value.trim().length < 3) return;
+    const q = value.trim();
+    const t = setTimeout(() => {
+      remote(q)
+        .then((items) => setFetched({ q, items }))
+        .catch(() => setFetched({ q, items: [] }));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [remote, open, value]);
+  const local = open ? suggest(value) : [];
+  const extra = open && remote && fetched.q === value.trim() ? fetched.items.filter((r) => !local.some((l) => l.value.toLowerCase() === r.value.toLowerCase())) : [];
+  const list = [...local, ...extra].slice(0, 10);
+  const choose = (s: Suggestion) => {
+    onChange(s.value);
+    onPick?.(s);
+    setOpen(false);
+  };
 
   return (
     <div ref={ref} className={cn("relative min-w-0", className)}>
@@ -69,8 +95,7 @@ export function TextSuggest({
               setHi((h) => Math.max(0, h - 1));
             } else if (e.key === "Enter" && hi >= 0) {
               e.preventDefault();
-              onChange(list[hi].value);
-              setOpen(false);
+              choose(list[hi]);
             } else if (e.key === "Escape") setOpen(false);
           }}
           placeholder={placeholder}
@@ -94,10 +119,7 @@ export function TextSuggest({
               aria-selected={i === hi}
               onMouseDown={(e) => e.preventDefault()}
               onMouseEnter={() => setHi(i)}
-              onClick={() => {
-                onChange(s.value);
-                setOpen(false);
-              }}
+              onClick={() => choose(s)}
               className={cn("flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5", i === hi ? "bg-brand-50" : "hover:bg-ink-50")}
             >
               {s.icon && <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-ink-100 text-ink-600">{s.icon}</span>}

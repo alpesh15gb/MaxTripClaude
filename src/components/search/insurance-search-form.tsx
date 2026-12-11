@@ -24,7 +24,7 @@ export function InsuranceSearchForm({ initial, compact }: { initial?: Partial<In
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const today = toDay(new Date());
-  const [trip, setTrip] = useState<InsuranceSearch["tripType"]>(initial?.tripType ?? "INTERNATIONAL");
+  const trip: InsuranceSearch["tripType"] = "INTERNATIONAL";
   const [dest, setDest] = useState(initial?.destination ?? "");
   const [start, setStart] = useState(initial?.startDate && initial.startDate >= today ? initial.startDate : toDay(addDays(new Date(), 7)));
   const [end, setEnd] = useState(initial?.endDate && initial.endDate >= start ? initial.endDate : toDay(addDays(parseDay(start), 6)));
@@ -88,7 +88,7 @@ export function InsuranceSearchForm({ initial, compact }: { initial?: Partial<In
         className={cn("col-span-2", compact ? "md:col-span-1" : "lg:col-span-1")}
       >
         <div className="px-4 py-3">
-          <p className="text-xs text-ink-500">Premiums depend on age. Enter each traveller&apos;s age on the trip start date.</p>
+          <p className="text-xs text-ink-500">Premiums depend on age. Enter each traveller&apos;s age on the trip start date. You&apos;ll add passport details at checkout.</p>
           <ul className="mt-3 space-y-2">
             {ages.map((a, i) => (
               <li key={i} className="flex items-center gap-3">
@@ -138,20 +138,11 @@ export function InsuranceSearchForm({ initial, compact }: { initial?: Partial<In
     </div>
   );
 
+  // TripSafe covers international trips only, so there is no domestic option.
   const tripControl = (
-    <Segmented
-      label="Trip type"
-      size={compact ? "sm" : "md"}
-      value={trip}
-      onChange={(v) => {
-        setTrip(v);
-        setDest("");
-      }}
-      options={[
-        { value: "INTERNATIONAL", label: "International" },
-        { value: "DOMESTIC", label: "Domestic" },
-      ]}
-    />
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1.5 text-xs font-bold text-brand-700">
+      <Globe className="h-3.5 w-3.5" aria-hidden /> International travel insurance by TripSafe
+    </span>
   );
 
   if (compact) {
@@ -179,7 +170,7 @@ export function InsuranceSearchForm({ initial, compact }: { initial?: Partial<In
     <form onSubmit={submit}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         {tripControl}
-        <p className="text-xs font-medium text-ink-500">Cover for medical emergencies, cancellations and lost baggage</p>
+        <p className="text-xs font-medium text-ink-500">Medical cover, trip delays, lost baggage and 24/7 assistance abroad</p>
       </div>
       {tiles}
       {error && <p role="alert" className="mt-3 text-sm font-medium text-rose-600">{error}</p>}

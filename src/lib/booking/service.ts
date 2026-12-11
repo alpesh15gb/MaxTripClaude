@@ -205,7 +205,11 @@ export function validateDetails(it: Itinerary, input: CheckoutInput): string[] {
     if (!t.firstName.trim() || !t.lastName.trim()) errs.push(`Traveller ${i + 1}: first and last name are required.`);
     if (it.kind === "FLIGHT" && it.requires.passport && !t.passportNo && t.type !== "INFANT") errs.push(`Traveller ${i + 1}: passport number is required for this route.`);
     if (it.kind === "FLIGHT" && (t.type !== "ADULT" || it.requires.dob) && !t.dob) errs.push(`Traveller ${i + 1}: date of birth is required.`);
+    if (it.kind === "INSURANCE" && !t.dob) errs.push(`Traveller ${i + 1}: date of birth is required for the policy.`);
+    if (it.kind === "INSURANCE" && !t.passportNo) errs.push(`Traveller ${i + 1}: passport number is required for the policy.`);
   });
+  if (input.cab?.flightNo && !/^[A-Za-z0-9]{2}\s?-?\d{1,5}[A-Za-z]?$/.test(input.cab.flightNo.trim())) errs.push("Enter a valid flight number, e.g. 6E 2134.");
+  if (input.cab?.request && input.cab.request.length > 200) errs.push("Keep the special request under 200 characters.");
   if (input.gst?.number && !/^[0-9]{2}[A-Z0-9]{13}$/.test(input.gst.number.toUpperCase())) errs.push("GSTIN should be 15 characters, e.g. 27ABCDE1234F1Z5.");
   return errs;
 }
@@ -237,9 +241,11 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
   }));
   const addonsTotal = addons.reduce((a, x) => a + x.amount, 0);
   const totals = await recompute(b, { addonsTotal });
+  const notes = it.kind === "CAB" ? { flightNo: input.cab?.flightNo?.trim().toUpperCase() || undefined, request: input.cab?.request?.trim() || undefined } : undefined;
   return db.booking.update({
     where: { id: b.id },
     data: {
+      ...(notes ? { itinerary: JSON.stringify({ ...it, notes }) } : {}),
       travellers: JSON.stringify(travellers),
       addons: JSON.stringify(addons),
       contactName: input.contact.name.trim(),
@@ -417,6 +423,13 @@ async function nextInvoiceNo() {
   return `MTI/${fy}-${String(fy + 1).slice(2)}/${String(n + 1).padStart(6, "0")}`;
 }
 
+const PENDING_TEXT: Record<string, string> = {
+  FLIGHT: "Ticketing in progress with the airline",
+  HOTEL: "Your stay is being confirmed with the hotel",
+  CAB: "Your cab is being confirmed with the operator",
+  INSURANCE: "Your policy is being issued",
+};
+
 /** Books with the supplier after money is secured. Refunds automatically if the supplier fails. */
 export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
   const b = await db.booking.findUnique({ where: { id: bookingId } });
@@ -431,7 +444,14 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
     travellers,
     contact: { email: b.contactEmail ?? "", phone: b.contactPhone ?? "", name: b.contactName ?? "" },
     gst: gst ?? undefined,
-    extra: it.kind === "FLIGHT" ? { firstSegmentId: it.option.segments[0]?.id } : it.kind === "HOTEL" ? { rooms: it.search.rooms.length } : {},
+    extra:
+      it.kind === "FLIGHT"
+        ? { firstSegmentId: it.option.segments[0]?.id }
+        : it.kind === "HOTEL"
+          ? { rooms: it.search.rooms.length }
+          : it.kind === "CAB"
+            ? { cab: it.cab, search: it.search, flightNo: it.notes?.flightNo, request: it.notes?.request }
+            : { plan: it.plan, search: it.search },
   };
   try {
     const provider = it.kind === "FLIGHT" ? flights() : it.kind === "HOTEL" ? hotels() : it.kind === "CAB" ? cabs() : insurance();
@@ -442,10 +462,11 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
       where: { id: b.id },
       data: {
         status: res.status === "PENDING" ? "PENDING_PAYMENT" : "CONFIRMED",
+        supplierRef: res.supplierRef || b.supplierRef,
         pnr: res.pnr ?? res.confirmationNo,
         ticketNumbers: res.ticketNumbers?.join(", "),
         invoiceNo,
-        failureReason: res.status === "PENDING" ? "Ticketing in progress with the airline" : null,
+        failureReason: res.status === "PENDING" ? res.message || PENDING_TEXT[b.product] || "Confirmation in progress with the supplier" : null,
       },
     });
     if (b.promoCode) await db.promoCode.update({ where: { code: b.promoCode }, data: { usedCount: { increment: 1 } } }).catch(() => null);
@@ -482,12 +503,46 @@ export async function cancelBooking(bookingId: string, reason = "Cancelled") {
   const b = await db.booking.findUnique({ where: { id: bookingId } });
   if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
   if (b.status === "CONFIRMED") {
-    const p = b.product === "FLIGHT" ? flights() : b.product === "HOTEL" ? hotels() : null;
+    const p = b.product === "FLIGHT" ? flights() : b.product === "HOTEL" ? hotels() : b.product === "CAB" ? cabs() : null;
     const res = p?.cancel ? await p.cancel(b.supplierRef ?? "") : { ok: true, charges: 0 };
+    if (!res.ok) throw new BookingError(res.message || "The supplier could not cancel this booking. Please contact them directly.", "SUPPLIER");
     const charges = res.charges ?? 0;
     await refundBooking(b.id, `Refund for cancelled booking ${b.ref}`, Math.max(0, b.total - charges - b.convenienceFee - b.gstOnFee));
   }
   return db.booking.update({ where: { id: b.id }, data: { status: "CANCELLED", failureReason: reason } });
+}
+
+/* ---------------- Paid bookings still being confirmed ---------------- */
+
+function paidPending(b: Booking & { payments: { status: string }[] }) {
+  return b.status === "PENDING_PAYMENT" && !!b.invoiceNo && b.payments.some((p) => p.status === "SUCCESS");
+}
+
+/** Admin: the supplier confirmed outside the app (e.g. TripSafe issued on TripJack). Records the reference and confirms. */
+export async function markIssued(bookingId: string, confirmationNo: string) {
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  if (!paidPending(b)) throw new BookingError("Only paid bookings that are still being confirmed can be marked as issued.", "LOCKED");
+  const ref = confirmationNo.trim();
+  if (ref.length < 4) throw new BookingError("Enter the policy or confirmation number.", "VALIDATION");
+  await db.booking.update({ where: { id: b.id }, data: { status: "CONFIRMED", pnr: ref, failureReason: null } });
+  await sendBookingConfirmation(b.id).catch((e) => console.error("confirmation email failed", e));
+  return ref;
+}
+
+/** Admin: asks the supplier again for a booking whose confirmation was pending. */
+export async function recheckSupplier(bookingId: string) {
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  if (!paidPending(b)) throw new BookingError("This booking isn't waiting on the supplier.", "LOCKED");
+  const p = b.product === "CAB" ? cabs() : null;
+  if (!p?.status) throw new BookingError("This supplier can't be re-checked automatically. Confirm it on the supplier's portal, then mark it as issued.", "UNSUPPORTED");
+  const res = await p.status(b.supplierRef ?? "");
+  if (res.status === "CONFIRMED") {
+    await db.booking.update({ where: { id: b.id }, data: { status: "CONFIRMED", pnr: res.confirmationNo ?? b.pnr, failureReason: null } });
+    await sendBookingConfirmation(b.id).catch((e) => console.error("confirmation email failed", e));
+  }
+  return res.status;
 }
 
 /* ---------------- Corporate approvals ---------------- */

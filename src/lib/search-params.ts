@@ -69,18 +69,46 @@ export function hotelSearchQuery(q: HotelSearch) {
 }
 export const hotelSearchUrl = (q: HotelSearch) => `/hotels?${hotelSearchQuery(q)}`;
 
-/* /cabs?type=AIRPORT&from=...&to=...&date=YYYY-MM-DD&time=HH:mm&hours=8 */
+/* /cabs?type=AIRPORT&from=...&fromId=...&to=...&toId=...&date=YYYY-MM-DD&time=HH:mm&ret=YYYY-MM-DD&rtime=HH:mm&hours=8&pax=2 */
 export function parseCabSearch(sp: SP): CabSearch | null {
   const from = get(sp, "from");
   if (!from) return null;
   const type = (["AIRPORT", "ONEWAY", "ROUND", "HOURLY"].includes(get(sp, "type") ?? "") ? get(sp, "type") : "AIRPORT") as CabTripType;
-  const time = /^\d{2}:\d{2}$/.test(get(sp, "time") ?? "") ? get(sp, "time")! : "09:00";
-  return { tripType: type, from, to: get(sp, "to") || undefined, date: futureDay(get(sp, "date"), 1), time, hours: type === "HOURLY" ? int(get(sp, "hours"), 8, 4, 12) : undefined };
+  const hhmm = (v?: string) => (/^\d{2}:\d{2}$/.test(v ?? "") ? v! : undefined);
+  const time = hhmm(get(sp, "time")) ?? "09:00";
+  const date = futureDay(get(sp, "date"), 1);
+  let returnDate: string | undefined;
+  let returnTime: string | undefined;
+  if (type === "ROUND") {
+    const ret = get(sp, "ret");
+    returnDate = isDay(ret) && ret! >= date ? ret! : toDay(addDays(new Date(date), 1));
+    returnTime = hhmm(get(sp, "rtime")) ?? "18:00";
+  }
+  return {
+    tripType: type,
+    from,
+    fromId: get(sp, "fromId") || undefined,
+    to: get(sp, "to") || undefined,
+    toId: get(sp, "toId") || undefined,
+    date,
+    time,
+    returnDate,
+    returnTime,
+    hours: type === "HOURLY" ? int(get(sp, "hours"), 8, 4, 12) : undefined,
+    pax: int(get(sp, "pax"), 1, 1, 10),
+  };
 }
 export function cabSearchUrl(q: CabSearch) {
   const p = new URLSearchParams({ type: q.tripType, from: q.from, date: q.date, time: q.time });
+  if (q.fromId) p.set("fromId", q.fromId);
   if (q.to) p.set("to", q.to);
+  if (q.toId) p.set("toId", q.toId);
+  if (q.tripType === "ROUND" && q.returnDate) {
+    p.set("ret", q.returnDate);
+    if (q.returnTime) p.set("rtime", q.returnTime);
+  }
   if (q.hours) p.set("hours", String(q.hours));
+  if (q.pax && q.pax > 1) p.set("pax", String(q.pax));
   return `/cabs?${p}`;
 }
 
@@ -92,7 +120,7 @@ export function parseInsuranceSearch(sp: SP): InsuranceSearch | null {
   const endRaw = get(sp, "end");
   const endDate = isDay(endRaw) && endRaw! >= startDate ? endRaw! : toDay(addDays(new Date(startDate), 6));
   const ages = (get(sp, "ages") ?? "30").split(",").map(Number).filter((n) => n > 0 && n < 100).slice(0, 9);
-  return { tripType: get(sp, "trip") === "DOMESTIC" ? "DOMESTIC" : "INTERNATIONAL", destination: dest, startDate, endDate, travellers: ages.length || 1, ages: ages.length ? ages : [30] };
+  return { tripType: "INTERNATIONAL", destination: dest, startDate, endDate, travellers: ages.length || 1, ages: ages.length ? ages : [30] };
 }
 export function insuranceSearchUrl(q: InsuranceSearch) {
   return `/insurance?${new URLSearchParams({ trip: q.tripType, dest: q.destination, start: q.startDate, end: q.endDate, ages: q.ages.join(",") })}`;

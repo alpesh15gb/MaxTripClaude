@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { mockFlights } from "@/lib/providers/mock/flights";
 import { mockGateway, signSandboxToken } from "@/lib/payments/mock";
 import {
-  applyPromo, approveBooking, cancelBooking, createFlightDraft, handlePaymentResult, rejectBooking, saveDetails, startCheckout,
+  applyPromo, approveBooking, cancelBooking, createCabDraft, createFlightDraft, createInsuranceDraft, handlePaymentResult, markIssued, rejectBooking, saveDetails, startCheckout,
 } from "@/lib/booking/service";
 import type { FlightSearch } from "@/lib/providers/types";
 import { toDay, addDays } from "@/lib/format";
@@ -177,5 +177,40 @@ describe("corporate booking", () => {
     const c = await db.company.findUniqueOrThrow({ where: { id: companyId } });
     expect(c.walletBalance).toBeGreaterThan(after);
     expect((await db.booking.findUniqueOrThrow({ where: { id: b.id } })).status).toBe("CANCELLED");
+  });
+});
+
+describe("Cab and insurance bookings (sandbox)", () => {
+  async function pay(id: string) {
+    await startCheckout(id, "http://localhost:3000");
+    const p = await db.payment.findFirstOrThrow({ where: { bookingId: id }, orderBy: { createdAt: "desc" } });
+    await payCallback(p.merchantTxnId, p.amount, "SENT_FOR_CAPTURE");
+    return db.booking.findUniqueOrThrow({ where: { id } });
+  }
+
+  it("books a cab with the flight number and request saved", async () => {
+    const s = { tripType: "AIRPORT" as const, from: "Indira Gandhi International Airport (DEL)", to: "Connaught Place, New Delhi", date: day(12), time: "10:30" };
+    const { mockCabs } = await import("@/lib/providers/mock/cabs-insurance");
+    const option = (await mockCabs.search(s))[0];
+    let b = await createCabDraft({ channel: "B2C" }, s, option.id);
+    b = await saveDetails(b.id, { travellers: [traveller], contact, cab: { flightNo: "AI 101", request: "Child seat please" } });
+    expect(JSON.parse(b.itinerary).notes).toEqual({ flightNo: "AI 101", request: "Child seat please" });
+    const done = await pay(b.id);
+    expect(done.status).toBe("CONFIRMED");
+    expect(`${done.supplierRef} ${done.pnr}`).toMatch(/TJS/);
+  });
+
+  it("needs passport and date of birth for TripSafe, then issues a policy", async () => {
+    const s = { tripType: "INTERNATIONAL" as const, destination: "Europe", startDate: day(40), endDate: day(49), travellers: 1, ages: [34] };
+    let b = await createInsuranceDraft({ channel: "B2C" }, s, "GOLD_PLUS");
+    await expect(saveDetails(b.id, { travellers: [traveller], contact })).rejects.toThrow(/passport number is required/);
+    b = await saveDetails(b.id, { travellers: [{ ...traveller, dob: "1992-04-02", passportNo: "Z1234567" }], contact });
+    const done = await pay(b.id);
+    expect(done.status).toBe("CONFIRMED");
+    expect(done.pnr).toMatch(/^TSSBX/);
+  });
+
+  it("lets the admin record a policy issued by hand", async () => {
+    await expect(markIssued("missing-id", "TS123")).rejects.toThrow();
   });
 });

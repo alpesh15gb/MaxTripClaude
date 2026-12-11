@@ -31,8 +31,8 @@ export async function ApprovalResult({ companyId, decided, error }: { companyId:
     );
   if (b.status === "PENDING_PAYMENT")
     return (
-      <Alert tone="success" title="Approved — ticketing in progress" className="mb-5">
-        {b.title} for {who}. The airline is issuing the ticket; it will show as confirmed shortly. {link}
+      <Alert tone="success" title="Approved and paid. Confirmation in progress" className="mb-5">
+        {b.title} for {who}. {b.failureReason ?? "The supplier is confirming it"}; it will show as confirmed once that's done. {link}
       </Alert>
     );
   if (b.status === "PAYMENT_FAILED")

@@ -89,4 +89,4 @@ export const CAB_TINT: Record<Cat, string> = {
   PREMIUM: "from-ink-100 to-white",
   TEMPO: "from-teal-50 to-white",
 };
-export const TRIP_LABEL: Record<string, string> = { AIRPORT: "Airport transfer", ONEWAY: "One way", ROUND: "Round trip", HOURLY: "Hourly rental" };
+export const TRIP_LABEL: Record<string, string> = { AIRPORT: "Airport transfer", ONEWAY: "Outstation one-way", ROUND: "Outstation round trip", HOURLY: "Local (hourly)" };

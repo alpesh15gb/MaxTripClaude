@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Check, HeartPulse, Minus, PlaneTakeoff, ShieldCheck, Luggage, Users, CalendarDays, Globe2, FileText, Clock } from "lucide-react";
+import { Check, HeartPulse, Minus, PlaneTakeoff, ShieldCheck, Luggage, Users, CalendarDays, Globe2, Headset, Smartphone, BadgeCheck } from "lucide-react";
+import { ASSISTANCE, DISCLAIMER } from "@/lib/providers/tripsafe/plans";
 import { InsuranceSearchForm } from "@/components/search/insurance-search-form";
 import { ProductHero, ResultsBar } from "@/components/booking/product-hero";
 import { StartBookingButton } from "@/components/checkout/start-booking-button";
@@ -37,7 +38,11 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
     userId: actor.userId,
     detail: `${plans.length} plans`,
   });
-  const labels = [...new Set(plans.flatMap((p) => p.covers.map((c) => c.label)))];
+  const richest = [...plans].sort((a, b) => b.covers.length - a.covers.length)[0];
+  const labels = [...new Set([...(richest?.covers.map((c) => c.label) ?? []), ...plans.flatMap((p) => p.covers.map((c) => c.label))])];
+  const deductible = (l: string) => plans.flatMap((p) => p.covers).find((c) => c.label === l)?.deductible;
+  const hasDeductibles = plans.some((p) => p.covers.some((c) => c.deductible));
+  const extras = plans[0]?.extras ?? [];
   const searchJson = JSON.stringify(q);
 
   return (
@@ -52,7 +57,7 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
           <>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.14em] text-accent-600">{q.tripType === "INTERNATIONAL" ? "International trip" : "Domestic trip"}</p>
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-accent-600">{plans[0]?.product ?? "International trip"}</p>
                 <h1 className="text-xl font-extrabold tracking-tight text-ink-900 sm:text-2xl">Plans for your trip to {q.destination}</h1>
               </div>
               <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-600">
@@ -61,7 +66,7 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
               </div>
             </div>
 
-            <ul className="mt-6 grid gap-5 lg:grid-cols-3 lg:items-stretch">
+            <ul className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:items-stretch">
               {plans.map((p, i) => (
                 <li key={p.id} className={cn("animate-fade-up", p.recommended ? "lg:-my-2" : "")} style={{ animationDelay: `${i * 60}ms` }}>
                   <PlanCard p={p} price={prices[i]} travellers={q.travellers} searchJson={searchJson} />
@@ -72,62 +77,94 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
             <section className="mt-10 overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft">
               <div className="border-b border-ink-100 px-5 py-4">
                 <h2 className="text-lg font-bold text-ink-900">Compare what&apos;s covered</h2>
-                <p className="text-sm text-ink-500">Maximum benefit per traveller. Policy wording applies.</p>
+                <p className="text-sm text-ink-500">Maximum benefit per traveller{plans[0]?.sumInsuredLabel ? ", in US dollars" : ""}. Policy wording applies.</p>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-sm">
+                <table className="w-full min-w-[960px] text-sm">
                   <thead>
                     <tr className="bg-ink-50 text-left">
-                      <th scope="col" className="px-5 py-3 font-semibold text-ink-500">Benefit</th>
+                      <th scope="col" className="sticky left-0 bg-ink-50 px-5 py-3 font-semibold text-ink-500">Benefit</th>
                       {plans.map((p) => (
-                        <th key={p.id} scope="col" className={cn("px-5 py-3 font-bold text-ink-900", p.recommended && "bg-brand-50 text-brand-800")}>
+                        <th key={p.id} scope="col" className={cn("px-4 py-3 font-bold text-ink-900", p.recommended && "bg-brand-50 text-brand-800")}>
                           {p.name}
                         </th>
                       ))}
+                      {hasDeductibles && <th scope="col" className="px-4 py-3 font-semibold text-ink-500">Deductible</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-ink-100">
-                    <tr>
-                      <th scope="row" className="px-5 py-3 text-left font-medium text-ink-700">Sum insured</th>
-                      {plans.map((p) => (
-                        <td key={p.id} className={cn("px-5 py-3 font-bold text-ink-900 tabular", p.recommended && "bg-brand-50/50")}>{lakh(p.sumInsured)}</td>
-                      ))}
-                    </tr>
+                    {!plans[0]?.sumInsuredLabel && (
+                      <tr>
+                        <th scope="row" className="px-5 py-3 text-left font-medium text-ink-700">Sum insured</th>
+                        {plans.map((p) => (
+                          <td key={p.id} className={cn("px-5 py-3 font-bold text-ink-900 tabular", p.recommended && "bg-brand-50/50")}>{lakh(p.sumInsured)}</td>
+                        ))}
+                      </tr>
+                    )}
                     {labels.map((l) => (
                       <tr key={l}>
-                        <th scope="row" className="px-5 py-3 text-left font-medium text-ink-700">{l}</th>
+                        <th scope="row" className="sticky left-0 bg-white px-5 py-3 text-left font-medium text-ink-700">{l}</th>
                         {plans.map((p) => {
                           const c = p.covers.find((x) => x.label === l);
                           const has = c && c.amount !== "—";
                           return (
-                            <td key={p.id} className={cn("px-5 py-3", p.recommended && "bg-brand-50/50")}>
+                            <td key={p.id} className={cn("px-4 py-3", p.recommended && "bg-brand-50/50")}>
                               {has ? (
-                                <span className="inline-flex items-center gap-1.5 font-semibold text-ink-800"><Check className="h-4 w-4 text-emerald-600" /> {c!.amount}</span>
+                                <span className="inline-flex items-start gap-1.5 font-semibold text-ink-800"><Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> {c!.amount}</span>
                               ) : (
                                 <span className="inline-flex items-center text-ink-300"><Minus className="h-4 w-4" aria-hidden /><span className="sr-only">Not included</span></span>
                               )}
                             </td>
                           );
                         })}
+                        {hasDeductibles && <td className="px-4 py-3 text-ink-500">{deductible(l) ?? "–"}</td>}
                       </tr>
                     ))}
                     <tr>
-                      <th scope="row" className="px-5 py-3 text-left font-medium text-ink-700">Insurer</th>
+                      <th scope="row" className="sticky left-0 bg-white px-5 py-3 text-left font-medium text-ink-700">Insurer</th>
                       {plans.map((p) => (
-                        <td key={p.id} className={cn("px-5 py-3 text-ink-600", p.recommended && "bg-brand-50/50")}>{p.insurer}</td>
+                        <td key={p.id} className={cn("px-4 py-3 text-ink-600", p.recommended && "bg-brand-50/50")}>{p.insurer}</td>
                       ))}
+                      {hasDeductibles && <td />}
                     </tr>
                     <tr>
-                      <th scope="row" className="px-5 py-3 text-left font-medium text-ink-700">Premium (all travellers)</th>
+                      <th scope="row" className="sticky left-0 bg-white px-5 py-3 text-left font-medium text-ink-700">Price (all travellers)</th>
                       {plans.map((p, i) => (
-                        <td key={p.id} className={cn("px-5 py-3 text-base font-extrabold text-ink-900 tabular", p.recommended && "bg-brand-50/50")}>{money(prices[i])}</td>
+                        <td key={p.id} className={cn("px-4 py-3 text-base font-extrabold text-ink-900 tabular", p.recommended && "bg-brand-50/50")}>{money(prices[i])}</td>
                       ))}
+                      {hasDeductibles && <td />}
                     </tr>
                   </tbody>
                 </table>
               </div>
             </section>
-            <p className="mt-4 text-center text-xs text-ink-500">Premiums include GST. The policy is issued by the insurer named above; MaxTravel acts as a facilitator.</p>
+            {extras.length > 0 && (
+              <section className="mt-6 grid gap-5 lg:grid-cols-2">
+                <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
+                  <h2 className="text-lg font-bold text-ink-900">Included with every plan</h2>
+                  <ul className="mt-3 space-y-2.5">
+                    {extras.map((x) => (
+                      <li key={x} className="flex items-start gap-2.5 text-sm text-ink-700">
+                        <BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" /> {x}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
+                  <h2 className="text-lg font-bold text-ink-900">24/7 assistance abroad</h2>
+                  <ul className="mt-3 grid gap-x-4 gap-y-2 text-sm text-ink-700 sm:grid-cols-2">
+                    {ASSISTANCE.map((x) => (
+                      <li key={x} className="flex items-start gap-2">
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> {x}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+            )}
+            <p className="mx-auto mt-5 max-w-3xl text-center text-xs leading-relaxed text-ink-500">
+              {plans[0]?.product ? DISCLAIMER : "The policy is issued by the insurer named above."} MaxTravel arranges the policy on your behalf.
+            </p>
           </>
         )}
       </div>
@@ -146,11 +183,11 @@ function PlanCard({ p, price, travellers, searchJson }: { p: InsurancePlan; pric
       {p.recommended && (
         <span className="absolute -top-3 left-6 rounded-full bg-gradient-to-r from-brand-600 to-brand-500 px-3 py-1 text-xs font-bold text-white shadow-glow">Recommended</span>
       )}
-      <p className="text-xs font-semibold text-ink-500">{p.insurer}</p>
+      <p className="text-xs font-semibold text-ink-500">{p.product ?? p.insurer}</p>
       <h2 className="mt-1 text-xl font-extrabold tracking-tight text-ink-900">{p.name}</h2>
       <div className="mt-4 rounded-2xl bg-ink-50 p-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Sum insured</p>
-        <p className="text-2xl font-extrabold text-ink-900 tabular">{lakh(p.sumInsured)}</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">{p.sumInsuredLabel ? "In-patient care, per traveller" : "Sum insured"}</p>
+        <p className="text-2xl font-extrabold text-ink-900 tabular">{p.sumInsuredLabel ?? lakh(p.sumInsured)}</p>
       </div>
       <ul className="mt-5 flex-1 space-y-2.5">
         {p.highlights.map((h) => (
@@ -167,7 +204,7 @@ function PlanCard({ p, price, travellers, searchJson }: { p: InsurancePlan; pric
           <div>
             <p className="text-3xl font-extrabold tracking-tight text-ink-900 tabular">{money(price)}</p>
             <p className="text-xs text-ink-500">
-              {travellers > 1 ? `${money(price / travellers)} per traveller · ` : ""}incl. GST
+              {travellers > 1 ? `for ${travellers} travellers` : "for 1 traveller"}
             </p>
           </div>
         </div>
@@ -189,10 +226,10 @@ function PlanCard({ p, price, travellers, searchJson }: { p: InsurancePlan; pric
 
 function Landing() {
   const why = [
-    { icon: HeartPulse, t: "Medical emergencies", d: "Cashless hospitalisation abroad and in India." },
-    { icon: PlaneTakeoff, t: "Trip cancellation & delay", d: "Get your non-refundable costs back." },
-    { icon: Luggage, t: "Baggage & passport loss", d: "Compensation and help replacing documents." },
-    { icon: Globe2, t: "Worldwide assistance", d: "24x7 helpline wherever you are." },
+    { icon: HeartPulse, t: "Medical emergencies", d: "In-patient and outpatient care abroad, plus medical evacuation." },
+    { icon: PlaneTakeoff, t: "Trip cancellation & delay", d: "Cover for cancellations, delays and missed connections." },
+    { icon: Luggage, t: "Baggage & passport loss", d: "Compensation for lost or delayed bags and lost passports." },
+    { icon: Globe2, t: "Worldwide assistance", d: "24/7 help from Across Assist, wherever you are." },
   ];
   return (
     <div className="min-h-dvh bg-ink-50 pb-20">
@@ -201,10 +238,10 @@ function Landing() {
         icon={<ShieldCheck className="h-3.5 w-3.5" />}
         title={
           <>
-            Travel worry-free, <span className="text-accent-300">from ₹49</span>
+            Travel abroad with <span className="text-accent-300">peace of mind</span>
           </>
         }
-        sub="Compare plans from trusted insurers in seconds. Instant policy by email — no medical tests, no paperwork."
+        sub="Six TripSafe plans insured by Aditya Birla Health Insurance, with 24/7 assistance wherever you are. No medical check-ups."
       >
         <InsuranceSearchForm />
       </ProductHero>
@@ -221,9 +258,9 @@ function Landing() {
           ))}
         </ul>
         <div className="mt-6 flex flex-col gap-4 rounded-3xl border border-ink-100 bg-white p-6 shadow-soft sm:flex-row sm:items-center">
-          <div className="flex items-center gap-3 text-sm text-ink-600"><FileText className="h-5 w-5 text-brand-600" /> Policy document emailed instantly</div>
-          <div className="flex items-center gap-3 text-sm text-ink-600"><Clock className="h-5 w-5 text-brand-600" /> Claims settled in as little as 7 days</div>
-          <div className="flex items-center gap-3 text-sm text-ink-600"><ShieldCheck className="h-5 w-5 text-brand-600" /> IRDAI-registered insurers</div>
+          <div className="flex items-center gap-3 text-sm text-ink-600"><Smartphone className="h-5 w-5 text-brand-600" /> Free data eSIM in 72 countries</div>
+          <div className="flex items-center gap-3 text-sm text-ink-600"><Headset className="h-5 w-5 text-brand-600" /> A dedicated team for claims support</div>
+          <div className="flex items-center gap-3 text-sm text-ink-600"><ShieldCheck className="h-5 w-5 text-brand-600" /> IRDAI-registered insurer</div>
         </div>
       </section>
     </div>

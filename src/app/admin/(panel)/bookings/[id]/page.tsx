@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
+  BadgeCheck,
   ArrowRight,
   Ban,
   BedDouble,
@@ -30,7 +31,7 @@ import { marginOf, PRODUCT_SINGULAR, REFUND_MARK, signed, STAGE_LABEL } from "@/
 import { Badge, buttonClass } from "@/components/ui";
 import { ConfirmAction } from "@/components/admin/client";
 import { Dl, PageHeader, Panel, ProductIcon, StageDots, StatusBadge } from "@/components/admin/ui";
-import { cancelBookingAction, markRefundDoneAction, resendConfirmationAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
+import { cancelBookingAction, markIssuedAction, markRefundDoneAction, recheckSupplierAction, resendConfirmationAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -66,6 +67,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
   const heldPayment = b.payments.some((p) => p.status === "SUCCESS");
   const refundVerified = (b.failureReason ?? "").includes(REFUND_MARK);
   const canCancel = !["CANCELLED", "REJECTED", "FAILED"].includes(b.status);
+  const awaitingSupplier = b.status === "PENDING_PAYMENT" && !!b.invoiceNo && heldPayment;
 
   // Status timeline
   const events: Ev[] = [{ at: b.createdAt, title: "Booking created", sub: `${b.channel === "CORPORATE" ? "Corporate" : "B2C"} · ${PRODUCT_SINGULAR[b.product]}`, tone: "brand", icon: <CircleDot className="h-3.5 w-3.5" /> }];
@@ -122,6 +124,33 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 confirmLabel="Send email"
               >
                 <Mail className="h-4 w-4" /> Resend confirmation
+              </ConfirmAction>
+            )}
+            {awaitingSupplier && b.product === "CAB" && (
+              <ConfirmAction
+                action={recheckSupplierAction}
+                fields={{ id: b.id }}
+                title="Check with the supplier again?"
+                body={`We'll ask TripJack for the latest status of ${b.supplierRef ?? "this booking"}. If it's confirmed, the customer gets their confirmation email.`}
+                confirmLabel="Check now"
+              >
+                <RefreshCw className="h-4 w-4" /> Check status
+              </ConfirmAction>
+            )}
+            {awaitingSupplier && (
+              <ConfirmAction
+                action={markIssuedAction}
+                fields={{ id: b.id }}
+                title={b.product === "INSURANCE" ? "Mark the TripSafe policy as issued?" : "Mark as confirmed by the supplier?"}
+                body={
+                  b.product === "INSURANCE"
+                    ? "Issue the policy on TripJack first, then enter the TripSafe ID here. The customer is emailed their confirmation."
+                    : "Use this once the supplier has confirmed outside the app. Enter their confirmation number; the customer is emailed their confirmation."
+                }
+                confirmLabel="Mark as issued"
+                reason={{ label: b.product === "INSURANCE" ? "TripSafe ID" : "Confirmation number", placeholder: b.product === "INSURANCE" ? "e.g. the TripSafe ID from TripJack" : "e.g. PNR or supplier reference" }}
+              >
+                <BadgeCheck className="h-4 w-4" /> Mark as issued
               </ConfirmAction>
             )}
             {b.status === "FAILED" && (
@@ -457,6 +486,8 @@ function ContactItem({ icon, label, value, href }: { icon: React.ReactNode; labe
   );
 }
 
+const CAB_TRIP_NAME: Record<string, string> = { AIRPORT: "Airport transfer", ONEWAY: "Outstation one-way", ROUND: "Outstation round trip", HOURLY: "Local (hourly)" };
+
 function ItineraryView({ it }: { it: Itinerary }) {
   if (it.kind === "FLIGHT") {
     const pax = it.search.pax;
@@ -565,7 +596,8 @@ function ItineraryView({ it }: { it: Itinerary }) {
               {it.search.to ? ` → ${it.search.to}` : ""}
             </p>
             <p className="text-sm text-ink-500">
-              {it.cab.model} · {it.cab.category.toLowerCase()} · {it.cab.seats} seats
+              {it.cab.label ? `${it.cab.label} · ` : ""}
+              {it.cab.model} · {it.cab.seats} seats
             </p>
           </div>
         </div>
@@ -574,10 +606,14 @@ function ItineraryView({ it }: { it: Itinerary }) {
             cols={3}
             items={[
               ["Pickup", `${fmtDate(it.search.date)}, ${it.search.time}`],
-              ["Trip type", it.search.tripType.charAt(0) + it.search.tripType.slice(1).toLowerCase()],
+              ...(it.search.returnDate ? [["Return pickup", `${fmtDate(it.search.returnDate)}, ${it.search.returnTime ?? it.search.time}`] as [string, string]] : []),
+              ["Trip type", CAB_TRIP_NAME[it.search.tripType] ?? it.search.tripType],
+              ["Passengers", String(it.search.pax ?? 1)],
               ["Distance", `${it.cab.distanceKm} km · ~${minutesToDuration(it.cab.durationMin)}`],
-              ["Vendor", it.cab.vendor],
-              ["Free cancellation", `Up to ${it.cab.freeCancelHours}h before`],
+              ["Supplier", it.cab.vendor],
+              ["Free cancellation", it.cab.freeCancelHours >= 0 ? `Up to ${it.cab.freeCancelHours}h before` : "Non-refundable"],
+              ...(it.notes?.flightNo ? [["Flight", it.notes.flightNo] as [string, string]] : []),
+              ...(it.notes?.request ? [["Special request", it.notes.request] as [string, string]] : []),
               ["Includes", it.cab.inclusions.slice(0, 3).join(", ")],
             ]}
           />
@@ -594,7 +630,8 @@ function ItineraryView({ it }: { it: Itinerary }) {
         <div>
           <p className="font-bold text-ink-900">{it.plan.name}</p>
           <p className="text-sm text-ink-500">
-            {it.plan.insurer} · sum insured {money(it.plan.sumInsured)}
+            {it.plan.product ? `${it.plan.product} · ` : ""}
+            {it.plan.insurer} · in-patient cover {it.plan.sumInsuredLabel ?? money(it.plan.sumInsured)}
           </p>
         </div>
       </div>

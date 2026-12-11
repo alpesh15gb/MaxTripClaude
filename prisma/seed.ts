@@ -4,7 +4,8 @@ import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { mockFlights } from "../src/lib/providers/mock/flights";
 import { mockHotels } from "../src/lib/providers/mock/hotels";
-import { mockCabs, mockInsurance } from "../src/lib/providers/mock/cabs-insurance";
+import { mockCabs } from "../src/lib/providers/mock/cabs-insurance";
+import { DEFAULT_RATE_CARD, tripsafePlans } from "../src/lib/providers/tripsafe/plans";
 import { CITIES, isDomestic } from "../src/lib/providers/mock/data";
 import { computeTotal } from "../src/lib/pricing/engine";
 import { rng, pick, between } from "../src/lib/providers/mock/rng";
@@ -193,17 +194,17 @@ async function main() {
       subtitle = `${cab.model} · ${fmtDate(search.date)}, ${search.time}`;
       itinerary = { kind: "CAB", search, cab };
       travellers = [t0];
-      extra = { pnr: `CB${between(r, 1000000, 9999999)}` };
+      extra = { pnr: `TJS${between(r, 1000000000, 9999999999)}` };
     } else {
       const search = { tripType: "INTERNATIONAL" as const, destination: pick(r, ["Dubai", "Singapore", "Thailand", "Europe (Schengen)"]), startDate: toDay(travel), endDate: toDay(addDays(travel, 6)), travellers: 1, ages: [32] };
-      const plans = await mockInsurance.quote(search);
-      const plan = plans[between(r, 0, 2)];
+      const plans = tripsafePlans(DEFAULT_RATE_CARD, search);
+      const plan = plans[between(r, 0, 4)];
       net = plan.premium;
       title = `${plan.name} · ${search.destination}`;
       subtitle = `${plan.insurer} · ${fmtDate(search.startDate)} – ${fmtDate(search.endDate)} · 1 traveller`;
       itinerary = { kind: "INSURANCE", search, plan };
       travellers = [t0];
-      extra = { pnr: `POL${between(r, 1000000000, 9999999999)}` };
+      extra = { pnr: `TSSBX${between(r, 1000000000, 9999999999)}` };
     }
     const pct = kind === "FLIGHT" ? 0.03 : kind === "HOTEL" ? 0.08 : kind === "CAB" ? 0.1 : 0.15;
     const markup = Math.round(net * (corp ? pct / 2 : pct));

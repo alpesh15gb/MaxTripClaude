@@ -21,8 +21,8 @@ import { cn, fmtDate, fmtDateTime, money, safeJson } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Your booking", robots: { index: false } };
 
-const REF_LABEL: Record<string, string> = { FLIGHT: "PNR", HOTEL: "Confirmation no.", CAB: "Booking ID", INSURANCE: "Policy no." };
-const DOC_LABEL: Record<string, string> = { FLIGHT: "e-ticket", HOTEL: "hotel voucher", CAB: "driver & cab details", INSURANCE: "policy document" };
+const REF_LABEL: Record<string, string> = { FLIGHT: "PNR", HOTEL: "Confirmation no.", CAB: "Booking ID", INSURANCE: "TripSafe ID" };
+const DOC_LABEL: Record<string, string> = { FLIGHT: "e-ticket", HOTEL: "hotel voucher", CAB: "booking confirmation", INSURANCE: "booking confirmation" };
 const METHOD_LABEL: Record<string, string> = { CARD: "Card", UPI: "UPI", NETBANKING: "Net banking" };
 
 function paymentLabel(p?: Payment) {
@@ -31,6 +31,13 @@ function paymentLabel(p?: Payment) {
   if (p.provider === "CREDIT") return { icon: Building2, t: "Company credit line" };
   return { icon: CreditCard, t: `${p.method ? METHOD_LABEL[p.method] ?? p.method : "Online payment"} via PayGlocal${p.provider === "MOCK" ? " (sandbox)" : ""}` };
 }
+
+const ISSUING_TITLE: Record<string, string> = {
+  FLIGHT: "Your ticket is being issued",
+  HOTEL: "Your stay is being confirmed",
+  CAB: "Your cab is being confirmed",
+  INSURANCE: "Your policy is being issued",
+};
 
 export default async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -296,9 +303,9 @@ function Hero({ b, firstName, violations, latest, supportPhone }: { b: B; firstN
         <div className="container-page relative">
           <HeroHead
             icon={<Loader2 className="h-8 w-8 animate-spin" />}
-            eyebrow={ticketing ? "Almost there" : "Payment pending"}
-            title={ticketing ? "Your ticket is being issued" : "We're confirming your payment"}
-            sub={ticketing ? `${b.failureReason}. This usually takes a few minutes — we'll email you as soon as it's done.` : "This page updates automatically. If you closed the payment window, you can continue where you left off."}
+            eyebrow={ticketing ? "Payment received" : "Payment pending"}
+            title={ticketing ? ISSUING_TITLE[b.product] ?? "Your booking is being confirmed" : "We're confirming your payment"}
+            sub={ticketing ? `${b.failureReason}. We'll email you as soon as it's done, and this page updates by itself.` : "This page updates automatically. If you closed the payment window, you can continue where you left off."}
           />
           {confirming && latest?.redirectUrl && (
             <div className="mt-6">

@@ -6,7 +6,7 @@ Travel booking platform for MaxTravel: a customer website, an admin panel and a 
 - **Admin panel** (`/admin`): dashboard, all bookings (filters, CSV export, cancel and refund, retry supplier, resend confirmation), abandoned carts and funnels (where each shopper left off, with a copy-ready recovery message), promo codes, markup rules with a price tester, convenience fees and GST, customers, corporate accounts (approve sign-ups, wallet top-ups, credit limits), settings.
 - **Corporate portal** (`/corporate`): company sign-up, travel policy, employees (single and bulk import), approvals, bookings on behalf of employees, wallet or credit billing, reports with CSV export.
 
-Suppliers: **TripJack** for flights and hotels, **PayGlocal** for payments. Everything also runs in a built-in **sandbox mode** with realistic data, so the whole app works before API keys arrive.
+Suppliers: **TripJack** for flights, hotels and cabs (Cabs API v2), **TripSafe by TripJack** for travel insurance, **PayGlocal** for payments. Everything also runs in a built-in **sandbox mode** with realistic data, so the whole app works before API keys arrive.
 
 ## Quick start
 
@@ -50,12 +50,12 @@ In sandbox mode the payment step opens MaxTravel's own test page (`/pay/sandbox/
 Key folders:
 
 - `src/app/(site)`: customer pages. `src/app/admin`: admin panel. `src/app/corporate`: corporate portal.
-- `src/lib/providers`: `mock/` sandbox adapters and `tripjack/` live adapters. Switch with `SUPPLIER_MODE`.
+- `src/lib/providers`: `mock/` sandbox adapters, `tripjack/` live adapters (flights, hotels, `cabs.ts`) and `tripsafe/` (insurance plans and rate card). Switch with `SUPPLIER_MODE`.
 - `src/lib/payments`: `payglocal.ts` (live) and `mock.ts` (sandbox). Switch with `PAYMENT_MODE`.
 - `src/lib/booking/service.ts`: the booking lifecycle (draft, traveller details, promo, approval, payment, supplier booking, invoice, automatic refund if the supplier fails, cancellation).
 - `src/lib/pricing`: markup rules, convenience fee, GST and promo maths (pure functions, unit tested).
 - `src/lib/funnel.ts`: tracks each shopper's furthest step for the abandoned-cart view.
-- `docs/`: notes on the TripJack and PayGlocal APIs gathered during the build.
+- `docs/`: notes on the TripJack, TripJack Cabs, TripSafe and PayGlocal APIs gathered during the build.
 
 ### Booking lifecycle
 
@@ -74,9 +74,10 @@ The most specific markup rule wins (company > airline/city > route > cabin/stars
 2. **App settings.** Set `APP_URL` to the public https address (used for payment callbacks and email links) and `AUTH_SECRET` to a long random string.
 3. **TripJack.** Get the API key from TripJack and ask them to whitelist the server's outbound IP. Set `SUPPLIER_MODE=tripjack`, `TRIPJACK_API_KEY`, and `TRIPJACK_BASE_URL` (test first, then production). TripJack's documentation is partner-only, so the request and response mapping in `src/lib/providers/tripjack/` follows their published samples and must be checked against the test environment before launch (see `docs/tripjack-api.md`, items marked unverified).
 4. **PayGlocal.** From the PayGlocal dashboard get the merchant id, the two key ids and the key files. Put the files in `keys/` (git-ignored) or pass them as `PAYGLOCAL_PRIVATE_KEY_PEM` / `PAYGLOCAL_PUBLIC_KEY_PEM`. Set `PAYMENT_MODE=payglocal` and `PAYGLOCAL_BASE_URL` (UAT first, then production). Register `https://<your-domain>/api/payments/callback` as the callback URL and `https://<your-domain>/api/payments/webhook` as the webhook. Successful payments are always re-checked with PayGlocal's status API before a ticket is issued.
-5. **Cabs and insurance.** These use the built-in sandbox adapters (`src/lib/providers/mock/cabs-insurance.ts`) because TripJack's API coverage for them is not confirmed. Plug a real partner in by implementing `CabProvider` / `InsuranceProvider` and returning it from `src/lib/providers/index.ts`.
-6. **Email.** Set `SMTP_URL` and `MAIL_FROM` to send booking confirmations (and enable "Resend confirmation" in the admin panel).
-7. **Business details.** Replace the placeholder seller GSTIN and address on the invoice (`src/app/(site)/booking/[id]/invoice`), the support phone and email in Admin → Settings, and the hotel/cab photos if real ones are available. Have finance confirm that GST is charged on markup plus convenience fee.
+5. **Cabs.** Built on the TripJack Cabs API v2 (`src/lib/providers/tripjack/cabs.ts`, notes in `docs/tripjack-cabs-api.md`). It switches with `SUPPLIER_MODE` like flights and hotels. Set `TRIPJACK_CABS_BASE_URL`, `TRIPJACK_CABS_API_KEY` (or reuse `TRIPJACK_API_KEY`) and the agent id, email and phone TripJack gives you. Bookings are paid from the TripJack wallet, so keep it topped up. Run TripJack's UAT test cases and keep the JSON logs: TripJack needs them for go-live certification. Confirm in UAT that `netAmount` and `grossAmount` are sent the way TripJack expects. The cab-with-flight ("embedded") API is not used.
+6. **Insurance (TripSafe).** TripJack's TripSafe documents list the six plans and their covers but have no booking API and no prices. The plans are in `src/lib/providers/tripsafe/plans.ts`. Enter TripJack's TripSafe rates in **Admin → Insurance rates** and tick "confirmed"; live mode hides insurance until then. A paid policy shows as being issued: issue it on TripJack, then open the booking in Admin and use **Mark as issued** with the TripSafe ID, which emails the customer. TripSafe is international only, and needs each traveller's passport number and date of birth.
+7. **Email.** Set `SMTP_URL` and `MAIL_FROM` to send booking confirmations (and enable "Resend confirmation" in the admin panel).
+8. **Business details.** Replace the placeholder seller GSTIN and address on the invoice (`src/app/(site)/booking/[id]/invoice`), the support phone and email in Admin → Settings, and the hotel/cab photos if real ones are available. Have finance confirm that GST is charged on markup plus convenience fee.
 
 ## Known limits
 

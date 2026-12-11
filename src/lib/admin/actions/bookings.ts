@@ -1,6 +1,6 @@
 "use server";
 import { db } from "@/lib/db";
-import { cancelBooking, fulfill } from "@/lib/booking/service";
+import { cancelBooking, fulfill, markIssued, recheckSupplier } from "@/lib/booking/service";
 import { fmtDateTime } from "@/lib/format";
 import { sendBookingConfirmation } from "@/lib/email";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
@@ -71,6 +71,30 @@ export async function resendConfirmationAction(_p: R, fd: FormData): Promise<R> 
     if (!b || b.status !== "CONFIRMED") return { ok: false, message: "Only confirmed bookings can be re-sent." };
     const r = await sendBookingConfirmation(id);
     return r.sent ? { ok: true, message: `Confirmation sent to ${b.contactEmail}.` } : { ok: false, message: r.reason };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}
+
+export async function markIssuedAction(_p: R, fd: FormData): Promise<R> {
+  try {
+    await assertAdmin();
+    const id = String(fd.get("id"));
+    const ref = await markIssued(id, String(fd.get("reason") ?? ""));
+    refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
+    return { ok: true, message: `Marked as issued with ${ref}. The customer has been sent the confirmation.` };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}
+
+export async function recheckSupplierAction(_p: R, fd: FormData): Promise<R> {
+  try {
+    await assertAdmin();
+    const id = String(fd.get("id"));
+    const status = await recheckSupplier(id);
+    refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
+    return status === "CONFIRMED" ? { ok: true, message: "The supplier has confirmed it. The customer has been sent the confirmation." } : { ok: false, message: "The supplier still shows it as pending. Try again in a few minutes." };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }

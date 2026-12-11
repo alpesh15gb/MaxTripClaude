@@ -172,31 +172,59 @@ export interface HotelReview {
 
 /* ---------------- Cabs ---------------- */
 
+/** AIRPORT = airport transfer, ONEWAY/ROUND = outstation, HOURLY = local (within the city). */
 export type CabTripType = "AIRPORT" | "ONEWAY" | "ROUND" | "HOURLY";
 export interface CabSearch {
   tripType: CabTripType;
   from: string;
   to?: string;
+  /** Supplier place ids picked from the suggestion list (TripJack google-places ids). */
+  fromId?: string;
+  toId?: string;
   date: string;
   time: string; // HH:mm
+  /** Round trips: date and time of the return pickup. */
   returnDate?: string;
+  returnTime?: string;
   hours?: number;
+  /** Passengers, 1 to 10. */
+  pax?: number;
+}
+export interface CabPolicyRule {
+  /** Refund applies when cancelled at least this many hours before pickup. */
+  minHours: number;
+  refundPercentage: number;
+  description: string;
 }
 export interface CabOption {
+  /** Stable across searches (vehicle type, category and vendor), so a re-quote can find it again. */
   id: string;
   category: "HATCHBACK" | "SEDAN" | "SUV" | "PREMIUM" | "TEMPO";
+  /** Supplier's own label, e.g. "Standard Sedan". */
+  label?: string;
   model: string;
   seats: number;
   bags: number;
-  fuel: string;
+  fuel?: string;
+  /** Net fare for the whole trip (both legs on a round trip). */
   total: number;
+  taxes?: number;
+  onwardFare?: number;
+  returnFare?: number;
   distanceKm: number;
   durationMin: number;
   inclusions: string[];
   exclusions: string[];
-  rating: number;
+  rating?: number;
   freeCancelHours: number;
+  cancellation?: CabPolicyRule[];
+  waitingTime?: string;
+  meetAndGreet?: string;
+  terms?: string[];
   vendor: string;
+  image?: string;
+  /** Supplier references needed to book this quote. Opaque to the UI. */
+  quote?: Record<string, unknown>;
 }
 
 /* ---------------- Insurance ---------------- */
@@ -212,11 +240,18 @@ export interface InsuranceSearch {
 export interface InsurancePlan {
   id: string;
   insurer: string;
+  /** Product / programme name shown above the plan name, e.g. "TripSafe by TripJack". */
+  product?: string;
   name: string;
+  /** In INR unless sumInsuredLabel is set. */
   sumInsured: number;
+  /** Display value when cover is in another currency, e.g. "$50,000". */
+  sumInsuredLabel?: string;
   premium: number; // total for all travellers, net
   highlights: string[];
-  covers: { label: string; amount: string }[];
+  covers: { label: string; amount: string; deductible?: string }[];
+  /** Services included with the plan beyond the insurance covers. */
+  extras?: string[];
   recommended?: boolean;
 }
 
@@ -270,10 +305,19 @@ export interface HotelProvider {
   book(r: BookRequest): Promise<BookResult>;
   cancel?(supplierRef: string): Promise<{ ok: boolean; charges?: number; message?: string }>;
 }
+export interface PlaceSuggestion {
+  id: string;
+  label: string;
+}
 export interface CabProvider {
   name: string;
   search(q: CabSearch): Promise<CabOption[]>;
   book(r: BookRequest): Promise<BookResult>;
+  /** Address autocomplete for pickup and drop. */
+  places?(query: string): Promise<PlaceSuggestion[]>;
+  cancel?(supplierRef: string): Promise<{ ok: boolean; charges?: number; refund?: number; message?: string }>;
+  /** Re-reads a booking from the supplier (used when confirmation was still pending). */
+  status?(supplierRef: string): Promise<BookResult>;
 }
 export interface InsuranceProvider {
   name: string;

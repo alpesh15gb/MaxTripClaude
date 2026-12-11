@@ -11,6 +11,7 @@ import {
   Menu,
   Search,
   Settings,
+  ShieldCheck,
   ShoppingCart,
   SlidersHorizontal,
   Ticket,
@@ -45,6 +46,7 @@ function navGroups(c: Counts): { title: string; items: NavItem[] }[] {
       items: [
         { href: "/admin/promos", label: "Promo codes", icon: BadgePercent },
         { href: "/admin/markups", label: "Margins & markups", icon: SlidersHorizontal },
+        { href: "/admin/insurance", label: "Insurance rates", icon: ShieldCheck },
       ],
     },
     {

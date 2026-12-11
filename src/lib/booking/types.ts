@@ -25,8 +25,14 @@ export type Itinerary =
       priceChanged?: { from: number; to: number };
     }
   | { kind: "HOTEL"; search: HotelSearch; hotel: HotelSummary; room: RoomOption; cancellation: string; nights: number; priceChanged?: { from: number; to: number } }
-  | { kind: "CAB"; search: CabSearch; cab: CabOption }
+  | { kind: "CAB"; search: CabSearch; cab: CabOption; notes?: CabNotes }
   | { kind: "INSURANCE"; search: InsuranceSearch; plan: InsurancePlan };
+
+/** Extra details a cab operator needs: flight number for airport pickups, and a special request. */
+export interface CabNotes {
+  flightNo?: string;
+  request?: string;
+}
 
 export interface SelectedAddon {
   traveller: number;
@@ -43,6 +49,7 @@ export interface CheckoutInput {
   contact: { name: string; email: string; phone: string };
   addons?: SelectedAddon[];
   gst?: { number: string; name: string; email: string; phone: string; address: string } | null;
+  cab?: CabNotes;
 }
 
 export const STATUS_LABEL: Record<string, string> = {

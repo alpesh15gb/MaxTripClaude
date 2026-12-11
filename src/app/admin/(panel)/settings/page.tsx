@@ -1,4 +1,5 @@
-import { Check, CircleAlert, CreditCard, Plane, Webhook, X } from "lucide-react";
+import { Car, Check, CircleAlert, CreditCard, Plane, Webhook, X } from "lucide-react";
+import { loadRateCard } from "@/lib/providers/tripsafe";
 import { supplierMode } from "@/lib/providers";
 import { paymentMode } from "@/lib/payments";
 import { getSettings } from "@/lib/pricing";
@@ -23,6 +24,9 @@ export default async function SettingsPage() {
   const secretOk = set("AUTH_SECRET") && (process.env.AUTH_SECRET ?? "").length >= 32 && !/^dev-secret/.test(process.env.AUTH_SECRET ?? "");
   const appUrlHttps = (process.env.APP_URL ?? "").startsWith("https://");
   const sqlite = (process.env.DATABASE_URL ?? "file:").startsWith("file:");
+  const rateCard = await loadRateCard();
+  const cabsTest = /apitest|uat|sandbox/i.test(process.env.TRIPJACK_CABS_BASE_URL || "apitest");
+  const cabsKey = set("TRIPJACK_CABS_API_KEY") || set("TRIPJACK_API_KEY");
 
   const groups: { title: string; icon: React.ReactNode; vars: { k: string; ok: boolean; note?: string }[] }[] = [
     {
@@ -44,6 +48,17 @@ export default async function SettingsPage() {
       ],
     },
     {
+      title: "TripJack Cabs",
+      icon: <Car className="h-4 w-4" />,
+      vars: [
+        { k: "TRIPJACK_CABS_BASE_URL", ok: set("TRIPJACK_CABS_BASE_URL"), note: cabsTest ? "Test environment" : "Production" },
+        { k: "TRIPJACK_CABS_API_KEY", ok: cabsKey, note: set("TRIPJACK_CABS_API_KEY") ? undefined : "Falls back to TRIPJACK_API_KEY" },
+        { k: "TRIPJACK_CABS_AGENT_ID", ok: set("TRIPJACK_CABS_AGENT_ID") },
+        { k: "TRIPJACK_CABS_AGENT_EMAIL", ok: set("TRIPJACK_CABS_AGENT_EMAIL") },
+        { k: "TRIPJACK_CABS_AGENT_PHONE", ok: set("TRIPJACK_CABS_AGENT_PHONE") },
+      ],
+    },
+    {
       title: "PayGlocal (payments)",
       icon: <CreditCard className="h-4 w-4" />,
       vars: [
@@ -61,6 +76,8 @@ export default async function SettingsPage() {
   const checklist = [
     { t: "TripJack live API key added and SUPPLIER_MODE=tripjack", ok: supplier === "TRIPJACK" },
     { t: "TripJack base URL points to production", ok: supplier === "TRIPJACK" && !tjTest },
+    { t: "TripJack Cabs key, agent details and production URL set", ok: supplier === "TRIPJACK" && cabsKey && set("TRIPJACK_CABS_AGENT_ID") && !cabsTest },
+    { t: "TripSafe rates confirmed in Insurance rates", ok: rateCard.confirmed },
     { t: "PayGlocal merchant ID, key IDs and keys configured, PAYMENT_MODE=payglocal", ok: payment === "PAYGLOCAL" },
     { t: "PayGlocal base URL points to production", ok: payment === "PAYGLOCAL" && !pgTest },
     { t: "Callback & webhook URLs shared with PayGlocal support", ok: null },
@@ -83,7 +100,7 @@ export default async function SettingsPage() {
           live={supplier === "TRIPJACK"}
           liveText={tjTest ? "Live API · test environment" : "Live API · production"}
           mockText="Sandbox data — realistic, deterministic results. No real tickets are issued."
-          extra="Cabs and insurance use the built-in sandbox partner until a provider is confirmed."
+          extra="Flights, hotels and cabs switch together. TripSafe insurance is priced from Insurance rates and issued on TripJack."
         />
         <ModeCard
           icon={<CreditCard className="h-5 w-5" />}
@@ -97,7 +114,7 @@ export default async function SettingsPage() {
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
         <div className="space-y-5 xl:col-span-2">
           <Panel title="Environment variables" sub="✓ set · ✗ missing. Values are hidden.">
-            <div className="grid gap-5 md:grid-cols-3">
+            <div className="grid gap-5 md:grid-cols-2 2xl:grid-cols-4">
               {groups.map((g) => (
                 <div key={g.title}>
                   <p className="mb-2 flex items-center gap-2 text-sm font-bold text-ink-800">

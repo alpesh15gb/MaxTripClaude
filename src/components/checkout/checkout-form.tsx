@@ -1,7 +1,7 @@
 "use client";
 // Checkout: traveller + contact + GST details on the left, live fare summary + promo + CTA on the right.
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, BadgeCheck, Building2, Headset, Lock, Mail, Phone, ShieldCheck, User, Wallet, Zap, Luggage, Utensils, CreditCard, ChevronUp } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Building2, Car, Headset, Lock, Mail, Phone, ShieldCheck, User, Wallet, Zap, Luggage, Utensils, CreditCard, ChevronUp } from "lucide-react";
 import { submitCheckoutAction, type ActionState } from "@/app/actions/booking";
 import type { CheckoutInput, Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
 import { Alert, Button, Field, Input, Select } from "@/components/ui";
@@ -88,8 +88,11 @@ export function CheckoutForm(props: {
 }) {
   const { bookingId, it, prices, slots, corporate, travelDate } = props;
   const isFlight = it.kind === "FLIGHT";
-  const needDob = (t: { type: Traveller["type"] }) => isFlight && (t.type !== "ADULT" || it.requires.dob);
-  const needPassport = (t: { type: Traveller["type"] }) => isFlight && it.requires.passport && t.type !== "INFANT";
+  const isInsurance = it.kind === "INSURANCE";
+  // International insurance policies are issued against each traveller's passport and date of birth.
+  const needDob = (t: { type: Traveller["type"] }) => isInsurance || (isFlight && (t.type !== "ADULT" || it.requires.dob));
+  const needPassport = (t: { type: Traveller["type"] }) => isInsurance || (isFlight && it.requires.passport && t.type !== "INFANT");
+  const [cabNotes, setCabNotes] = useState(() => (it.kind === "CAB" ? { flightNo: it.notes?.flightNo ?? "", request: it.notes?.request ?? "" } : { flightNo: "", request: "" }));
 
   const [travellers, setTravellers] = useState<Traveller[]>(() =>
     slots.map((s, i) => {
@@ -171,6 +174,7 @@ export function CheckoutForm(props: {
     contact: { name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone.replace(/\D/g, "") },
     addons: selectedAddons,
     gst: gstOn ? { ...gst, number: gst.number.trim().toUpperCase() } : null,
+    cab: it.kind === "CAB" ? { flightNo: cabNotes.flightNo.trim() || undefined, request: cabNotes.request.trim() || undefined } : undefined,
   };
 
   function validate() {
@@ -190,6 +194,7 @@ export function CheckoutForm(props: {
           else if (s.type === "INFANT" && age >= 2) e[`t${i}.dob`] = "Infants must be under 2 on the travel date";
           else if (s.type === "CHILD" && (age < 2 || age > 11)) e[`t${i}.dob`] = "Children must be 2–11 years on the travel date";
           else if (s.type === "ADULT" && age < 12) e[`t${i}.dob`] = "Adults must be 12 or older";
+          else if (isInsurance && s.age != null && Math.abs(age - s.age) > 1) e[`t${i}.dob`] = `This makes the traveller ${age}, but the quote was for age ${s.age}. Search again with the right age.`;
         }
       }
       if (needPassport(s)) {
@@ -199,6 +204,7 @@ export function CheckoutForm(props: {
         else if (t.passportExpiry <= travelDate) e[`t${i}.passportExpiry`] = "Passport must be valid beyond your travel date";
       }
     });
+    if (cabNotes.flightNo.trim() && !/^[A-Za-z0-9]{2}\s?-?\d{1,5}[A-Za-z]?$/.test(cabNotes.flightNo.trim())) e["cab.flightNo"] = "Enter a flight number like 6E 2134";
     if (!contact.name.trim()) e["contact.name"] = "Enter a contact name";
     if (!/^\S+@\S+\.\S+$/.test(contact.email.trim())) e["contact.email"] = "Enter a valid email address";
     if (!/^[6-9]\d{9}$/.test(contact.phone.replace(/\D/g, ""))) e["contact.phone"] = "Enter a valid 10-digit mobile number";
@@ -240,7 +246,7 @@ export function CheckoutForm(props: {
   const walletPay = isCorp && corporate.billingMode !== "CARD" && !payByCard;
   const cta = isCorp && corporate.needsApproval ? "Send for approval" : walletPay ? (corporate!.billingMode === "WALLET" ? "Confirm & charge wallet" : "Confirm & bill credit line") : "Continue to payment";
   const pendingCta = isCorp && corporate.needsApproval ? "Sending…" : walletPay ? "Confirming…" : "Taking you to payment…";
-  const baseLabel = it.kind === "FLIGHT" ? "Base fare & taxes" : it.kind === "HOTEL" ? `Room charges & taxes${props.nights ? ` (${props.nights} night${props.nights > 1 ? "s" : ""})` : ""}` : it.kind === "CAB" ? "Cab fare" : "Premium incl. GST";
+  const baseLabel = it.kind === "FLIGHT" ? "Base fare & taxes" : it.kind === "HOTEL" ? `Room charges & taxes${props.nights ? ` (${props.nights} night${props.nights > 1 ? "s" : ""})` : ""}` : it.kind === "CAB" ? "Cab fare" : "Insurance premium";
 
   const fareRows = (
     <dl className="space-y-2.5 text-sm">
@@ -326,7 +332,7 @@ export function CheckoutForm(props: {
         )}
 
         {/* Travellers */}
-        <Section icon={<User className="h-4 w-4" />} title="Traveller details" sub={isFlight ? "Enter names exactly as they appear on government ID." : "We'll share these with the property / partner."}>
+        <Section icon={<User className="h-4 w-4" />} title="Traveller details" sub={isFlight || isInsurance ? "Enter names exactly as they appear on the passport or government ID." : "We'll share these with the property / partner."}>
           <div className="space-y-5">
             {travellers.map((t, i) => {
               const s = slots[i];
@@ -416,6 +422,27 @@ export function CheckoutForm(props: {
             })}
           </div>
         </Section>
+
+        {it.kind === "CAB" && (
+          <Section icon={<Car className="h-4 w-4" />} title="Ride details" sub="Optional. Shared with the driver.">
+            <div className="grid gap-3 sm:grid-cols-[220px_1fr]">
+              {it.search.tripType === "AIRPORT" && (
+                <Field label="Flight number (for airport pickups)" error={errors["cab.flightNo"]}>
+                  <Input
+                    data-err="cab.flightNo"
+                    value={cabNotes.flightNo}
+                    onChange={(e) => (setCabNotes({ ...cabNotes, flightNo: e.target.value.toUpperCase().slice(0, 9) }), clearErr("cab.flightNo"))}
+                    placeholder="e.g. 6E 2134"
+                    aria-invalid={!!errors["cab.flightNo"]}
+                  />
+                </Field>
+              )}
+              <Field label="Special request">
+                <Input value={cabNotes.request} onChange={(e) => setCabNotes({ ...cabNotes, request: e.target.value.slice(0, 200) })} placeholder="e.g. Child seat, extra luggage" />
+              </Field>
+            </div>
+          </Section>
+        )}
 
         {/* Contact */}
         <Section icon={<Mail className="h-4 w-4" />} title="Contact details" sub="Your e-ticket / voucher and updates go here.">
