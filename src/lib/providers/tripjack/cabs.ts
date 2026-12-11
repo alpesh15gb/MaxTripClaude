@@ -1,0 +1,352 @@
+// TripJack Cabs API v2 adapter (docs/tripjack-cabs-api.md, from "Cabs API Documentation - v2").
+// Flow: place search -> lat/long -> /cabs/v2/quotes -> /cabs/v2/booking -> /cabs/v1/payment/create
+// (debits the MaxTravel TripJack wallet) -> /cabs/v1/booking/details. Cancellation goes through
+// /cabs/v1/amendment. Base URL and key come from env; nothing is hard-coded.
+import { SupplierError } from "../types";
+import type { BookResult, CabOption, CabPolicyRule, CabProvider, CabSearch, PlaceSuggestion } from "../types";
+
+const BASE = () => (process.env.TRIPJACK_CABS_BASE_URL || "https://apitest-cabs.tripjack.com").replace(/\/$/, "");
+const KEY = () => process.env.TRIPJACK_CABS_API_KEY || process.env.TRIPJACK_API_KEY;
+
+type Envelope<T> = { success?: boolean; message?: string; data?: T; error?: { code?: string; message?: string } | string; errorCode?: string; status?: number };
+
+export async function tjCabs<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = 40000): Promise<T> {
+  const key = KEY();
+  if (!key) throw new SupplierError("TRIPJACK_CABS_API_KEY is not set", "CONFIG");
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${BASE()}${path}`, {
+      method,
+      headers: { "Content-Type": "application/json", apikey: key },
+      body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
+      signal: ctrl.signal,
+      cache: "no-store",
+    });
+    const json = (await res.json().catch(() => ({}))) as Envelope<T>;
+    if (!res.ok || json.success === false) {
+      const err = typeof json.error === "object" ? json.error : undefined;
+      const msg = err?.message || json.message || (typeof json.error === "string" ? json.error : "") || `TripJack cabs error ${res.status}`;
+      throw new SupplierError(msg, err?.code || json.errorCode || `HTTP_${res.status}`, json);
+    }
+    return json.data as T;
+  } catch (e) {
+    if (e instanceof SupplierError) throw e;
+    if ((e as Error).name === "AbortError") throw new SupplierError("TripJack cabs timed out", "TIMEOUT");
+    throw new SupplierError(`TripJack cabs request failed: ${(e as Error).message}`, "NETWORK");
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/* ---------------- Locations ---------------- */
+
+export interface TjLocation {
+  type: "location";
+  displayAddress: string;
+  lat: string;
+  long: string;
+  address: { city?: string; country?: string; postalCode?: string; subLocality?: string };
+}
+
+const locCache = new Map<string, { at: number; loc: TjLocation }>();
+
+async function places(input: string): Promise<PlaceSuggestion[]> {
+  if (input.trim().length < 2) return [];
+  const d = await tjCabs<{ places?: { id: string; displayLabel?: string; name?: string; value?: string; order?: number }[] }>("POST", "/cabs/v1/google-places", { input: input.trim() });
+  return (d?.places ?? [])
+    .slice()
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((p) => ({ id: p.value || p.id, label: p.displayLabel || p.name || "" }))
+    .filter((p) => p.id && p.label);
+}
+
+async function resolve(label: string, placeId?: string): Promise<TjLocation> {
+  const cacheKey = placeId || `q:${label.toLowerCase()}`;
+  const hit = locCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.loc;
+  let id = placeId;
+  let display = label;
+  if (!id) {
+    const first = (await places(label))[0];
+    if (!first) throw new SupplierError(`We couldn't find "${label}". Pick a place from the suggestions.`, "PLACE_NOT_FOUND");
+    id = first.id;
+    display = first.label;
+  }
+  const d = await tjCabs<{ location?: { lat: number; lng: number }; address?: { city?: string; country?: string; postalCode?: string } }>("POST", "/cabs/v1/get-lat-long", { placeId: id });
+  if (!d?.location) throw new SupplierError(`We couldn't locate "${label}".`, "PLACE_NOT_FOUND");
+  const loc: TjLocation = {
+    type: "location",
+    displayAddress: display,
+    lat: String(d.location.lat),
+    long: String(d.location.lng),
+    address: { city: d.address?.city, country: d.address?.country, postalCode: d.address?.postalCode },
+  };
+  locCache.set(cacheKey, { at: Date.now(), loc });
+  return loc;
+}
+
+/* ---------------- Quotes ---------------- */
+
+interface TjQuote {
+  vendorId: number | string;
+  vehicleCategoryId?: number | string;
+  vehicleTypeId?: number | string;
+  quotationId: string;
+  quoteChildId: string;
+  fareBreakup?: { onwardFare?: number; backwardFare?: number; totalFare?: number; onwardTax?: number; backwardTax?: number; totalTax?: number };
+  benefits?: string[];
+  policies?: {
+    amendmentPolicy?: string;
+    cancellationPolicy?: CabPolicyRule[];
+    inclusions?: string[];
+    exclusions?: string[];
+    baggagePolicy?: string[];
+    waitingTime?: string;
+    termsAndPolicies?: string[];
+    meetAndGreet?: string[];
+  };
+  paxCount?: number;
+  luggageCount?: number;
+  model?: string;
+}
+interface TjVehicleGroup {
+  vehicleType: string;
+  vehicleCategory?: string;
+  label?: string;
+  modelName?: string | null;
+  paxCapacity?: string | number;
+  luggageCapacity?: string | number;
+  vehicleImages?: string[];
+  similarType?: string;
+  quotes: TjQuote[];
+}
+interface TjQuoteData {
+  journeyInfo: { journeyType: string; tripType: string; pickupDateTime: string; returnDateTime?: string; distance?: string; duration?: number; journeyLeg?: string };
+  routeDetails: { isDomestic?: boolean; origin: TjLocation; destination: TjLocation };
+  quotesInfo?: TjVehicleGroup[];
+}
+
+export const JOURNEY: Record<CabSearch["tripType"], string> = { AIRPORT: "airport_transfer", ONEWAY: "outstation", ROUND: "outstation", HOURLY: "local" };
+
+export function categoryOf(g: Pick<TjVehicleGroup, "vehicleType" | "vehicleCategory" | "label">): CabOption["category"] {
+  const t = `${g.vehicleType} ${g.vehicleCategory ?? ""} ${g.label ?? ""}`.toLowerCase();
+  if (/tempo|traveller|van|bus|coach|minibus/.test(t)) return "TEMPO";
+  if (/premium|luxury|executive|limo|business|first/.test(t)) return "PREMIUM";
+  if (/suv|muv|innova|ertiga|xl/.test(t)) return "SUV";
+  if (/hatch|mini|compact/.test(t)) return "HATCHBACK";
+  return "SEDAN";
+}
+
+const num = (v: unknown, d = 0) => {
+  const n = typeof v === "number" ? v : parseFloat(String(v ?? ""));
+  return Number.isFinite(n) ? n : d;
+};
+const slug = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+/** Turns a /cabs/v2/quotes response into normalised cab options. Exported for tests. */
+export function mapQuotes(d: TjQuoteData): CabOption[] {
+  const distanceKm = Math.round(num(String(d.journeyInfo?.distance ?? "").replace(/[^\d.]/g, "")));
+  const durationMin = Math.round(num(d.journeyInfo?.duration));
+  const out: CabOption[] = [];
+  for (const g of d.quotesInfo ?? []) {
+    for (const q of g.quotes ?? []) {
+      const fb = q.fareBreakup ?? {};
+      const total = num(fb.totalFare, num(fb.onwardFare) + num(fb.backwardFare));
+      if (!total) continue;
+      const rules = (q.policies?.cancellationPolicy ?? []).slice().sort((a, b) => b.minHours - a.minHours);
+      const fullRefund = rules.filter((r) => num(r.refundPercentage) >= 100).sort((a, b) => a.minHours - b.minHours)[0];
+      out.push({
+        id: [slug(g.vehicleType), slug(g.vehicleCategory), slug(q.vendorId)].join("|"),
+        category: categoryOf(g),
+        label: g.label || [g.vehicleCategory, g.vehicleType].filter(Boolean).join(" "),
+        model: g.similarType || g.modelName || q.model || g.vehicleType,
+        seats: num(q.paxCount, num(g.paxCapacity, 4)),
+        bags: num(q.luggageCount, num(g.luggageCapacity, 2)),
+        total: Math.round(total),
+        taxes: fb.totalTax != null ? num(fb.totalTax) : undefined,
+        onwardFare: fb.onwardFare != null ? num(fb.onwardFare) : undefined,
+        returnFare: fb.backwardFare != null ? num(fb.backwardFare) : undefined,
+        distanceKm,
+        durationMin,
+        inclusions: [...(q.policies?.inclusions ?? []), ...(q.benefits ?? [])],
+        exclusions: q.policies?.exclusions ?? [],
+        freeCancelHours: fullRefund ? fullRefund.minHours : -1,
+        cancellation: rules.length ? rules : undefined,
+        waitingTime: q.policies?.waitingTime,
+        meetAndGreet: q.policies?.meetAndGreet?.[0],
+        terms: [...(q.policies?.baggagePolicy ?? []), ...(q.policies?.termsAndPolicies ?? []), ...(q.policies?.amendmentPolicy ? [q.policies.amendmentPolicy] : [])],
+        vendor: "TripJack Cabs",
+        image: g.vehicleImages?.[0]?.replace(/\s+/g, ""),
+        quote: {
+          quotationId: q.quotationId,
+          quoteChildId: q.quoteChildId,
+          vendorId: q.vendorId,
+          vehicleType: g.vehicleType,
+          vehicleCategory: g.vehicleCategory,
+          paxCount: num(q.paxCount, num(g.paxCapacity)),
+          luggageCount: num(q.luggageCount, num(g.luggageCapacity)),
+          totalFare: total,
+          totalTax: num(fb.totalTax),
+          journeyInfo: d.journeyInfo,
+          routeDetails: d.routeDetails,
+        },
+      });
+    }
+  }
+  return out;
+}
+
+const when = (date: string, time: string) => `${date} ${time}`;
+
+export async function quoteRequest(q: CabSearch) {
+  const origin = await resolve(q.from, q.fromId);
+  // Local (hourly) trips have no drop point; TripJack still expects a destination, so use the pickup.
+  const destination = q.tripType === "HOURLY" || !q.to ? origin : await resolve(q.to, q.toId);
+  const round = q.tripType === "ROUND";
+  return {
+    pickupDate: when(q.date, q.time),
+    ...(round && q.returnDate ? { returnDate: when(q.returnDate, q.returnTime || q.time) } : {}),
+    origin,
+    destination,
+    journeyType: JOURNEY[q.tripType],
+    tripType: round ? "roundtrip" : "oneway",
+    ...(q.tripType === "HOURLY" && q.hours ? { durationInMinutes: q.hours * 60 } : {}),
+    passengers: Math.min(10, Math.max(1, q.pax ?? 1)),
+    quoteFilter: { paxCount: Math.min(10, Math.max(1, q.pax ?? 1)) },
+  };
+}
+
+/* ---------------- Booking ---------------- */
+
+interface TjBooking {
+  id: string;
+  status?: string;
+  totalPrice?: number;
+  paymentStatus?: string;
+  trackingLink?: string;
+}
+interface TjBookingDetail {
+  order?: { bookingId: string; status?: string; paymentStatus?: string; amount?: number; trackingLink?: string; rideStatus?: string };
+}
+
+const agent = () => ({
+  id: process.env.TRIPJACK_CABS_AGENT_ID,
+  email: process.env.TRIPJACK_CABS_AGENT_EMAIL,
+  phone: process.env.TRIPJACK_CABS_AGENT_PHONE,
+});
+
+function intlPhone(p: string) {
+  const d = p.replace(/\D/g, "");
+  if (d.length === 10) return `+91${d}`;
+  return d.startsWith("+") ? d : `+${d}`;
+}
+
+const asNumberIfNumeric = (v: string | undefined) => (v && /^\d+$/.test(v) ? Number(v) : v);
+
+async function details(bookingId: string): Promise<BookResult> {
+  const list = await tjCabs<TjBookingDetail[]>("GET", `/cabs/v1/booking/details?bookingIds=${encodeURIComponent(bookingId)}`);
+  const o = list?.[0]?.order;
+  const paid = o?.status === "PAYMENT_SUCCESS" || o?.paymentStatus === "SUCCESS";
+  if (o?.status && /CANCEL|FAIL/.test(o.status)) return { ok: false, supplierRef: bookingId, status: "FAILED", message: `TripJack reports the cab booking as ${o.status.toLowerCase().replace(/_/g, " ")}` };
+  return {
+    ok: true,
+    supplierRef: bookingId,
+    status: paid ? "CONFIRMED" : "PENDING",
+    confirmationNo: bookingId,
+    message: paid ? undefined : "Your cab is being confirmed with the operator",
+  };
+}
+
+export const tripjackCabs: CabProvider = {
+  name: "TRIPJACK",
+  places,
+  async search(q) {
+    const body = await quoteRequest(q);
+    const d = await tjCabs<TjQuoteData>("POST", "/cabs/v2/quotes", body);
+    const pax = q.pax ?? 1;
+    return mapQuotes(d).filter((c) => c.seats >= pax);
+  },
+  async book(req): Promise<BookResult> {
+    const cab = (req.extra?.cab ?? null) as CabOption | null;
+    const quote = cab?.quote as
+      | { quotationId: string; quoteChildId: string; vendorId: number | string; vehicleType: string; vehicleCategory?: string; paxCount: number; luggageCount: number; totalFare: number; totalTax: number; journeyInfo: TjQuoteData["journeyInfo"]; routeDetails: TjQuoteData["routeDetails"] }
+      | undefined;
+    if (!quote) throw new SupplierError("This cab quote is missing its supplier reference. Please search again.", "QUOTE_MISSING");
+    const a = agent();
+    if (!a.id || !a.email || !a.phone) throw new SupplierError("TRIPJACK_CABS_AGENT_ID, _AGENT_EMAIL and _AGENT_PHONE must be set to book cabs", "CONFIG");
+    const lead = req.travellers[0];
+    const flightNo = typeof req.extra?.flightNo === "string" ? req.extra.flightNo : undefined;
+    const body = {
+      journeyInfo: quote.journeyInfo,
+      routeDetail: quote.routeDetails,
+      addons: [],
+      quotationInfo: {
+        vehicleType: quote.vehicleType,
+        vehicleCategory: quote.vehicleCategory,
+        quoteId: quote.quotationId,
+        childQuoteId: quote.quoteChildId,
+        paxCount: quote.paxCount,
+        luggageCount: quote.luggageCount,
+        vendorId: quote.vendorId,
+      },
+      pricingInfo: {
+        // TripJack's sample sends the pre-tax amount as netAmount and the all-in fare as grossAmount.
+        netAmount: (quote.totalFare - quote.totalTax).toFixed(2),
+        addonsPrice: "0.00",
+        agentMarkup: 0,
+        agentMarkupSplitup: { onwardJourneyMarkup: 0, returnJourneyMarkup: 0 },
+        grossAmount: quote.totalFare.toFixed(2),
+      },
+      passengerDetail: {
+        firstName: lead?.firstName ?? req.contact.name.split(" ")[0],
+        lastName: lead?.lastName ?? (req.contact.name.split(" ").slice(1).join(" ") || "."),
+        email: req.contact.email,
+        phone: intlPhone(req.contact.phone),
+        ...(flightNo ? { flightDetails: { number: flightNo.toUpperCase().replace(/\s+/g, "") } } : {}),
+      },
+      serviceRequest: typeof req.extra?.request === "string" ? req.extra.request : "",
+      consent: "yes",
+      agentEmail: a.email,
+      agentPhone: a.phone,
+      agentId: asNumberIfNumeric(a.id),
+      vendorId: quote.vendorId,
+    };
+    const created = await tjCabs<TjBooking>("POST", "/cabs/v2/booking", body);
+    if (!created?.id) throw new SupplierError("TripJack did not return a cab booking id");
+    const price = num(created.totalPrice, quote.totalFare);
+    if (price > req.amount + 1) {
+      return { ok: false, supplierRef: created.id, status: "FAILED", message: `The cab fare changed from ₹${req.amount} to ₹${price}. You have not been charged for the cab.` };
+    }
+    await tjCabs("POST", "/cabs/v1/payment/create", {
+      amount: price,
+      payUserId: String(a.id),
+      paymentMedium: "WALLET",
+      bookingId: created.id,
+      opType: "DEBIT",
+      product: "CAB",
+      transactionType: "PAID_FOR_ORDER",
+    });
+    try {
+      return await details(created.id);
+    } catch {
+      // Payment went through; confirmation can be re-read later from the admin panel.
+      return { ok: true, supplierRef: created.id, status: "PENDING", confirmationNo: created.id, message: "Your cab is being confirmed with the operator" };
+    }
+  },
+  status: details,
+  async cancel(supplierRef) {
+    const q = await tjCabs<{ amendment?: { refundAmount?: number; amountPaid?: number; description?: string } }>(
+      "GET",
+      `/cabs/v1/amendment?bookingId=${encodeURIComponent(supplierRef)}&type=CANCELLATION`,
+    );
+    const r = await tjCabs<{ amendStatus?: string; refundAmount?: number; amountPaid?: number; description?: string }>("POST", "/cabs/v1/amendment", {
+      bookingId: supplierRef,
+      amendmentType: "CANCELLATION",
+    });
+    const paid = num(r?.amountPaid, num(q?.amendment?.amountPaid));
+    const refund = num(r?.refundAmount, num(q?.amendment?.refundAmount));
+    const ok = !r?.amendStatus || r.amendStatus === "SUCCESS";
+    return { ok, refund, charges: Math.max(0, paid - refund), message: r?.description ?? q?.amendment?.description };
+  },
+};

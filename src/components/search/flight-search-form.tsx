@@ -1,0 +1,301 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, useTransition } from "react";
+import { ArrowLeftRight, CalendarDays, History, PlaneLanding, PlaneTakeoff, Users } from "lucide-react";
+import { AIRPORT_BY_CODE, searchAirports } from "@/lib/providers/mock/data";
+import { CABIN_LABEL, type Cabin, type FlightSearch } from "@/lib/providers/types";
+import { flightSearchUrl } from "@/lib/search-params";
+import { addDays, cn, fmtDate, parseDay, toDay } from "@/lib/format";
+import { CompactShell, Counter, DateTile, PlacePicker, PopoverTile, SearchButton, Segmented, plural, type PlaceItem } from "./primitives";
+
+const RECENT_KEY = "mt:recent-flights";
+const CABINS: Cabin[] = ["ECONOMY", "PREMIUM_ECONOMY", "BUSINESS", "FIRST"];
+
+const airportItems = (q: string): PlaceItem[] =>
+  searchAirports(q, 10).map((a) => ({ key: a.code, title: `${a.city}, ${a.country}`, subtitle: a.name, badge: a.code }));
+
+function readRecent(): FlightSearch[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(v) ? v.slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+function saveRecent(q: FlightSearch) {
+  try {
+    const key = (s: FlightSearch) => `${s.from}-${s.to}-${s.date}-${s.returnDate ?? ""}`;
+    const list = [q, ...readRecent().filter((s) => key(s) !== key(q))].slice(0, 5);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+  } catch {
+    /* storage may be unavailable (private mode) */
+  }
+}
+
+/** Shorter text on phones (where the tile shows a second line), fuller text in the one-line desktop bar. */
+function Resp({ short, long }: { short: string; long: string }) {
+  return (
+    <>
+      <span className="md:hidden">{short}</span>
+      <span className="hidden md:inline">{long}</span>
+    </>
+  );
+}
+
+export function flightSummary(q: Pick<FlightSearch, "from" | "to" | "date" | "returnDate" | "pax" | "cabin">) {
+  const pax = q.pax.adults + q.pax.children + q.pax.infants;
+  return {
+    route: `${q.from} ${q.returnDate ? "⇄" : "→"} ${q.to}`,
+    dates: q.returnDate ? `${fmtDate(q.date, { day: "numeric", month: "short" })} – ${fmtDate(q.returnDate, { day: "numeric", month: "short" })}` : fmtDate(q.date),
+    pax: `${plural(pax, "traveller")} · ${CABIN_LABEL[q.cabin]}`,
+  };
+}
+
+export function FlightSearchForm({ initial, compact }: { initial?: Partial<FlightSearch>; compact?: boolean }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const today = toDay(new Date());
+  const [round, setRound] = useState(!!initial?.returnDate);
+  const [from, setFrom] = useState(initial?.from ?? "DEL");
+  const [to, setTo] = useState(initial?.to ?? "BOM");
+  const [date, setDate] = useState(initial?.date && initial.date >= today ? initial.date : toDay(addDays(new Date(), 7)));
+  const [ret, setRet] = useState<string | undefined>(initial?.returnDate);
+  const [pax, setPax] = useState(initial?.pax ?? { adults: 1, children: 0, infants: 0 });
+  const [cabin, setCabin] = useState<Cabin>(initial?.cabin ?? "ECONOMY");
+  const [direct, setDirect] = useState(!!initial?.directOnly);
+  const [error, setError] = useState<string | null>(null);
+  const [spin, setSpin] = useState(false);
+  const [recent, setRecent] = useState<FlightSearch[]>([]);
+
+  useEffect(() => {
+    if (!compact) setRecent(readRecent());
+  }, [compact]);
+
+  const A = AIRPORT_BY_CODE[from];
+  const B = AIRPORT_BY_CODE[to];
+  const totalPax = pax.adults + pax.children + pax.infants;
+
+  const setCount = (k: keyof typeof pax, n: number) => {
+    setPax((p) => {
+      const next = { ...p, [k]: n };
+      if (next.infants > next.adults) next.infants = next.adults;
+      return next;
+    });
+  };
+
+  const swap = () => {
+    setFrom(to);
+    setTo(from);
+    setSpin((s) => !s);
+  };
+
+  const go = (q: FlightSearch) => {
+    saveRecent(q);
+    startTransition(() => router.push(flightSearchUrl(q)));
+  };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!from || !to) return setError("Choose where you're flying from and to.");
+    if (from === to) return setError("Origin and destination can't be the same.");
+    if (round && !ret) return setError("Pick a return date, or switch to one way.");
+    setError(null);
+    go({ from, to, date, returnDate: round && ret ? (ret < date ? date : ret) : undefined, pax, cabin, directOnly: direct || undefined });
+  };
+
+  const onDepart = (d: string) => {
+    setDate(d);
+    if (ret && ret < d) setRet(toDay(addDays(parseDay(d), 2)));
+  };
+
+  const s = flightSummary({ from, to, date, returnDate: round ? ret : undefined, pax, cabin });
+
+  const tiles = (
+    <div
+      className={cn(
+        "grid gap-2.5",
+        compact
+          ? "grid-cols-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto] md:gap-2"
+          : "grid-cols-2 lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)]",
+      )}
+    >
+      {/* From / To with swap */}
+      <div className={cn("relative col-span-2 grid gap-2.5 sm:grid-cols-2", compact ? "md:col-span-1 md:gap-2" : "lg:col-span-1")}>
+        <PlacePicker
+          label="From"
+          icon={<PlaneTakeoff className="h-3.5 w-3.5" aria-hidden />}
+          value={A ? (compact ? <Resp short={A.city} long={`${A.city} (${A.code})`} /> : A.city) : undefined}
+          sub={A ? `${A.code} · ${A.name}` : undefined}
+          placeholder="City or airport"
+          items={airportItems}
+          onSelect={(k) => {
+            setFrom(k);
+            setError(null);
+          }}
+          compact={compact}
+        />
+        <PlacePicker
+          label="To"
+          icon={<PlaneLanding className="h-3.5 w-3.5" aria-hidden />}
+          value={B ? (compact ? <Resp short={B.city} long={`${B.city} (${B.code})`} /> : B.city) : undefined}
+          sub={B ? `${B.code} · ${B.name}` : undefined}
+          placeholder="City or airport"
+          items={airportItems}
+          onSelect={(k) => {
+            setTo(k);
+            setError(null);
+          }}
+          compact={compact}
+          className="sm:[&>button]:pl-6"
+        />
+        <button
+          type="button"
+          onClick={swap}
+          aria-label="Swap origin and destination"
+          className={cn(
+            "absolute z-10 grid h-10 w-10 place-items-center rounded-full border border-ink-200 bg-white text-brand-600 shadow-soft transition hover:border-brand-300 hover:text-brand-700",
+            "right-5 top-1/2 -translate-y-1/2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2",
+            compact && "md:h-8 md:w-8",
+          )}
+        >
+          <ArrowLeftRight className={cn("h-4 w-4 rotate-90 transition-transform duration-300 sm:rotate-0", spin && "rotate-[270deg] sm:rotate-180")} />
+        </button>
+      </div>
+
+      <DateTile label="Departure" icon={<CalendarDays className="h-3.5 w-3.5" aria-hidden />} value={date} min={today} onChange={onDepart} compact={compact} />
+      <DateTile
+        label="Return"
+        icon={<CalendarDays className="h-3.5 w-3.5" aria-hidden />}
+        value={round ? ret : undefined}
+        min={date}
+        placeholder={compact ? "Add return" : "Add return"}
+        onActivate={() => setRound(true)}
+        onChange={(d) => {
+          setRound(true);
+          setRet(d);
+          setError(null);
+        }}
+        onClear={() => {
+          setRound(false);
+          setRet(undefined);
+        }}
+        compact={compact}
+      />
+      <PopoverTile
+        label={compact ? "Travellers" : "Travellers & class"}
+        icon={<Users className="h-3.5 w-3.5" aria-hidden />}
+        value={compact ? <Resp short={plural(totalPax, "traveller")} long={`${plural(totalPax, "traveller")}, ${CABIN_LABEL[cabin]}`} /> : plural(totalPax, "traveller")}
+        sub={CABIN_LABEL[cabin]}
+        compact={compact}
+        title="Travellers & cabin class"
+        className={cn("col-span-2", compact ? "md:col-span-1" : "lg:col-span-1")}
+      >
+        <div className="px-4 pt-1 pb-2">
+          <div className="divide-y divide-ink-100">
+            <Counter label="Adults" sub="12 years and above" value={pax.adults} min={1} max={9 - pax.children} onChange={(n) => setCount("adults", n)} />
+            <Counter label="Children" sub="2 – 11 years" value={pax.children} min={0} max={9 - pax.adults} onChange={(n) => setCount("children", n)} />
+            <Counter label="Infants" sub="Under 2 years, on lap" value={pax.infants} min={0} max={Math.min(4, pax.adults)} onChange={(n) => setCount("infants", n)} />
+          </div>
+          <p className="mt-1 text-xs text-ink-500">Up to 9 travellers per booking. One infant per adult.</p>
+          <p className="mt-4 text-[11px] font-bold uppercase tracking-wider text-ink-500">Cabin class</p>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {CABINS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCabin(c)}
+                aria-pressed={cabin === c}
+                className={cn(
+                  "h-11 rounded-xl border text-sm font-semibold transition",
+                  cabin === c ? "border-brand-500 bg-brand-50 text-brand-700" : "border-ink-200 text-ink-700 hover:border-ink-300",
+                )}
+              >
+                {CABIN_LABEL[c]}
+              </button>
+            ))}
+          </div>
+        </div>
+      </PopoverTile>
+      {compact && <SearchButton pending={pending} compact className="col-span-2 md:col-span-1">Update</SearchButton>}
+    </div>
+  );
+
+  if (compact) {
+    return (
+      <CompactShell
+        summary={
+          <>
+            <span className="block truncate text-sm font-extrabold text-ink-900">{s.route}</span>
+            <span className="block truncate text-xs text-ink-500">
+              {s.dates} · {s.pax}
+            </span>
+          </>
+        }
+      >
+        <form onSubmit={submit} className="rounded-2xl border border-ink-100 bg-white p-2 shadow-soft">
+          {tiles}
+          {error && <p role="alert" className="px-2 pt-2 text-sm font-medium text-rose-600">{error}</p>}
+        </form>
+      </CompactShell>
+    );
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <Segmented
+          label="Trip type"
+          value={round ? "ROUND" : "ONEWAY"}
+          onChange={(v) => {
+            setRound(v === "ROUND");
+            if (v === "ROUND" && !ret) setRet(toDay(addDays(parseDay(date), 3)));
+          }}
+          options={[
+            { value: "ONEWAY", label: "One way" },
+            { value: "ROUND", label: "Round trip" },
+          ]}
+        />
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink-700">
+          <input type="checkbox" checked={direct} onChange={(e) => setDirect(e.target.checked)} className="h-4.5 w-4.5 rounded accent-brand-600" />
+          Direct flights only
+        </label>
+      </div>
+      {tiles}
+      {error && (
+        <p role="alert" className="mt-3 text-sm font-medium text-rose-600">
+          {error}
+        </p>
+      )}
+      <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
+          {recent.length > 0 && (
+            <>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-500">
+                <History className="h-3.5 w-3.5" aria-hidden />
+                Recent
+              </span>
+              {recent.slice(0, 4).map((r) => {
+                const d = r.date >= today ? r.date : toDay(addDays(new Date(), 7));
+                const rr = r.returnDate && r.returnDate >= d ? r.returnDate : undefined;
+                return (
+                  <button
+                    key={`${r.from}${r.to}${r.date}${r.returnDate ?? ""}`}
+                    type="button"
+                    onClick={() => go({ ...r, date: d, returnDate: rr })}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 text-xs font-semibold text-ink-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
+                  >
+                    {r.from} {rr ? "⇄" : "→"} {r.to}
+                    <span className="font-medium text-ink-400">· {fmtDate(d, { day: "numeric", month: "short" })}</span>
+                  </button>
+                );
+              })}
+            </>
+          )}
+        </div>
+        <SearchButton pending={pending} className="w-full sm:w-auto sm:min-w-48">
+          Search flights
+        </SearchButton>
+      </div>
+    </form>
+  );
+}

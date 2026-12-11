@@ -1,0 +1,96 @@
+@import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-brand-50: #f2f0ff;
+  --color-brand-100: #e6e2ff;
+  --color-brand-200: #cfc7ff;
+  --color-brand-300: #ad9eff;
+  --color-brand-400: #8b70ff;
+  --color-brand-500: #6e4bfa;
+  --color-brand-600: #5c31ee;
+  --color-brand-700: #4d24d1;
+  --color-brand-800: #3f1fa8;
+  --color-brand-900: #341d85;
+  --color-brand-950: #1d0f52;
+
+  --color-accent-50: #fff5ee;
+  --color-accent-100: #ffe7d5;
+  --color-accent-200: #ffcaa9;
+  --color-accent-300: #ffa371;
+  --color-accent-400: #ff7b3e;
+  --color-accent-500: #ff5b1b;
+  --color-accent-600: #ee400c;
+  --color-accent-700: #c52d0c;
+
+  --color-ink-50: #f6f7fb;
+  --color-ink-100: #eceef6;
+  --color-ink-200: #d9dcea;
+  --color-ink-300: #b6bbd2;
+  --color-ink-400: #8a90ad;
+  --color-ink-500: #636a8a;
+  --color-ink-600: #4b5172;
+  --color-ink-700: #383d5c;
+  --color-ink-800: #232844;
+  --color-ink-900: #13172f;
+  --color-ink-950: #0a0d1f;
+
+  --shadow-soft: 0 1px 2px rgb(19 23 47 / 0.04), 0 4px 16px rgb(19 23 47 / 0.06);
+  --shadow-lift: 0 2px 6px rgb(19 23 47 / 0.06), 0 16px 40px rgb(19 23 47 / 0.12);
+  --shadow-glow: 0 10px 30px -8px rgb(92 49 238 / 0.45);
+
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+  --radius-3xl: 1.5rem;
+
+  --animate-fade-up: fade-up 0.35s ease-out both;
+  --animate-shimmer: shimmer 1.4s linear infinite;
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes shimmer {
+    from { background-position: -200% 0; }
+    to { background-position: 200% 0; }
+  }
+}
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; scroll-behavior: smooth; }
+  body {
+    @apply bg-ink-50 text-ink-900 antialiased;
+    font-feature-settings: "ss01", "cv11";
+  }
+  ::selection { @apply bg-brand-200 text-brand-950; }
+  input, select, textarea, button { font: inherit; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-brand-500; }
+  [type="date"]::-webkit-calendar-picker-indicator { opacity: 0.55; cursor: pointer; }
+}
+
+@layer components {
+  .container-page { @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8; }
+  .skeleton {
+    background: linear-gradient(90deg, var(--color-ink-100) 25%, var(--color-ink-50) 50%, var(--color-ink-100) 75%);
+    background-size: 200% 100%;
+    @apply animate-shimmer rounded-lg;
+  }
+  .hero-mesh {
+    background:
+      radial-gradient(60% 80% at 10% 10%, rgb(110 75 250 / 0.55), transparent 60%),
+      radial-gradient(50% 70% at 90% 0%, rgb(255 91 27 / 0.35), transparent 60%),
+      radial-gradient(70% 90% at 50% 100%, rgb(29 15 82 / 0.9), transparent 70%),
+      linear-gradient(160deg, #1d0f52 0%, #341d85 45%, #13172f 100%);
+  }
+  .text-balance { text-wrap: balance; }
+  .scrollbar-none { scrollbar-width: none; }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
+  .tabular { font-variant-numeric: tabular-nums; }
+}
+
+/* Thin, visible scrollbar for panels that scroll (so people can tell there is more) */
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-ink-200) transparent;
+}

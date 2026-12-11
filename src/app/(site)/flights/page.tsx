@@ -1,0 +1,142 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { Plane } from "lucide-react";
+import { FlightSearchForm } from "@/components/search/flight-search-form";
+import { DateStrip, DateStripSkeleton } from "@/components/flights/date-strip";
+import { FlightResults } from "@/components/flights/flight-results";
+import { toView, type VFlight } from "@/components/flights/model";
+import { PopularRoutes } from "@/components/flights/popular-routes";
+import { Alert, EmptyState, LinkButton } from "@/components/ui";
+import { currentActor } from "@/app/actions/booking";
+import { fmtDate } from "@/lib/format";
+import { track } from "@/lib/funnel";
+import { priceList } from "@/lib/pricing";
+import { flights, SupplierError, type FareOption, type FlightOption } from "@/lib/providers";
+import { AIRPORT_BY_CODE, isDomestic } from "@/lib/providers/mock/data";
+import { parseFlightSearch } from "@/lib/search-params";
+
+type SP = Promise<Record<string, string | string[] | undefined>>;
+
+export async function generateMetadata({ searchParams }: { searchParams: SP }): Promise<Metadata> {
+  const q = parseFlightSearch(await searchParams);
+  if (!q) return { title: "Cheap flights, live fares" };
+  return { title: `${AIRPORT_BY_CODE[q.from]?.city ?? q.from} to ${AIRPORT_BY_CODE[q.to]?.city ?? q.to} flights` };
+}
+
+export default async function FlightsPage({ searchParams }: { searchParams: SP }) {
+  const q = parseFlightSearch(await searchParams);
+  if (!q) return <FlightsLanding />;
+
+  const A = AIRPORT_BY_CODE[q.from];
+  const B = AIRPORT_BY_CODE[q.to];
+  const label = `${q.from} → ${q.to}${q.returnDate ? ` → ${q.from}` : ""} · ${fmtDate(q.date, { day: "numeric", month: "short" })}${q.returnDate ? ` – ${fmtDate(q.returnDate, { day: "numeric", month: "short" })}` : ""}`;
+
+  let error: string | null = null;
+  let onward: VFlight[] = [];
+  let ret: VFlight[] = [];
+  try {
+    const [res, actor] = await Promise.all([flights().search(q), currentActor()]);
+    const price = async (list: FlightOption[], from: string, to: string) => {
+      const fares = list.flatMap((o) => o.fares.map((f) => ({ o, f })));
+      const sell = await priceList(
+        fares,
+        (x) => x.f.total,
+        (x) => ({
+          product: "FLIGHT",
+          channel: actor.channel,
+          companyId: actor.companyId,
+          airline: x.o.segments[0]?.airline,
+          origin: from,
+          destination: to,
+          cabin: q.cabin,
+          domestic: isDomestic(q.from, q.to),
+        }),
+      );
+      const map = new Map<FareOption, number>(fares.map((x, i) => [x.f, sell[i]]));
+      return list.map((o) => toView(o, (f) => map.get(f) ?? f.total));
+    };
+    [onward, ret] = await Promise.all([price(res.onward, q.from, q.to), price(res.return, q.to, q.from)]);
+    await track({ product: "FLIGHT", stage: "SEARCH", search: q, searchLabel: label, userId: actor.userId });
+    await track({ product: "FLIGHT", stage: "RESULTS", search: q, searchLabel: label, detail: `${onward.length} flights` });
+  } catch (e) {
+    error = e instanceof SupplierError ? e.message : "We couldn't load flights right now. Please try again in a moment.";
+    if (!(e instanceof SupplierError)) console.error(e);
+  }
+
+  const pax = q.pax.adults + q.pax.children + q.pax.infants;
+  const cheapest = onward.length ? Math.min(...onward.map((o) => o.price)) : null;
+
+  return (
+    <div>
+      <div className="border-b border-ink-100 bg-white">
+        <div className="container-page py-3">
+          <FlightSearchForm initial={q} compact />
+        </div>
+      </div>
+
+      <div className="container-page pt-5">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-extrabold tracking-tight text-ink-900 sm:text-2xl">
+              {A?.city ?? q.from} <span className="text-ink-400">{q.returnDate ? "⇄" : "→"}</span> {B?.city ?? q.to}
+            </h1>
+            <p className="mt-0.5 text-sm text-ink-500">
+              {fmtDate(q.date)}
+              {q.returnDate ? ` – ${fmtDate(q.returnDate)}` : ""} · {pax} traveller{pax > 1 ? "s" : ""}
+              {!error && ` · ${onward.length + ret.length} flights found`}
+            </p>
+          </div>
+        </div>
+
+        {!error && (
+          <Suspense fallback={<DateStripSkeleton />}>
+            <DateStrip q={q} currentMin={cheapest} />
+          </Suspense>
+        )}
+
+        {error ? (
+          <div className="mt-6">
+            <EmptyState
+              icon={<Plane className="h-6 w-6" />}
+              title="No flights to show"
+              body={error}
+              action={<LinkButton href="/flights" variant="outline">Start a new search</LinkButton>}
+            />
+          </div>
+        ) : onward.length === 0 || (q.returnDate && ret.length === 0) ? (
+          <div className="mt-6 space-y-4">
+            {q.directOnly && <Alert tone="info" title="No direct flights on this date">Try including connecting flights or pick another date above.</Alert>}
+            <EmptyState
+              icon={<Plane className="h-6 w-6" />}
+              title="No flights on this route for your dates"
+              body="Try a nearby date from the strip above, or change your airports."
+            />
+          </div>
+        ) : (
+          <FlightResults q={q} onward={onward} ret={ret} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function FlightsLanding() {
+  return (
+    <div>
+      <section className="hero-mesh pb-28 pt-10 text-white sm:pt-14">
+        <div className="container-page">
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent-300">Flights</p>
+          <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">Search 500+ airlines in one go</h1>
+          <p className="mt-2 max-w-xl text-white/75">Live fares, clear baggage rules and the final price before you pay.</p>
+        </div>
+      </section>
+      <div className="container-page -mt-20">
+        <div className="rounded-3xl bg-white p-4 shadow-lift sm:p-6">
+          <FlightSearchForm />
+        </div>
+        <PopularRoutes />
+      </div>
+    </div>
+  );
+}
+

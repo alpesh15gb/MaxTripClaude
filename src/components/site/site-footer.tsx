@@ -1,0 +1,57 @@
+import Link from "next/link";
+import { Briefcase, Headset, Lock, Mail } from "lucide-react";
+import { Logo } from "@/components/logo";
+import { getSettings } from "@/lib/pricing";
+
+const COLS = [
+  { title: "Book", links: [["Flights", "/flights"], ["Hotels", "/hotels"], ["Cabs", "/cabs"], ["Travel insurance", "/insurance"]] },
+  { title: "Your account", links: [["My trips", "/trips"], ["Account", "/account"], ["Log in", "/login"], ["Create account", "/signup"]] },
+  { title: "Business", links: [["Corporate travel", "/corporate"], ["Register your company", "/corporate/register"], ["Corporate login", "/corporate/login"]] },
+] as const;
+
+export async function SiteFooter() {
+  const s = await getSettings().catch(() => ({}) as Record<string, string>);
+  const phone = s["brand.supportPhone"] ?? "+91 80 4718 2200";
+  const email = s["brand.supportEmail"] ?? "care@maxtravel.in";
+  return (
+    <footer className="mt-16 border-t border-ink-100 bg-white">
+      <div className="container-page grid grid-cols-2 gap-x-6 gap-y-10 py-12 md:grid-cols-[1.4fr_repeat(3,1fr)]">
+        <div className="col-span-2 md:col-span-1">
+          <Logo />
+          <p className="mt-4 max-w-xs text-sm leading-relaxed text-ink-500">Flights, hotels, cabs and travel insurance with clear prices, instant confirmation and real people on call.</p>
+          <div className="mt-5 space-y-2 text-sm">
+            <a href={`tel:${phone.replace(/\s/g, "")}`} className="flex items-center gap-2.5 font-semibold text-ink-800 hover:text-brand-700">
+              <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-600"><Headset className="h-4 w-4" aria-hidden /></span>
+              {phone} <span className="font-normal text-ink-400">· 24x7</span>
+            </a>
+            <a href={`mailto:${email}`} className="flex items-center gap-2.5 font-semibold text-ink-800 hover:text-brand-700">
+              <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-600"><Mail className="h-4 w-4" aria-hidden /></span>
+              {email}
+            </a>
+          </div>
+        </div>
+        {COLS.map((c) => (
+          <div key={c.title} className={c.title === "Business" ? "col-span-2 md:col-span-1" : undefined}>
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-ink-400">{c.title}</p>
+            <ul className="mt-4 space-y-2.5">
+              {c.links.map(([label, href]) => (
+                <li key={href}>
+                  <Link href={href} className="text-sm font-medium text-ink-600 hover:text-brand-700">{label}</Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-ink-100">
+        <div className="container-page flex flex-col gap-3 py-5 text-xs text-ink-500 sm:flex-row sm:items-center sm:justify-between">
+          <p>© {new Date().getFullYear()} MaxTravel. All prices in INR, inclusive of taxes and fees shown at checkout.</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink-600"><Lock className="h-3.5 w-3.5 text-emerald-600" aria-hidden />Secure payments by PayGlocal</span>
+            <Link href="/corporate" className="inline-flex items-center gap-1.5 font-semibold text-ink-600 hover:text-brand-700"><Briefcase className="h-3.5 w-3.5" aria-hidden />MaxTravel for Business</Link>
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}

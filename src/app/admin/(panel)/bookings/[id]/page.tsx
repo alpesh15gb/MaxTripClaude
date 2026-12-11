@@ -1,0 +1,652 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import {
+  BadgeCheck,
+  ArrowRight,
+  Ban,
+  BedDouble,
+  Building2,
+  Car,
+  CheckCircle2,
+  CircleDot,
+  Clock,
+  CreditCard,
+  FileText,
+  Mail,
+  Phone,
+  Plane,
+  RefreshCw,
+  ShieldCheck,
+  Undo2,
+  UserRound,
+  XCircle,
+} from "lucide-react";
+import { db } from "@/lib/db";
+import { cn, fmtDate, fmtDateTime, fmtTime, minutesToDuration, money, money2, safeJson, timeAgo } from "@/lib/format";
+import { STATUS_LABEL } from "@/lib/booking/types";
+import type { Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
+import { CABIN_LABEL } from "@/lib/providers/types";
+import { CITY_BY_CODE } from "@/lib/providers/mock/data";
+import { marginOf, PRODUCT_SINGULAR, REFUND_MARK, signed, STAGE_LABEL } from "@/lib/admin/constants";
+import { Badge, buttonClass } from "@/components/ui";
+import { ConfirmAction } from "@/components/admin/client";
+import { Dl, PageHeader, Panel, ProductIcon, StageDots, StatusBadge } from "@/components/admin/ui";
+import { cancelBookingAction, markIssuedAction, markRefundDoneAction, recheckSupplierAction, resendConfirmationAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const b = await db.booking.findUnique({ where: { id }, select: { ref: true } });
+  return { title: b ? `Booking ${b.ref}` : "Booking" };
+}
+
+type Ev = { at: Date; title: string; sub?: string; tone: "brand" | "positive" | "negative" | "neutral" | "attention"; icon: React.ReactNode };
+
+export default async function BookingDetail({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const b = await db.booking.findUnique({
+    where: { id },
+    include: {
+      payments: { orderBy: { createdAt: "asc" } },
+      company: { select: { id: true, name: true, billingMode: true } },
+      user: { select: { id: true, name: true, email: true, role: true } },
+      traveller: { select: { name: true, email: true, employeeCode: true, department: true } },
+      approvedBy: { select: { name: true } },
+    },
+  });
+  if (!b) notFound();
+  const [rule, journey] = await Promise.all([
+    b.markupRuleId ? db.markupRule.findUnique({ where: { id: b.markupRuleId }, select: { id: true, name: true, markupType: true, value: true } }) : null,
+    db.funnelSession.findFirst({ where: { bookingId: b.id }, include: { events: { orderBy: { createdAt: "asc" } } } }),
+  ]);
+  const it = safeJson<Itinerary | null>(b.itinerary, null);
+  const travellers = safeJson<Traveller[]>(b.travellers, []);
+  const addons = safeJson<SelectedAddon[]>(b.addons, []);
+  const violations = safeJson<string[]>(b.policyViolations, []);
+  const gst = safeJson<{ gst?: { number: string; name: string } }>(b.gstDetails, {}).gst;
+  const margin = marginOf(b);
+  const heldPayment = b.payments.some((p) => p.status === "SUCCESS");
+  const refundVerified = (b.failureReason ?? "").includes(REFUND_MARK);
+  const canCancel = !["CANCELLED", "REJECTED", "FAILED"].includes(b.status);
+  const awaitingSupplier = b.status === "PENDING_PAYMENT" && !!b.invoiceNo && heldPayment;
+
+  // Status timeline
+  const events: Ev[] = [{ at: b.createdAt, title: "Booking created", sub: `${b.channel === "CORPORATE" ? "Corporate" : "B2C"} · ${PRODUCT_SINGULAR[b.product]}`, tone: "brand", icon: <CircleDot className="h-3.5 w-3.5" /> }];
+  if (violations.length) events.push({ at: b.createdAt, title: "Sent for approval", sub: violations.join(" · "), tone: "attention", icon: <Clock className="h-3.5 w-3.5" /> });
+  if (b.approvedAt)
+    events.push({
+      at: b.approvedAt,
+      title: b.status === "REJECTED" ? `Rejected by ${b.approvedBy?.name ?? "approver"}` : `Approved by ${b.approvedBy?.name ?? "approver"}`,
+      tone: b.status === "REJECTED" ? "negative" : "positive",
+      icon: b.status === "REJECTED" ? <XCircle className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />,
+    });
+  for (const p of b.payments) {
+    events.push({ at: p.createdAt, title: `Payment started · ${money(p.amount)}`, sub: `${providerLabel(p.provider)} · ${p.merchantTxnId}`, tone: "neutral", icon: <CreditCard className="h-3.5 w-3.5" /> });
+    if (p.status !== "INITIATED")
+      events.push({
+        at: p.updatedAt,
+        title: p.status === "SUCCESS" ? "Payment received" : p.status === "REFUNDED" ? "Payment refunded" : "Payment failed",
+        sub: p.method ?? undefined,
+        tone: p.status === "SUCCESS" ? "positive" : p.status === "REFUNDED" ? "attention" : "negative",
+        icon: p.status === "SUCCESS" ? <CheckCircle2 className="h-3.5 w-3.5" /> : p.status === "REFUNDED" ? <Undo2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />,
+      });
+  }
+  const paidAt = Math.max(0, ...b.payments.filter((p) => p.status === "SUCCESS").map((p) => p.updatedAt.getTime()));
+  if (b.status === "CONFIRMED") events.push({ at: new Date(Math.max(b.updatedAt.getTime(), paidAt + 1000)), title: "Confirmed with supplier", sub: b.pnr ? `PNR / confirmation ${b.pnr}` : undefined, tone: "positive", icon: <CheckCircle2 className="h-3.5 w-3.5" /> });
+  if (["FAILED", "CANCELLED", "PAYMENT_FAILED"].includes(b.status))
+    events.push({ at: b.updatedAt, title: STATUS_LABEL[b.status], sub: b.failureReason ?? undefined, tone: b.status === "CANCELLED" ? "neutral" : "negative", icon: b.status === "CANCELLED" ? <Ban className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" /> });
+  events.sort((a, z) => a.at.getTime() - z.at.getTime());
+
+  return (
+    <div className="animate-fade-up">
+      <PageHeader
+        back={{ href: "/admin/bookings", label: "All bookings" }}
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            <span className="font-mono">{b.ref}</span>
+            <StatusBadge status={b.status} />
+            {b.channel === "CORPORATE" && <Badge tone="brand">Corporate</Badge>}
+          </span>
+        }
+        sub={`${b.title} · created ${fmtDateTime(b.createdAt)}`}
+        actions={
+          <>
+            {b.invoiceNo && (
+              <Link href={`/booking/${b.id}/invoice`} target="_blank" className={buttonClass("outline", "sm")}>
+                <FileText className="h-4 w-4" /> Invoice
+              </Link>
+            )}
+            {b.status === "CONFIRMED" && (
+              <ConfirmAction
+                action={resendConfirmationAction}
+                fields={{ id: b.id }}
+                title="Send the confirmation again?"
+                body={`We'll email the booking details and invoice link to ${b.contactEmail ?? "the contact email"}.`}
+                confirmLabel="Send email"
+              >
+                <Mail className="h-4 w-4" /> Resend confirmation
+              </ConfirmAction>
+            )}
+            {awaitingSupplier && b.product === "CAB" && (
+              <ConfirmAction
+                action={recheckSupplierAction}
+                fields={{ id: b.id }}
+                title="Check with the supplier again?"
+                body={`We'll ask TripJack for the latest status of ${b.supplierRef ?? "this booking"}. If it's confirmed, the customer gets their confirmation email.`}
+                confirmLabel="Check now"
+              >
+                <RefreshCw className="h-4 w-4" /> Check status
+              </ConfirmAction>
+            )}
+            {awaitingSupplier && (
+              <ConfirmAction
+                action={markIssuedAction}
+                fields={{ id: b.id }}
+                title={b.product === "INSURANCE" ? "Mark the TripSafe policy as issued?" : "Mark as confirmed by the supplier?"}
+                body={
+                  b.product === "INSURANCE"
+                    ? "Issue the policy on TripJack first, then enter the TripSafe ID here. The customer is emailed their confirmation."
+                    : "Use this once the supplier has confirmed outside the app. Enter their confirmation number; the customer is emailed their confirmation."
+                }
+                confirmLabel="Mark as issued"
+                reason={{ label: b.product === "INSURANCE" ? "TripSafe ID" : "Confirmation number", placeholder: b.product === "INSURANCE" ? "e.g. the TripSafe ID from TripJack" : "e.g. PNR or supplier reference" }}
+              >
+                <BadgeCheck className="h-4 w-4" /> Mark as issued
+              </ConfirmAction>
+            )}
+            {b.status === "FAILED" && (
+              <ConfirmAction
+                action={retrySupplierAction}
+                fields={{ id: b.id }}
+                title="Retry the supplier booking?"
+                body={heldPayment ? `We'll try to book ${b.title} with ${b.supplier} again using the payment we're holding. If it fails again, the customer is refunded automatically.` : "The payment for this booking has already been refunded, so it can't be retried."}
+                confirmLabel="Retry booking"
+                disabled={!heldPayment}
+              >
+                <RefreshCw className="h-4 w-4" /> Retry supplier
+              </ConfirmAction>
+            )}
+            {["FAILED", "CANCELLED"].includes(b.status) && b.payments.length > 0 && !refundVerified && (
+              <ConfirmAction
+                action={markRefundDoneAction}
+                fields={{ id: b.id }}
+                title="Mark the refund as done?"
+                body="Confirm you've checked the refund reached the customer (gateway dashboard or wallet ledger). This adds a note to the booking and marks any held payment as refunded."
+                confirmLabel="Mark refund done"
+                reason={{ label: "Reference (optional)", placeholder: "e.g. PayGlocal refund ID or UTR" }}
+              >
+                <Undo2 className="h-4 w-4" /> Mark refund done
+              </ConfirmAction>
+            )}
+            {canCancel && (
+              <ConfirmAction
+                action={cancelBookingAction}
+                fields={{ id: b.id }}
+                tone="danger"
+                variant="outline"
+                className="border-rose-200 text-rose-600 hover:border-rose-300 hover:bg-rose-50"
+                title={`Cancel ${b.ref}?`}
+                body={
+                  b.status === "CONFIRMED"
+                    ? `This cancels the booking with the supplier and refunds ${money(Math.max(0, b.total - b.convenienceFee - b.gstOnFee))} (total less convenience fee & GST, minus any supplier charges) to the original payment method. This can't be undone.`
+                    : "This booking hasn't been paid for, so nothing will be refunded. This can't be undone."
+                }
+                confirmLabel="Cancel booking"
+                reason={{ label: "Reason", placeholder: "e.g. Customer requested by phone" }}
+              >
+                <Ban className="h-4 w-4" /> Cancel booking
+              </ConfirmAction>
+            )}
+          </>
+        }
+      />
+
+      {b.failureReason && b.status !== "CONFIRMED" && (
+        <div className={cn("mb-5 rounded-2xl border px-4 py-3 text-sm", b.status === "CANCELLED" ? "border-ink-200 bg-white text-ink-700" : "border-rose-200 bg-rose-50 text-rose-900")}>
+          <span className="font-semibold">{b.status === "CANCELLED" ? "Cancellation note: " : "What went wrong: "}</span>
+          {b.failureReason}
+          {b.status === "FAILED" && (
+            <span className="mt-1 block text-xs opacity-80">
+              {heldPayment ? "The customer's payment is still held — retry the supplier booking or refund it." : refundVerified ? "Refund verified." : b.payments.length ? "An automatic refund was issued. Verify it reached the customer, then mark it done." : "No payment was taken."}
+            </span>
+          )}
+        </div>
+      )}
+
+      <div className="grid gap-5 xl:grid-cols-3">
+        <div className="min-w-0 space-y-5 xl:col-span-2">
+          <Panel title="Itinerary" action={<ProductIcon product={b.product} />}>
+            {it ? <ItineraryView it={it} /> : <p className="text-sm text-ink-500">No itinerary snapshot stored.</p>}
+          </Panel>
+
+          <Panel title="Travellers & contact">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] text-sm">
+                <thead>
+                  <tr className="text-left text-[11px] font-bold uppercase tracking-wider text-ink-500">
+                    <th className="pb-2 pr-4">#</th>
+                    <th className="pb-2 pr-4">Name</th>
+                    <th className="pb-2 pr-4">Type</th>
+                    <th className="pb-2 pr-4">DOB</th>
+                    <th className="pb-2 pr-4">Passport</th>
+                    <th className="pb-2">Add-ons</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-ink-100">
+                  {travellers.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-4 text-ink-400">
+                        Traveller details not entered yet.
+                      </td>
+                    </tr>
+                  )}
+                  {travellers.map((t, i) => {
+                    const mine = addons.filter((a) => a.traveller === i);
+                    return (
+                      <tr key={i}>
+                        <td className="py-2.5 pr-4 text-ink-400 tabular">{i + 1}</td>
+                        <td className="py-2.5 pr-4 font-semibold text-ink-900">
+                          {t.title} {t.firstName} {t.lastName}
+                        </td>
+                        <td className="py-2.5 pr-4 text-ink-600">{t.type.charAt(0) + t.type.slice(1).toLowerCase()}</td>
+                        <td className="py-2.5 pr-4 text-ink-600">{t.dob ? fmtDate(t.dob, { day: "numeric", month: "short", year: "numeric" }) : "—"}</td>
+                        <td className="py-2.5 pr-4 font-mono text-xs text-ink-600">{t.passportNo ? `••••${t.passportNo.slice(-4)}` : "—"}</td>
+                        <td className="py-2.5 text-xs text-ink-600">{mine.length ? mine.map((a) => a.label).join(", ") : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-5 grid gap-3 border-t border-ink-100 pt-5 sm:grid-cols-3">
+              <ContactItem icon={<UserRound className="h-4 w-4" />} label="Contact" value={b.contactName} />
+              <ContactItem icon={<Mail className="h-4 w-4" />} label="Email" value={b.contactEmail} href={b.contactEmail ? `mailto:${b.contactEmail}` : undefined} />
+              <ContactItem icon={<Phone className="h-4 w-4" />} label="Mobile" value={b.contactPhone} href={b.contactPhone ? `tel:${b.contactPhone}` : undefined} />
+            </div>
+            {(b.company || b.user) && (
+              <div className="mt-4 flex flex-wrap gap-2 text-sm">
+                {b.company && (
+                  <Link href={`/admin/corporates/${b.company.id}`} className="inline-flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 font-medium text-brand-700 hover:bg-brand-100">
+                    <Building2 className="h-4 w-4" /> {b.company.name} · {b.company.billingMode.toLowerCase()} billing
+                  </Link>
+                )}
+                {b.user && b.user.role === "CUSTOMER" && (
+                  <Link href={`/admin/customers/${b.user.id}`} className="inline-flex items-center gap-2 rounded-xl bg-ink-50 px-3 py-2 font-medium text-ink-700 hover:bg-ink-100">
+                    <UserRound className="h-4 w-4" /> Booked by {b.user.name}
+                  </Link>
+                )}
+                {b.traveller && b.channel === "CORPORATE" && (
+                  <span className="inline-flex items-center gap-2 rounded-xl bg-ink-50 px-3 py-2 text-ink-700">
+                    Traveller: {b.traveller.name}
+                    {b.traveller.employeeCode ? ` · ${b.traveller.employeeCode}` : ""}
+                    {b.traveller.department ? ` · ${b.traveller.department}` : ""}
+                  </span>
+                )}
+              </div>
+            )}
+            {gst && (
+              <p className="mt-3 text-xs text-ink-500">
+                GST invoice to <span className="font-semibold text-ink-700">{gst.name}</span> · GSTIN <span className="font-mono">{gst.number}</span>
+              </p>
+            )}
+          </Panel>
+
+          <Panel title="Payments" bodyClass="px-0 pb-1">
+            {b.payments.length === 0 ? (
+              <p className="px-5 pb-4 text-sm text-ink-400">No payment attempts yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-sm">
+                  <thead>
+                    <tr className="border-y border-ink-100 bg-ink-50/70 text-left text-[11px] font-bold uppercase tracking-wider text-ink-500">
+                      <th className="px-5 py-2.5">Provider</th>
+                      <th className="px-3 py-2.5">Merchant txn</th>
+                      <th className="px-3 py-2.5">Gateway ID</th>
+                      <th className="px-3 py-2.5">Method</th>
+                      <th className="px-3 py-2.5">Status</th>
+                      <th className="px-5 py-2.5 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-ink-100">
+                    {b.payments.map((p) => (
+                      <tr key={p.id}>
+                        <td className="px-5 py-3 font-semibold text-ink-900">
+                          {providerLabel(p.provider)}
+                          <span className="block text-[11px] font-normal text-ink-400">{fmtDateTime(p.createdAt)}</span>
+                        </td>
+                        <td className="px-3 py-3 font-mono text-xs text-ink-700">{p.merchantTxnId}</td>
+                        <td className="px-3 py-3 font-mono text-xs text-ink-500">{p.gid ?? "—"}</td>
+                        <td className="px-3 py-3 text-ink-600">{p.method ?? "—"}</td>
+                        <td className="px-3 py-3">
+                          <Badge tone={p.status === "SUCCESS" ? "positive" : p.status === "FAILED" ? "negative" : p.status === "REFUNDED" ? "attention" : "neutral"}>
+                            {p.status.charAt(0) + p.status.slice(1).toLowerCase()}
+                          </Badge>
+                        </td>
+                        <td className="px-5 py-3 text-right font-semibold text-ink-900 tabular">{money2(p.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+
+          <Panel
+            title="Customer journey"
+            sub={journey ? `${journey.device ?? "Unknown device"} · started ${fmtDateTime(journey.startedAt)}` : undefined}
+            action={
+              journey && (
+                <Link href={`/admin/funnels/${journey.id}`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:text-brand-700">
+                  Full journey <ArrowRight className="h-4 w-4" />
+                </Link>
+              )
+            }
+          >
+            {!journey ? (
+              <p className="text-sm text-ink-400">No funnel journey is linked to this booking (e.g. created before tracking, or by a corporate booker).</p>
+            ) : (
+              <>
+                <StageDots stage={journey.stage} completed={journey.completed} />
+                <p className="mt-2 text-xs text-ink-500">
+                  Furthest step: <span className="font-semibold text-ink-700">{STAGE_LABEL[journey.stage]}</span>
+                  {journey.searchLabel ? ` · searched ${journey.searchLabel}` : ""}
+                </p>
+                {journey.events.length === 0 && <p className="mt-4 text-sm text-ink-400">No step-by-step events were recorded for this journey.</p>}
+                <ol className="mt-4 space-y-3">
+                  {journey.events.map((e) => (
+                    <li key={e.id} className="flex gap-3 text-sm">
+                      <span className="w-20 shrink-0 text-xs text-ink-400 tabular">{fmtDate(e.createdAt, { hour: "2-digit", minute: "2-digit" })}</span>
+                      <span className="min-w-0">
+                        <span className="font-semibold text-ink-800">{STAGE_LABEL[e.stage] ?? e.stage}</span>
+                        {e.detail && <span className="block truncate text-xs text-ink-500">{e.detail}</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
+          </Panel>
+        </div>
+
+        <div className="min-w-0 space-y-5">
+          <Panel title="Pricing & margin">
+            <dl className="space-y-2.5 text-sm">
+              <Row k="Supplier fare (net)" v={money2(b.supplierFare)} />
+              <Row
+                k={
+                  <span>
+                    Markup
+                    <span className="block text-xs font-normal text-ink-400">
+                      {rule ? (
+                        <Link href={`/admin/markups/${rule.id}`} className="text-brand-600 hover:underline">
+                          {rule.name} ({rule.markupType === "PERCENT" ? `${rule.value}%` : money(rule.value)})
+                        </Link>
+                      ) : b.markup ? (
+                        "Rule no longer exists"
+                      ) : (
+                        "No rule matched"
+                      )}
+                    </span>
+                  </span>
+                }
+                v={money2(b.markup)}
+              />
+              {b.addonsTotal > 0 && <Row k="Add-ons (baggage, meals)" v={money2(b.addonsTotal)} />}
+              <Row k="Convenience fee" v={money2(b.convenienceFee)} />
+              <Row k="GST on fee & markup" v={money2(b.gstOnFee)} />
+              {b.discount > 0 && <Row k={`Discount${b.promoCode ? ` · ${b.promoCode}` : ""}`} v={`−${money2(b.discount)}`} className="text-emerald-700" />}
+              <div className="!mt-4 flex items-center justify-between border-t border-ink-100 pt-3">
+                <dt className="font-bold text-ink-900">Customer paid</dt>
+                <dd className="text-lg font-extrabold text-ink-900 tabular">{money(b.total)}</dd>
+              </div>
+            </dl>
+            <div className={cn("mt-4 rounded-xl p-4", margin >= 0 ? "bg-emerald-50" : "bg-rose-50")}>
+              <div className="flex items-center justify-between">
+                <span className={cn("text-sm font-semibold", margin >= 0 ? "text-emerald-800" : "text-rose-800")}>Net margin</span>
+                <span className={cn("text-lg font-extrabold tabular", margin >= 0 ? "text-emerald-700" : "text-rose-700")}>{signed(margin)}</span>
+              </div>
+              <p className={cn("mt-1 text-xs", margin >= 0 ? "text-emerald-700/80" : "text-rose-700/80")}>
+                Markup {money(b.markup)} + fee {money(b.convenienceFee)} − discount {money(b.discount)}
+                {b.total ? ` · ${((margin / b.total) * 100).toFixed(1)}% of total` : ""}
+                {b.status !== "CONFIRMED" ? " · not earned (booking not confirmed)" : ""}
+              </p>
+            </div>
+          </Panel>
+
+          <Panel title="Supplier">
+            <Dl
+              cols={1}
+              items={[
+                ["Supplier", <span key="s">{b.supplier === "TRIPJACK" ? "TripJack (live)" : b.supplier === "MOCK" ? "Sandbox" : b.supplier}</span>],
+                ["Supplier reference", <span key="r" className="font-mono">{b.supplierRef ?? "—"}</span>],
+                [b.product === "FLIGHT" ? "PNR" : "Confirmation no.", <span key="p" className="font-mono">{b.pnr ?? "—"}</span>],
+                ...(b.product === "FLIGHT" ? ([["Ticket numbers", <span key="t" className="font-mono">{b.ticketNumbers ?? "—"}</span>]] as [string, React.ReactNode][]) : []),
+                ["Invoice", b.invoiceNo ?? "—"],
+              ]}
+            />
+          </Panel>
+
+          <Panel title="Timeline">
+            <ol className="relative space-y-4 before:absolute before:bottom-2 before:left-[13px] before:top-2 before:w-px before:bg-ink-100">
+              {events.map((e, i) => (
+                <li key={i} className="relative flex gap-3">
+                  <span
+                    className={cn(
+                      "relative z-10 grid h-7 w-7 shrink-0 place-items-center rounded-full ring-4 ring-white",
+                      { brand: "bg-brand-50 text-brand-600", positive: "bg-emerald-50 text-emerald-600", negative: "bg-rose-50 text-rose-600", neutral: "bg-ink-100 text-ink-500", attention: "bg-amber-50 text-amber-600" }[e.tone],
+                    )}
+                  >
+                    {e.icon}
+                  </span>
+                  <div className="min-w-0 pt-0.5">
+                    <p className="text-sm font-semibold text-ink-900">{e.title}</p>
+                    {e.sub && <p className="break-words text-xs text-ink-500">{e.sub}</p>}
+                    <p className="mt-0.5 text-[11px] text-ink-400">
+                      {fmtDateTime(e.at)} · {timeAgo(e.at)}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </Panel>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function providerLabel(p: string) {
+  return p === "PAYGLOCAL" ? "PayGlocal" : p === "MOCK" ? "Sandbox gateway" : p === "WALLET" ? "Company wallet" : p === "CREDIT" ? "Credit line" : p;
+}
+
+function Row({ k, v, className }: { k: React.ReactNode; v: React.ReactNode; className?: string }) {
+  return (
+    <div className={cn("flex items-start justify-between gap-4", className)}>
+      <dt className="text-ink-600">{k}</dt>
+      <dd className="font-medium text-ink-900 tabular">{v}</dd>
+    </div>
+  );
+}
+
+function ContactItem({ icon, label, value, href }: { icon: React.ReactNode; label: string; value: string | null; href?: string }) {
+  const inner = (
+    <>
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-ink-50 text-ink-500">{icon}</span>
+      <span className="min-w-0">
+        <span className="block text-xs text-ink-500">{label}</span>
+        <span className="block truncate text-sm font-semibold text-ink-900">{value ?? "—"}</span>
+      </span>
+    </>
+  );
+  return href ? (
+    <a href={href} className="flex items-center gap-3 rounded-xl hover:bg-ink-50">
+      {inner}
+    </a>
+  ) : (
+    <div className="flex items-center gap-3">{inner}</div>
+  );
+}
+
+const CAB_TRIP_NAME: Record<string, string> = { AIRPORT: "Airport transfer", ONEWAY: "Outstation one-way", ROUND: "Outstation round trip", HOURLY: "Local (hourly)" };
+
+function ItineraryView({ it }: { it: Itinerary }) {
+  if (it.kind === "FLIGHT") {
+    const pax = it.search.pax;
+    return (
+      <div>
+        <div className="space-y-3">
+          {it.option.segments.map((s, i) => (
+            <div key={s.id}>
+              <div className="flex flex-wrap items-center gap-4 rounded-xl border border-ink-100 p-4">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid h-9 w-9 place-items-center rounded-lg bg-brand-50 text-brand-600">
+                    <Plane className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-ink-900">{s.airlineName}</p>
+                    <p className="font-mono text-xs text-ink-500">
+                      {s.flightNo}
+                      {s.aircraft ? ` · ${s.aircraft}` : ""}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-1 items-center justify-center gap-4">
+                  <div className="text-right">
+                    <p className="text-lg font-bold text-ink-900 tabular">{fmtTime(s.depart)}</p>
+                    <p className="text-xs text-ink-500">
+                      {s.from} {s.fromTerminal ? `· ${s.fromTerminal}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex min-w-24 flex-col items-center text-[11px] text-ink-400">
+                    {minutesToDuration(s.durationMin)}
+                    <span className="my-1 h-px w-full bg-ink-200" />
+                    {fmtDate(s.depart.slice(0, 10))}
+                  </div>
+                  <div>
+                    <p className="text-lg font-bold text-ink-900 tabular">{fmtTime(s.arrive)}</p>
+                    <p className="text-xs text-ink-500">
+                      {s.to} {s.toTerminal ? `· ${s.toTerminal}` : ""}
+                    </p>
+                  </div>
+                </div>
+              </div>
+              {s.layoverMin ? <p className="py-1.5 text-center text-xs text-amber-700">Layover {minutesToDuration(s.layoverMin)} in {s.toCity}</p> : null}
+              {i < it.option.segments.length - 1 && !s.layoverMin && <div className="h-2" />}
+            </div>
+          ))}
+        </div>
+        <div className="mt-4">
+          <Dl
+            cols={3}
+            items={[
+              ["Fare", `${it.fare.fareType} · ${CABIN_LABEL[it.fare.cabin]}`],
+              ["Passengers", `${pax.adults} adult${pax.adults > 1 ? "s" : ""}${pax.children ? `, ${pax.children} child` : ""}${pax.infants ? `, ${pax.infants} infant` : ""}`],
+              ["Baggage", `${it.fare.cabinBaggage} cabin · ${it.fare.checkinBaggage} check-in`],
+              ["Refundable", it.fare.refundable ? `Yes${it.fare.cancelFee ? ` · fee ${money(it.fare.cancelFee)}` : ""}` : "No"],
+              ["Trip", it.search.returnDate ? `Round trip · returns ${fmtDate(it.search.returnDate)}` : "One way"],
+              ["Price change", it.priceChanged ? `${money(it.priceChanged.from)} → ${money(it.priceChanged.to)}` : "None"],
+            ]}
+          />
+        </div>
+      </div>
+    );
+  }
+  if (it.kind === "HOTEL") {
+    return (
+      <div>
+        <div className="flex items-start gap-3">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent-50 text-accent-600">
+            <BedDouble className="h-5 w-5" />
+          </span>
+          <div>
+            <p className="font-bold text-ink-900">{it.hotel.name}</p>
+            <p className="text-sm text-ink-500">
+              {"★".repeat(it.hotel.stars)} · {it.hotel.area}, {CITY_BY_CODE[it.search.city]?.name ?? it.hotel.city}
+            </p>
+          </div>
+        </div>
+        <div className="mt-4">
+          <Dl
+            cols={3}
+            items={[
+              ["Check-in", fmtDate(it.search.checkIn, { weekday: "short", day: "numeric", month: "short", year: "numeric" })],
+              ["Check-out", fmtDate(it.search.checkOut, { weekday: "short", day: "numeric", month: "short", year: "numeric" })],
+              ["Nights", it.nights],
+              ["Room", it.room.roomName],
+              ["Meal plan", it.room.meal],
+              ["Rooms & guests", `${it.search.rooms.length} room · ${it.search.rooms.reduce((a, r) => a + r.adults + r.children, 0)} guests`],
+              ["Cancellation", it.cancellation],
+              ["Refundable", it.room.refundable ? "Yes" : "No"],
+              ["Per night (net)", money(it.room.perNight)],
+            ]}
+          />
+        </div>
+      </div>
+    );
+  }
+  if (it.kind === "CAB") {
+    return (
+      <div>
+        <div className="flex items-start gap-3">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+            <Car className="h-5 w-5" />
+          </span>
+          <div>
+            <p className="font-bold text-ink-900">
+              {it.search.from}
+              {it.search.to ? ` → ${it.search.to}` : ""}
+            </p>
+            <p className="text-sm text-ink-500">
+              {it.cab.label ? `${it.cab.label} · ` : ""}
+              {it.cab.model} · {it.cab.seats} seats
+            </p>
+          </div>
+        </div>
+        <div className="mt-4">
+          <Dl
+            cols={3}
+            items={[
+              ["Pickup", `${fmtDate(it.search.date)}, ${it.search.time}`],
+              ...(it.search.returnDate ? [["Return pickup", `${fmtDate(it.search.returnDate)}, ${it.search.returnTime ?? it.search.time}`] as [string, string]] : []),
+              ["Trip type", CAB_TRIP_NAME[it.search.tripType] ?? it.search.tripType],
+              ["Passengers", String(it.search.pax ?? 1)],
+              ["Distance", `${it.cab.distanceKm} km · ~${minutesToDuration(it.cab.durationMin)}`],
+              ["Supplier", it.cab.vendor],
+              ["Free cancellation", it.cab.freeCancelHours >= 0 ? `Up to ${it.cab.freeCancelHours}h before` : "Non-refundable"],
+              ...(it.notes?.flightNo ? [["Flight", it.notes.flightNo] as [string, string]] : []),
+              ...(it.notes?.request ? [["Special request", it.notes.request] as [string, string]] : []),
+              ["Includes", it.cab.inclusions.slice(0, 3).join(", ")],
+            ]}
+          />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <div className="flex items-start gap-3">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-600">
+          <ShieldCheck className="h-5 w-5" />
+        </span>
+        <div>
+          <p className="font-bold text-ink-900">{it.plan.name}</p>
+          <p className="text-sm text-ink-500">
+            {it.plan.product ? `${it.plan.product} · ` : ""}
+            {it.plan.insurer} · in-patient cover {it.plan.sumInsuredLabel ?? money(it.plan.sumInsured)}
+          </p>
+        </div>
+      </div>
+      <div className="mt-4">
+        <Dl
+          cols={3}
+          items={[
+            ["Destination", it.search.destination],
+            ["Cover", `${fmtDate(it.search.startDate)} – ${fmtDate(it.search.endDate)}`],
+            ["Travellers", `${it.search.travellers} (ages ${it.search.ages.join(", ")})`],
+            ["Trip type", it.search.tripType === "DOMESTIC" ? "Domestic" : "International"],
+            ["Highlights", it.plan.highlights.slice(0, 2).join(", ")],
+          ]}
+        />
+      </div>
+    </div>
+  );
+}

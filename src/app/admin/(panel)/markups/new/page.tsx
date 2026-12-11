@@ -1,0 +1,20 @@
+import { db } from "@/lib/db";
+import { PageHeader } from "@/components/admin/ui";
+import { RuleForm } from "@/components/admin/markup-forms";
+
+export const metadata = { title: "New markup rule" };
+
+export default async function NewRule({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const sp = await searchParams;
+  const companies = await db.company.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } });
+  const product = ["FLIGHT", "HOTEL", "CAB", "INSURANCE"].includes(sp.product ?? "") ? sp.product! : "FLIGHT";
+  return (
+    <div className="animate-fade-up">
+      <PageHeader back={{ href: "/admin/markups", label: "Margins & markups" }} title="New markup rule" sub="Rules apply to new searches immediately." />
+      <RuleForm
+        companies={companies}
+        initial={{ name: "", product, channel: "ALL", companyId: "", airline: "", origin: "", destination: "", cabin: "", domestic: "ANY", city: "", minStars: "", markupType: "PERCENT", value: "", minAmount: "", maxAmount: "", priority: "0", active: true }}
+      />
+    </div>
+  );
+}

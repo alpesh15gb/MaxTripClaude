@@ -1,0 +1,568 @@
+// Booking orchestration: draft -> details -> (approval) -> payment -> supplier booking -> confirmed.
+// Pure server code; UI calls it through server actions in src/app/actions.
+import type { Booking, Prisma } from "@prisma/client";
+import { db } from "@/lib/db";
+import { cabs, flights, hotels, insurance, supplierMode } from "@/lib/providers";
+import { isDomestic, AIRPORT_BY_CODE, CITY_BY_CODE } from "@/lib/providers/mock/data";
+import type { CabSearch, FlightSearch, HotelSearch, InsuranceSearch, Product } from "@/lib/providers/types";
+import { SupplierError } from "@/lib/providers/types";
+import { activeRules, computeTotal, evaluatePromo, feeFor, markupFor, pickRule, type PricingContext } from "@/lib/pricing";
+import { gateway, paymentMode, type CallbackResult } from "@/lib/payments";
+import { completeJourney } from "@/lib/funnel";
+import { sendBookingConfirmation } from "@/lib/email";
+import { fmtDate, nightsBetween, parseDay, safeJson } from "@/lib/format";
+import type { CheckoutInput, Itinerary, SelectedAddon, Traveller } from "./types";
+import { needsApproval, policyViolations } from "./policy";
+
+export interface Actor {
+  userId?: string | null;
+  companyId?: string | null;
+  travellerUserId?: string | null;
+  channel: "B2C" | "CORPORATE";
+  sessionId?: string | null;
+}
+
+export class BookingError extends Error {
+  constructor(message: string, public code = "BOOKING_ERROR") {
+    super(message);
+  }
+}
+
+const REF_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function newRef() {
+  let s = "MT";
+  for (let i = 0; i < 8; i++) s += REF_CHARS[Math.floor(Math.random() * REF_CHARS.length)];
+  return s;
+}
+const newTxnId = () => `MTX${Date.now().toString(36).toUpperCase()}${Math.floor(Math.random() * 1e6).toString(36).toUpperCase()}`;
+
+async function priceDraft(product: Product, net: number, ctx: PricingContext) {
+  const rules = await activeRules();
+  const rule = pickRule(rules, ctx);
+  const markup = markupFor(net, rule);
+  const { fee, gstRate } = await feeFor(product, ctx.channel);
+  const b = computeTotal({ supplierFare: net, markup, addonsTotal: 0, convenienceFee: fee, gstRate, discount: 0 });
+  return { ...b, markupRuleId: rule?.id ?? null };
+}
+
+async function createDraft(actor: Actor, data: {
+  product: Product;
+  supplierRef: string;
+  supplierItemId?: string;
+  title: string;
+  subtitle: string;
+  travelDate?: Date;
+  endDate?: Date;
+  itinerary: Itinerary;
+  net: number;
+  ctx: Omit<PricingContext, "channel" | "companyId" | "product">;
+}) {
+  const p = await priceDraft(data.product, data.net, { ...data.ctx, product: data.product, channel: actor.channel, companyId: actor.companyId });
+  return db.booking.create({
+    data: {
+      ref: newRef(),
+      product: data.product,
+      channel: actor.channel,
+      userId: actor.userId ?? undefined,
+      companyId: actor.companyId ?? undefined,
+      travellerUserId: actor.travellerUserId ?? undefined,
+      sessionId: actor.sessionId ?? undefined,
+      supplier: data.product === "FLIGHT" || data.product === "HOTEL" ? supplierMode() : "MOCK",
+      supplierRef: data.supplierRef,
+      supplierItemId: data.supplierItemId,
+      title: data.title,
+      subtitle: data.subtitle,
+      travelDate: data.travelDate,
+      endDate: data.endDate,
+      itinerary: JSON.stringify(data.itinerary),
+      supplierFare: p.supplierFare,
+      markup: p.markup,
+      convenienceFee: p.convenienceFee,
+      gstOnFee: p.gstOnFee,
+      total: p.total,
+      markupRuleId: p.markupRuleId,
+    },
+  });
+}
+
+/* ---------------- Drafts per product ---------------- */
+
+export async function createFlightDraft(actor: Actor, search: FlightSearch, priceIds: string[]) {
+  const r = await flights().review(priceIds, search);
+  const first = r.option.segments[0];
+  const lastOnward = r.option.segments.filter((s) => s.id.startsWith("O") || !s.id.startsWith("R")).at(-1) ?? first;
+  const it: Itinerary = {
+    kind: "FLIGHT",
+    search,
+    option: r.option,
+    fare: { ...r.fare, total: r.total },
+    priceIds,
+    addons: r.addons,
+    requires: r.requires,
+    priceChanged: r.priceChanged && r.oldTotal ? { from: r.oldTotal, to: r.total } : undefined,
+  };
+  const pax = search.pax.adults + search.pax.children + search.pax.infants;
+  return createDraft(actor, {
+    product: "FLIGHT",
+    supplierRef: r.supplierRef,
+    supplierItemId: priceIds.join(","),
+    title: `${search.from} → ${search.to}${search.returnDate ? " → " + search.from : ""}`,
+    subtitle: `${fmtDate(search.date)}${search.returnDate ? " – " + fmtDate(search.returnDate) : ""} · ${first.airlineName} · ${pax} traveller${pax > 1 ? "s" : ""}`,
+    travelDate: parseDay(search.date),
+    endDate: search.returnDate ? parseDay(search.returnDate) : undefined,
+    itinerary: it,
+    net: r.total,
+    ctx: { airline: first.airline, origin: search.from, destination: lastOnward.to === search.to ? search.to : search.to, cabin: search.cabin, domestic: isDomestic(search.from, search.to) },
+  });
+}
+
+export async function createHotelDraft(actor: Actor, search: HotelSearch, hotelId: string, optionId: string) {
+  const r = await hotels().review(hotelId, optionId, search);
+  const nights = nightsBetween(search.checkIn, search.checkOut);
+  const guests = search.rooms.reduce((a, x) => a + x.adults + x.children, 0);
+  return createDraft(actor, {
+    product: "HOTEL",
+    supplierRef: r.supplierRef,
+    supplierItemId: `${hotelId}|${optionId}`,
+    title: r.hotel.name,
+    subtitle: `${r.hotel.city} · ${fmtDate(search.checkIn)} – ${fmtDate(search.checkOut)} · ${nights} night${nights > 1 ? "s" : ""} · ${guests} guest${guests > 1 ? "s" : ""}`,
+    travelDate: parseDay(search.checkIn),
+    endDate: parseDay(search.checkOut),
+    itinerary: { kind: "HOTEL", search, hotel: r.hotel, room: r.room, cancellation: r.cancellation, nights, priceChanged: r.priceChanged && r.oldTotal ? { from: r.oldTotal, to: r.total } : undefined },
+    net: r.total,
+    ctx: { city: search.city, stars: r.hotel.stars },
+  });
+}
+
+export async function createCabDraft(actor: Actor, search: CabSearch, optionId: string) {
+  const list = await cabs().search(search);
+  const cab = list.find((c) => c.id === optionId);
+  if (!cab) throw new BookingError("That cab is no longer available. Please search again.");
+  return createDraft(actor, {
+    product: "CAB",
+    supplierRef: `CAB${Date.now().toString(36).toUpperCase()}`,
+    supplierItemId: optionId,
+    title: `${search.from}${search.to ? " → " + search.to : ""}`,
+    subtitle: `${cab.model} · ${fmtDate(search.date)}, ${search.time}`,
+    travelDate: parseDay(search.date),
+    itinerary: { kind: "CAB", search, cab },
+    net: cab.total,
+    ctx: { city: search.from },
+  });
+}
+
+export async function createInsuranceDraft(actor: Actor, search: InsuranceSearch, planId: string) {
+  const plans = await insurance().quote(search);
+  const plan = plans.find((p) => p.id === planId);
+  if (!plan) throw new BookingError("That plan is no longer available.");
+  return createDraft(actor, {
+    product: "INSURANCE",
+    supplierRef: `INS${Date.now().toString(36).toUpperCase()}`,
+    supplierItemId: planId,
+    title: `${plan.name} · ${search.destination}`,
+    subtitle: `${plan.insurer} · ${fmtDate(search.startDate)} – ${fmtDate(search.endDate)} · ${search.travellers} traveller${search.travellers > 1 ? "s" : ""}`,
+    travelDate: parseDay(search.startDate),
+    endDate: parseDay(search.endDate),
+    itinerary: { kind: "INSURANCE", search, plan },
+    net: plan.premium,
+    ctx: {},
+  });
+}
+
+/* ---------------- Totals, details, promo ---------------- */
+
+async function recompute(b: Booking, patch: Partial<Pick<Booking, "addonsTotal" | "discount" | "promoCode">> = {}) {
+  const { gstRate } = await feeFor(b.product, b.channel as "B2C" | "CORPORATE");
+  const next = { ...b, ...patch };
+  const t = computeTotal({
+    supplierFare: next.supplierFare,
+    markup: next.markup,
+    addonsTotal: next.addonsTotal,
+    convenienceFee: next.convenienceFee,
+    gstRate,
+    discount: next.discount,
+  });
+  return { addonsTotal: t.addonsTotal, gstOnFee: t.gstOnFee, discount: t.discount, total: t.total, promoCode: next.promoCode };
+}
+
+export async function getBooking(id: string) {
+  return db.booking.findUnique({ where: { id }, include: { payments: { orderBy: { createdAt: "desc" } }, company: { include: { policy: true } }, user: true, traveller: true } });
+}
+
+function assertEditable(b: Booking) {
+  if (!["DRAFT", "PAYMENT_FAILED", "PENDING_PAYMENT"].includes(b.status)) throw new BookingError("This booking can no longer be changed.", "LOCKED");
+}
+
+export function validateDetails(it: Itinerary, input: CheckoutInput): string[] {
+  const errs: string[] = [];
+  if (!input.contact.name.trim()) errs.push("Contact name is required.");
+  if (!/^\S+@\S+\.\S+$/.test(input.contact.email)) errs.push("Enter a valid email address.");
+  if (input.contact.phone.replace(/\D/g, "").length < 10) errs.push("Enter a valid 10-digit mobile number.");
+  const expected =
+    it.kind === "FLIGHT" ? it.search.pax.adults + it.search.pax.children + it.search.pax.infants : it.kind === "HOTEL" ? it.search.rooms.length : it.kind === "INSURANCE" ? it.search.travellers : 1;
+  if (input.travellers.length < expected) errs.push(`Please add details for all ${expected} traveller${expected > 1 ? "s" : ""}.`);
+  input.travellers.forEach((t, i) => {
+    if (!t.firstName.trim() || !t.lastName.trim()) errs.push(`Traveller ${i + 1}: first and last name are required.`);
+    if (it.kind === "FLIGHT" && it.requires.passport && !t.passportNo && t.type !== "INFANT") errs.push(`Traveller ${i + 1}: passport number is required for this route.`);
+    if (it.kind === "FLIGHT" && (t.type !== "ADULT" || it.requires.dob) && !t.dob) errs.push(`Traveller ${i + 1}: date of birth is required.`);
+    if (it.kind === "INSURANCE" && !t.dob) errs.push(`Traveller ${i + 1}: date of birth is required for the policy.`);
+    if (it.kind === "INSURANCE" && !t.passportNo) errs.push(`Traveller ${i + 1}: passport number is required for the policy.`);
+  });
+  if (input.cab?.flightNo && !/^[A-Za-z0-9]{2}\s?-?\d{1,5}[A-Za-z]?$/.test(input.cab.flightNo.trim())) errs.push("Enter a valid flight number, e.g. 6E 2134.");
+  if (input.cab?.request && input.cab.request.length > 200) errs.push("Keep the special request under 200 characters.");
+  if (input.gst?.number && !/^[0-9]{2}[A-Z0-9]{13}$/.test(input.gst.number.toUpperCase())) errs.push("GSTIN should be 15 characters, e.g. 27ABCDE1234F1Z5.");
+  return errs;
+}
+
+export async function saveDetails(bookingId: string, input: CheckoutInput) {
+  const b = await db.booking.findUnique({ where: { id: bookingId } });
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  assertEditable(b);
+  const it = safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary);
+  const errs = validateDetails(it, input);
+  if (errs.length) throw new BookingError(errs.join(" "), "VALIDATION");
+  // Only accept add-ons the supplier actually offered, at the supplier's price.
+  let addons: SelectedAddon[] = [];
+  if (it.kind === "FLIGHT" && input.addons?.length) {
+    const offered = [...it.addons.baggage.map((a) => ({ ...a, type: "baggage" as const })), ...it.addons.meals.map((a) => ({ ...a, type: "meal" as const }))];
+    addons = input.addons
+      .map((a) => {
+        const o = offered.find((x) => x.code === a.code && x.type === a.type);
+        return o ? { traveller: a.traveller, type: o.type, code: o.code, label: o.label, amount: o.amount } : null;
+      })
+      .filter((x): x is SelectedAddon => !!x);
+  }
+  const travellers: Traveller[] = input.travellers.map((t, i) => ({
+    ...t,
+    firstName: t.firstName.trim(),
+    lastName: t.lastName.trim(),
+    baggage: addons.find((a) => a.traveller === i && a.type === "baggage")?.code,
+    meal: addons.find((a) => a.traveller === i && a.type === "meal")?.code,
+  }));
+  const addonsTotal = addons.reduce((a, x) => a + x.amount, 0);
+  const totals = await recompute(b, { addonsTotal });
+  const notes = it.kind === "CAB" ? { flightNo: input.cab?.flightNo?.trim().toUpperCase() || undefined, request: input.cab?.request?.trim() || undefined } : undefined;
+  return db.booking.update({
+    where: { id: b.id },
+    data: {
+      ...(notes ? { itinerary: JSON.stringify({ ...it, notes }) } : {}),
+      travellers: JSON.stringify(travellers),
+      addons: JSON.stringify(addons),
+      contactName: input.contact.name.trim(),
+      contactEmail: input.contact.email.trim().toLowerCase(),
+      contactPhone: input.contact.phone.trim(),
+      gstDetails: input.gst?.number ? JSON.stringify({ gst: input.gst }) : null,
+      ...totals,
+    },
+  });
+}
+
+export async function applyPromo(bookingId: string, rawCode: string, userId?: string | null) {
+  const b = await db.booking.findUnique({ where: { id: bookingId } });
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  assertEditable(b);
+  const code = rawCode.trim().toUpperCase();
+  const promo = await db.promoCode.findUnique({ where: { code } });
+  const email = b.contactEmail;
+  const who: Prisma.BookingWhereInput[] = [];
+  if (userId) who.push({ userId });
+  if (email) who.push({ contactEmail: email });
+  const userBookings = who.length ? await db.booking.count({ where: { status: "CONFIRMED", OR: who } }) : 0;
+  const userUses = who.length ? await db.booking.count({ where: { status: "CONFIRMED", promoCode: code, OR: who } }) : 0;
+  const preDiscount = b.total + b.discount;
+  const res = evaluatePromo(promo, { product: b.product, channel: b.channel as "B2C" | "CORPORATE", amount: preDiscount, userBookings, userUses });
+  if (!res.ok) throw new BookingError(res.reason, "PROMO_INVALID");
+  const totals = await recompute(b, { discount: res.discount, promoCode: code });
+  return db.booking.update({ where: { id: b.id }, data: totals });
+}
+
+export async function removePromo(bookingId: string) {
+  const b = await db.booking.findUnique({ where: { id: bookingId } });
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  assertEditable(b);
+  const totals = await recompute(b, { discount: 0, promoCode: null });
+  return db.booking.update({ where: { id: b.id }, data: totals });
+}
+
+/** Promo codes the shopper can see at checkout. */
+export async function visiblePromos(product: string, channel: "B2C" | "CORPORATE") {
+  const now = new Date();
+  const list = await db.promoCode.findMany({
+    where: { active: true, showOnSite: true, validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gte: now } }] },
+    orderBy: { value: "desc" },
+  });
+  return list.filter((p) => p.products.split(",").includes(product) && (p.channel === "ALL" || p.channel === channel)).slice(0, 4);
+}
+
+/* ---------------- Checkout & payment ---------------- */
+
+export type CheckoutOutcome =
+  | { kind: "redirect"; url: string }
+  | { kind: "approval"; bookingId: string; violations: string[] }
+  | { kind: "confirmed"; bookingId: string }
+  | { kind: "failed"; bookingId: string; reason: string };
+
+export async function startCheckout(bookingId: string, appUrl: string, opts: { payByCard?: boolean } = {}): Promise<CheckoutOutcome> {
+  const b = await getBooking(bookingId);
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  if (b.status === "CONFIRMED") return { kind: "confirmed", bookingId };
+  if (!["DRAFT", "PAYMENT_FAILED", "PENDING_PAYMENT"].includes(b.status)) throw new BookingError("This booking can't be paid right now.", "LOCKED");
+  if (!b.contactEmail || b.travellers === "[]") throw new BookingError("Please add traveller details first.", "VALIDATION");
+  const it = safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary);
+
+  if (b.channel === "CORPORATE" && b.company) {
+    const violations = policyViolations(b.company.policy, it, b.supplierFare + b.markup + b.addonsTotal, b.travelDate);
+    if (!b.approvedAt) await db.booking.update({ where: { id: b.id }, data: { policyViolations: JSON.stringify(violations) } });
+    if (!b.approvedAt && needsApproval(b.company.policy, violations)) {
+      await db.booking.update({ where: { id: b.id }, data: { status: "PENDING_APPROVAL" } });
+      return { kind: "approval", bookingId: b.id, violations };
+    }
+    if (!opts.payByCard && b.company.billingMode !== "CARD") return chargeCompany(b.id);
+  }
+
+  const txn = newTxnId();
+  const pay = await db.payment.create({ data: { bookingId: b.id, provider: paymentMode(), merchantTxnId: txn, amount: b.total } });
+  const segs = it.kind === "FLIGHT" ? it.option.segments : [];
+  const riskData =
+    it.kind === "FLIGHT"
+      ? {
+          flightData: [
+            {
+              journeyType: it.search.returnDate ? "RETURN" : "ONEWAY",
+              reservationDate: new Date().toISOString().slice(0, 10).replace(/-/g, ""),
+              legData: segs.map((s, i) => ({
+                routeId: "1",
+                legId: String(i + 1),
+                flightNumber: s.flightNo.replace(/\s/g, ""),
+                departureAirportCode: s.from,
+                departureDate: s.depart + ":00",
+                arrivalAirportCode: s.to,
+                arrivalDate: s.arrive + ":00",
+                carrierCode: s.airline,
+                airlineServiceClass: it.fare.cabin,
+              })),
+              passengerData: safeJson<Traveller[]>(b.travellers, []).map((t) => ({ firstName: t.firstName, lastName: t.lastName })),
+            },
+          ],
+        }
+      : it.kind === "HOTEL"
+        ? { lodgingData: [{ checkInDate: it.search.checkIn.replace(/-/g, ""), checkOutDate: it.search.checkOut.replace(/-/g, ""), city: it.hotel.city, country: "IND", lodgingName: it.hotel.name, rating: String(it.hotel.stars) }] }
+        : undefined;
+  try {
+    const init = await gateway().initiate({
+      merchantTxnId: txn,
+      amount: b.total,
+      customer: { name: b.contactName ?? "Guest", email: b.contactEmail, phone: b.contactPhone ?? "" },
+      callbackUrl: `${appUrl}/api/payments/callback`,
+      riskData,
+      description: `${b.title} (${b.ref})`,
+    });
+    await db.payment.update({ where: { id: pay.id }, data: { gid: init.gid, redirectUrl: init.redirectUrl, statusUrl: init.statusUrl, raw: init.raw ? JSON.stringify(init.raw) : undefined } });
+    await db.booking.update({ where: { id: b.id }, data: { status: "PENDING_PAYMENT" } });
+    return { kind: "redirect", url: init.redirectUrl };
+  } catch (e) {
+    await db.payment.update({ where: { id: pay.id }, data: { status: "FAILED", raw: String((e as Error).message) } });
+    throw new BookingError(`We couldn't start the payment: ${(e as Error).message}`, "PAYMENT_INIT");
+  }
+}
+
+/** Corporate wallet / credit-line billing. */
+export async function chargeCompany(bookingId: string): Promise<CheckoutOutcome> {
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { company: true } });
+  if (!b?.company) throw new BookingError("Company not found", "NOT_FOUND");
+  const c = b.company;
+  const txn = newTxnId();
+  if (c.billingMode === "WALLET") {
+    if (c.walletBalance < b.total) {
+      await db.booking.update({ where: { id: b.id }, data: { status: "PAYMENT_FAILED", failureReason: "Insufficient wallet balance" } });
+      return { kind: "failed", bookingId: b.id, reason: "Your company wallet doesn't have enough balance. Ask your travel admin to top it up." };
+    }
+    await db.$transaction([
+      db.company.update({ where: { id: c.id }, data: { walletBalance: { decrement: b.total } } }),
+      db.walletTxn.create({ data: { companyId: c.id, type: "DEBIT", amount: b.total, balanceAfter: c.walletBalance - b.total, bookingId: b.id, note: `${b.ref} · ${b.title}` } }),
+      db.payment.create({ data: { bookingId: b.id, provider: "WALLET", merchantTxnId: txn, amount: b.total, status: "SUCCESS" } }),
+    ]);
+  } else {
+    if (c.creditLimit - c.creditUsed < b.total) {
+      await db.booking.update({ where: { id: b.id }, data: { status: "PAYMENT_FAILED", failureReason: "Credit limit exceeded" } });
+      return { kind: "failed", bookingId: b.id, reason: "This booking would exceed your company's credit limit." };
+    }
+    await db.$transaction([
+      db.company.update({ where: { id: c.id }, data: { creditUsed: { increment: b.total } } }),
+      db.payment.create({ data: { bookingId: b.id, provider: "CREDIT", merchantTxnId: txn, amount: b.total, status: "SUCCESS" } }),
+    ]);
+  }
+  return fulfill(b.id);
+}
+
+/** Handles a gateway callback/webhook. Idempotent: safe to call more than once. */
+export async function handlePaymentResult(r: CallbackResult) {
+  const pay = await db.payment.findUnique({ where: { merchantTxnId: r.merchantTxnId } });
+  if (!pay) throw new BookingError("Unknown payment", "NOT_FOUND");
+  if (pay.status === "SUCCESS") return { bookingId: pay.bookingId, status: "SUCCESS" as const };
+  let status = r.status;
+  // Never trust the browser redirect alone for real money: confirm with PayGlocal's status API.
+  if (pay.provider === "PAYGLOCAL" && status === "SUCCESS") {
+    const s = await gateway().status({ gid: r.gid ?? pay.gid, merchantTxnId: pay.merchantTxnId, statusUrl: pay.statusUrl });
+    status = s.status;
+  }
+  if (r.amount != null && Math.abs(r.amount - pay.amount) > 1 && status === "SUCCESS") status = "FAILED";
+  await db.payment.update({ where: { id: pay.id }, data: { status: status === "SUCCESS" ? "SUCCESS" : status === "PENDING" ? "INITIATED" : "FAILED", gid: r.gid ?? pay.gid, method: r.method, raw: JSON.stringify(r.raw ?? {}) } });
+  if (status === "SUCCESS") {
+    await fulfill(pay.bookingId);
+    return { bookingId: pay.bookingId, status };
+  }
+  if (status === "FAILED") await db.booking.update({ where: { id: pay.bookingId }, data: { status: "PAYMENT_FAILED", failureReason: "Payment was not completed" } });
+  return { bookingId: pay.bookingId, status };
+}
+
+async function nextInvoiceNo() {
+  const d = new Date();
+  const fy = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+  const n = await db.booking.count({ where: { invoiceNo: { not: null } } });
+  return `MTI/${fy}-${String(fy + 1).slice(2)}/${String(n + 1).padStart(6, "0")}`;
+}
+
+const PENDING_TEXT: Record<string, string> = {
+  FLIGHT: "Ticketing in progress with the airline",
+  HOTEL: "Your stay is being confirmed with the hotel",
+  CAB: "Your cab is being confirmed with the operator",
+  INSURANCE: "Your policy is being issued",
+};
+
+/** Books with the supplier after money is secured. Refunds automatically if the supplier fails. */
+export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
+  const b = await db.booking.findUnique({ where: { id: bookingId } });
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  if (b.status === "CONFIRMED") return { kind: "confirmed", bookingId };
+  const it = safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary);
+  const travellers = safeJson<Traveller[]>(b.travellers, []);
+  const gst = safeJson<{ gst?: CheckoutInput["gst"] }>(b.gstDetails, {}).gst ?? undefined;
+  const req = {
+    supplierRef: b.supplierRef ?? "",
+    amount: b.supplierFare + b.addonsTotal,
+    travellers,
+    contact: { email: b.contactEmail ?? "", phone: b.contactPhone ?? "", name: b.contactName ?? "" },
+    gst: gst ?? undefined,
+    extra:
+      it.kind === "FLIGHT"
+        ? { firstSegmentId: it.option.segments[0]?.id }
+        : it.kind === "HOTEL"
+          ? { rooms: it.search.rooms.length }
+          : it.kind === "CAB"
+            ? { cab: it.cab, search: it.search, flightNo: it.notes?.flightNo, request: it.notes?.request }
+            : { plan: it.plan, search: it.search },
+  };
+  try {
+    const provider = it.kind === "FLIGHT" ? flights() : it.kind === "HOTEL" ? hotels() : it.kind === "CAB" ? cabs() : insurance();
+    const res = await provider.book(req);
+    if (!res.ok || res.status === "FAILED") throw new SupplierError(res.message || "Supplier could not confirm the booking");
+    const invoiceNo = await nextInvoiceNo();
+    await db.booking.update({
+      where: { id: b.id },
+      data: {
+        status: res.status === "PENDING" ? "PENDING_PAYMENT" : "CONFIRMED",
+        supplierRef: res.supplierRef || b.supplierRef,
+        pnr: res.pnr ?? res.confirmationNo,
+        ticketNumbers: res.ticketNumbers?.join(", "),
+        invoiceNo,
+        failureReason: res.status === "PENDING" ? res.message || PENDING_TEXT[b.product] || "Confirmation in progress with the supplier" : null,
+      },
+    });
+    if (b.promoCode) await db.promoCode.update({ where: { code: b.promoCode }, data: { usedCount: { increment: 1 } } }).catch(() => null);
+    await completeJourney(b.id);
+    if (res.status !== "PENDING") await sendBookingConfirmation(b.id).catch((e) => console.error("confirmation email failed", e));
+    return { kind: "confirmed", bookingId: b.id };
+  } catch (e) {
+    const reason = (e as Error).message;
+    await db.booking.update({ where: { id: b.id }, data: { status: "FAILED", failureReason: reason } });
+    await refundBooking(b.id, "Automatic refund: supplier booking failed");
+    return { kind: "failed", bookingId: b.id, reason };
+  }
+}
+
+/** Returns money to wherever it came from (gateway, wallet, or credit line). */
+export async function refundBooking(bookingId: string, note: string, amount?: number) {
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true, company: true } });
+  if (!b) return;
+  for (const p of b.payments.filter((x) => x.status === "SUCCESS")) {
+    const amt = amount ?? p.amount;
+    if (p.provider === "WALLET" && b.company) {
+      const c = await db.company.update({ where: { id: b.company.id }, data: { walletBalance: { increment: amt } } });
+      await db.walletTxn.create({ data: { companyId: c.id, type: "REFUND", amount: amt, balanceAfter: c.walletBalance, bookingId: b.id, note } });
+    } else if (p.provider === "CREDIT" && b.company) {
+      await db.company.update({ where: { id: b.company.id }, data: { creditUsed: { decrement: amt } } });
+    } else if (p.gid) {
+      await gateway().refund(p.gid, amount).catch((e) => console.error("refund failed", e));
+    }
+    await db.payment.update({ where: { id: p.id }, data: { status: "REFUNDED" } });
+  }
+}
+
+export async function cancelBooking(bookingId: string, reason = "Cancelled") {
+  const b = await db.booking.findUnique({ where: { id: bookingId } });
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  if (b.status === "CONFIRMED") {
+    const p = b.product === "FLIGHT" ? flights() : b.product === "HOTEL" ? hotels() : b.product === "CAB" ? cabs() : null;
+    const res = p?.cancel ? await p.cancel(b.supplierRef ?? "") : { ok: true, charges: 0 };
+    if (!res.ok) throw new BookingError(res.message || "The supplier could not cancel this booking. Please contact them directly.", "SUPPLIER");
+    const charges = res.charges ?? 0;
+    await refundBooking(b.id, `Refund for cancelled booking ${b.ref}`, Math.max(0, b.total - charges - b.convenienceFee - b.gstOnFee));
+  }
+  return db.booking.update({ where: { id: b.id }, data: { status: "CANCELLED", failureReason: reason } });
+}
+
+/* ---------------- Paid bookings still being confirmed ---------------- */
+
+function paidPending(b: Booking & { payments: { status: string }[] }) {
+  return b.status === "PENDING_PAYMENT" && !!b.invoiceNo && b.payments.some((p) => p.status === "SUCCESS");
+}
+
+/** Admin: the supplier confirmed outside the app (e.g. TripSafe issued on TripJack). Records the reference and confirms. */
+export async function markIssued(bookingId: string, confirmationNo: string) {
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  if (!paidPending(b)) throw new BookingError("Only paid bookings that are still being confirmed can be marked as issued.", "LOCKED");
+  const ref = confirmationNo.trim();
+  if (ref.length < 4) throw new BookingError("Enter the policy or confirmation number.", "VALIDATION");
+  await db.booking.update({ where: { id: b.id }, data: { status: "CONFIRMED", pnr: ref, failureReason: null } });
+  await sendBookingConfirmation(b.id).catch((e) => console.error("confirmation email failed", e));
+  return ref;
+}
+
+/** Admin: asks the supplier again for a booking whose confirmation was pending. */
+export async function recheckSupplier(bookingId: string) {
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  if (!paidPending(b)) throw new BookingError("This booking isn't waiting on the supplier.", "LOCKED");
+  const p = b.product === "CAB" ? cabs() : null;
+  if (!p?.status) throw new BookingError("This supplier can't be re-checked automatically. Confirm it on the supplier's portal, then mark it as issued.", "UNSUPPORTED");
+  const res = await p.status(b.supplierRef ?? "");
+  if (res.status === "CONFIRMED") {
+    await db.booking.update({ where: { id: b.id }, data: { status: "CONFIRMED", pnr: res.confirmationNo ?? b.pnr, failureReason: null } });
+    await sendBookingConfirmation(b.id).catch((e) => console.error("confirmation email failed", e));
+  }
+  return res.status;
+}
+
+/* ---------------- Corporate approvals ---------------- */
+
+export async function approveBooking(bookingId: string, approverId: string, note?: string) {
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { company: true } });
+  if (!b || b.status !== "PENDING_APPROVAL") throw new BookingError("Nothing to approve", "LOCKED");
+  await db.booking.update({ where: { id: b.id }, data: { status: "DRAFT", approvedById: approverId, approvedAt: new Date(), approvalNote: note || null, failureReason: null } });
+  if (b.company && b.company.billingMode !== "CARD") return chargeCompany(b.id);
+  return { kind: "approval" as const, bookingId: b.id, violations: [] };
+}
+
+export async function rejectBooking(bookingId: string, approverId: string, note?: string) {
+  const b = await db.booking.findUnique({ where: { id: bookingId } });
+  if (!b || b.status !== "PENDING_APPROVAL") throw new BookingError("Nothing to reject", "LOCKED");
+  return db.booking.update({ where: { id: b.id }, data: { status: "REJECTED", approvedById: approverId, approvedAt: new Date(), approvalNote: note || null, failureReason: note || "Rejected by approver" } });
+}
+
+/* ---------------- Helpers for UI ---------------- */
+
+export function placeName(code: string) {
+  return AIRPORT_BY_CODE[code]?.city ?? CITY_BY_CODE[code]?.name ?? code;
+}

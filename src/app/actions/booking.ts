@@ -1,0 +1,146 @@
+"use server";
+// Server actions shared by the customer site and the corporate portal.
+import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { revalidatePath } from "next/cache";
+import type { Booking } from "@prisma/client";
+import { currentUser, CORP_ROLES, type Role } from "@/lib/auth";
+import { track, visitorId } from "@/lib/funnel";
+import { db } from "@/lib/db";
+import {
+  applyPromo,
+  BookingError,
+  createCabDraft,
+  createFlightDraft,
+  createHotelDraft,
+  createInsuranceDraft,
+  removePromo,
+  saveDetails,
+  startCheckout,
+  type Actor,
+} from "@/lib/booking/service";
+import type { CheckoutInput } from "@/lib/booking/types";
+import { SupplierError } from "@/lib/providers/types";
+
+export type ActionState = { error?: string; ok?: boolean; message?: string } | undefined;
+
+export async function appUrl() {
+  if (process.env.APP_URL && process.env.NODE_ENV === "production") return process.env.APP_URL;
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
+export async function currentActor(): Promise<Actor> {
+  const user = await currentUser();
+  const sid = await visitorId();
+  if (user && CORP_ROLES.includes(user.role as Role) && user.companyId) {
+    return { userId: user.id, companyId: user.companyId, travellerUserId: user.id, channel: "CORPORATE", sessionId: sid };
+  }
+  return { userId: user?.id ?? null, channel: "B2C", sessionId: sid };
+}
+
+/** A shopper can only see/act on bookings they created (same browser, same account, or same company). */
+export async function canAccessBooking(b: Pick<Booking, "sessionId" | "userId" | "companyId" | "travellerUserId">) {
+  const user = await currentUser();
+  if (user?.role === "ADMIN") return true;
+  const sid = await visitorId();
+  if (b.sessionId && sid && b.sessionId === sid) return true;
+  if (user && (b.userId === user.id || b.travellerUserId === user.id)) return true;
+  if (user && b.companyId && user.companyId === b.companyId && ["CORP_ADMIN", "CORP_APPROVER"].includes(user.role)) return true;
+  return false;
+}
+
+function friendly(e: unknown) {
+  if (e instanceof BookingError || e instanceof SupplierError) return e.message;
+  console.error(e);
+  return "Something went wrong on our side. Please try again.";
+}
+
+/**
+ * Starts a booking from a selected search result.
+ * Form fields: product, search (JSON), and one of priceIds | hotelId+optionId | optionId | planId.
+ */
+export async function startBookingAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const product = String(fd.get("product"));
+  let bookingId: string;
+  try {
+    const search = JSON.parse(String(fd.get("search") ?? "{}"));
+    const actor = await currentActor();
+    let b: Booking;
+    if (product === "FLIGHT") b = await createFlightDraft(actor, search, String(fd.get("priceIds")).split(",").filter(Boolean));
+    else if (product === "HOTEL") b = await createHotelDraft(actor, search, String(fd.get("hotelId")), String(fd.get("optionId")));
+    else if (product === "CAB") b = await createCabDraft(actor, search, String(fd.get("optionId")));
+    else if (product === "INSURANCE") b = await createInsuranceDraft(actor, search, String(fd.get("planId")));
+    else return { error: "Unknown product" };
+    bookingId = b.id;
+    await track({ product, stage: "SELECT", itemLabel: `${b.title} · ${b.subtitle ?? ""}`, itemPrice: b.total, bookingId: b.id, userId: actor.userId });
+  } catch (e) {
+    return { error: friendly(e) };
+  }
+  redirect(`/checkout/${bookingId}`);
+}
+
+/** Saves traveller details and sends the shopper to payment (or approval / wallet confirmation). Field: bookingId, payload (CheckoutInput JSON). */
+export async function submitCheckoutAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const bookingId = String(fd.get("bookingId"));
+  let dest: string;
+  try {
+    const b = await db.booking.findUnique({ where: { id: bookingId } });
+    if (!b || !(await canAccessBooking(b))) return { error: "Booking not found." };
+    const input = JSON.parse(String(fd.get("payload"))) as CheckoutInput;
+    const travellerUserId = fd.get("travellerUserId") ? String(fd.get("travellerUserId")) : null;
+    if (travellerUserId && b.companyId) {
+      const emp = await db.user.findFirst({ where: { id: travellerUserId, companyId: b.companyId } });
+      if (emp) await db.booking.update({ where: { id: b.id }, data: { travellerUserId: emp.id } });
+    }
+    const saved = await saveDetails(bookingId, input);
+    await track({ product: saved.product, stage: "TRAVELLERS", bookingId, email: saved.contactEmail, phone: saved.contactPhone, name: saved.contactName, itemPrice: saved.total });
+    const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1" });
+    if (out.kind === "redirect") {
+      await track({ product: saved.product, stage: "PAYMENT", bookingId });
+      dest = out.url;
+    } else if (out.kind === "failed") {
+      return { error: out.reason };
+    } else {
+      dest = `/booking/${bookingId}`;
+    }
+  } catch (e) {
+    return { error: friendly(e) };
+  }
+  redirect(dest);
+}
+
+export async function applyPromoAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const bookingId = String(fd.get("bookingId"));
+  const code = String(fd.get("code") ?? "");
+  if (!code.trim()) return { error: "Enter a promo code." };
+  try {
+    const b = await db.booking.findUnique({ where: { id: bookingId } });
+    if (!b || !(await canAccessBooking(b))) return { error: "Booking not found." };
+    const user = await currentUser();
+    const updated = await applyPromo(bookingId, code, user?.id);
+    revalidatePath(`/checkout/${bookingId}`);
+    return { ok: true, message: `${updated.promoCode} applied. You save ₹${Math.round(updated.discount).toLocaleString("en-IN")}.` };
+  } catch (e) {
+    return { error: friendly(e) };
+  }
+}
+
+export async function removePromoAction(fd: FormData) {
+  const bookingId = String(fd.get("bookingId"));
+  const b = await db.booking.findUnique({ where: { id: bookingId } });
+  if (!b || !(await canAccessBooking(b))) return;
+  await removePromo(bookingId);
+  revalidatePath(`/checkout/${bookingId}`);
+}
+
+/** Retry payment for a booking whose payment failed. */
+export async function retryPaymentAction(fd: FormData) {
+  const bookingId = String(fd.get("bookingId"));
+  const b = await db.booking.findUnique({ where: { id: bookingId } });
+  if (!b || !(await canAccessBooking(b))) redirect("/");
+  const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1" });
+  redirect(out.kind === "redirect" ? out.url : `/booking/${bookingId}`);
+}

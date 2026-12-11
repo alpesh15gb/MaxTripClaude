@@ -1,0 +1,237 @@
+import { AIRLINES, AIRPORT_BY_CODE, isDomestic, tzOf, type Airline } from "./data";
+import { between, decodeRef, encodeRef, pick, rng } from "./rng";
+import type {
+  BookRequest,
+  BookResult,
+  Cabin,
+  FareOption,
+  FlightOption,
+  FlightProvider,
+  FlightReview,
+  FlightSearch,
+  FlightSearchResult,
+  FlightSegment,
+} from "../types";
+import { SupplierError } from "../types";
+
+function distanceKm(a: string, b: string) {
+  const A = AIRPORT_BY_CODE[a];
+  const B = AIRPORT_BY_CODE[b];
+  if (!A || !B) return 1200;
+  const R = 6371;
+  const dLat = ((B.lat - A.lat) * Math.PI) / 180;
+  const dLng = ((B.lng - A.lng) * Math.PI) / 180;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos((A.lat * Math.PI) / 180) * Math.cos((B.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+
+const HUBS_DOMESTIC = ["DEL", "BOM", "BLR", "HYD"];
+const HUBS_INTL = ["DXB", "DOH", "SIN", "AUH"];
+const CABIN_MULT: Record<Cabin, number> = { ECONOMY: 1, PREMIUM_ECONOMY: 1.7, BUSINESS: 3.4, FIRST: 6 };
+
+function iso(date: string, minutes: number) {
+  const [y, m, d] = date.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 0, 0));
+  dt.setUTCMinutes(dt.getUTCMinutes() + minutes);
+  return dt.toISOString().slice(0, 16);
+}
+
+function blockTime(km: number) {
+  return Math.round(km / 12.5 + 35); // ~750 km/h cruise plus taxi/climb
+}
+
+function airlinesFor(from: string, to: string): Airline[] {
+  const dom = isDomestic(from, to);
+  return AIRLINES.filter((a) => (dom ? a.domestic : a.intl));
+}
+
+function buildFares(r: () => number, base: number, q: FlightSearch, airline: Airline, optKey: string): FareOption[] {
+  const pax = q.pax;
+  const payingPax = pax.adults + pax.children * 0.85 + pax.infants * 0.12;
+  const kinds = airline.lcc
+    ? [
+        { t: "Saver", m: 1, ref: false, chk: "15 kg", meal: false },
+        { t: "Flexi", m: 1.16, ref: true, chk: "15 kg", meal: true },
+        { t: "Super 6E", m: 1.32, ref: true, chk: "25 kg", meal: true },
+      ]
+    : [
+        { t: "Value", m: 1, ref: false, chk: "15 kg", meal: true },
+        { t: "Classic", m: 1.12, ref: true, chk: "25 kg", meal: true },
+        { t: "Flex", m: 1.3, ref: true, chk: "35 kg", meal: true },
+      ];
+  if (airline.code !== "6E") kinds[2].t = airline.lcc ? "Max" : kinds[2].t;
+  const count = r() > 0.3 ? 3 : 2;
+  return kinds.slice(0, count).map((k, i) => {
+    const perAdult = Math.round((base * k.m * CABIN_MULT[q.cabin]) / 10) * 10 - 1;
+    const total = Math.round(perAdult * payingPax);
+    const taxes = Math.round(total * 0.14 + 450 * (pax.adults + pax.children));
+    return {
+      id: encodeRef({ k: optKey, f: i }),
+      fareType: q.cabin === "ECONOMY" ? k.t : `${k.t}`,
+      cabin: q.cabin,
+      total: total + taxes,
+      base: total,
+      taxes,
+      perAdult: perAdult + Math.round(taxes / Math.max(1, pax.adults + pax.children)),
+      refundable: k.ref,
+      cabinBaggage: q.cabin === "BUSINESS" || q.cabin === "FIRST" ? "2 x 7 kg" : "7 kg",
+      checkinBaggage: q.cabin === "BUSINESS" ? "35 kg" : q.cabin === "FIRST" ? "40 kg" : k.chk,
+      seatsLeft: r() > 0.6 ? between(r, 1, 9) : undefined,
+      mealIncluded: k.meal,
+      changeFee: k.ref ? (i === 2 ? 0 : 2250) : 3250,
+      cancelFee: k.ref ? (i === 2 ? 0 : 3000) : undefined,
+    };
+  });
+}
+
+function generate(q: FlightSearch, from: string, to: string, date: string, dir: "O" | "R"): FlightOption[] {
+  const seed = `${from}-${to}-${date}-${q.cabin}`;
+  const r = rng(seed);
+  const km = distanceKm(from, to);
+  const dom = isDomestic(from, to);
+  const carriers = airlinesFor(from, to);
+  const n = dom ? between(r, 16, 26) : between(r, 10, 16);
+  const baseFare = dom ? 1800 + km * 3.1 : 6500 + km * 3.6;
+  // closer travel dates cost more
+  const daysOut = Math.max(0, Math.round((new Date(date).getTime() - Date.now()) / 86400000));
+  const urgency = daysOut < 3 ? 1.65 : daysOut < 7 ? 1.3 : daysOut < 21 ? 1.08 : 0.95;
+  const opts: FlightOption[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const airline = pick(r, carriers);
+    const stops = km < 700 ? (r() > 0.88 ? 1 : 0) : r() > (dom ? 0.62 : 0.45) ? 1 : 0;
+    if (q.directOnly && stops) continue;
+    const depMin = between(r, 0, 23) * 60 + pick(r, [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]);
+    const segs: FlightSegment[] = [];
+    const key = `${dir}${i}`;
+    const depUtc = depMin - Math.round(tzOf(from) * 60); // minutes from local midnight, expressed in UTC
+    if (!stops) {
+      const dur = blockTime(km) + between(r, -10, 15);
+      segs.push(seg(r, airline, from, to, date, depUtc, dur, `${key}s0`));
+    } else {
+      const hubs = (dom ? HUBS_DOMESTIC : HUBS_INTL).filter((h) => h !== from && h !== to);
+      const hub = pick(r, hubs);
+      const d1 = blockTime(distanceKm(from, hub));
+      const lay = between(r, 55, 260);
+      const d2 = blockTime(distanceKm(hub, to));
+      const s1 = seg(r, airline, from, hub, date, depUtc, d1, `${key}s0`);
+      s1.layoverMin = lay;
+      const s2 = seg(r, airline, hub, to, date, depUtc + d1 + lay, d2, `${key}s1`);
+      segs.push(s1, s2);
+    }
+    const durationMin = segs.reduce((a, s) => a + s.durationMin + (s.layoverMin ?? 0), 0);
+    const priceJitter = 0.82 + r() * 0.45;
+    const base = baseFare * urgency * priceJitter * (airline.lcc ? 0.93 : 1.12) * (stops ? 0.9 : 1);
+    opts.push({
+      id: key,
+      segments: segs,
+      stops,
+      durationMin,
+      isLcc: airline.lcc,
+      fares: buildFares(r, base, q, airline, `${encodeRef({ ...q, from, to, date })}|${key}`),
+    });
+  }
+  return opts.sort((a, b) => a.fares[0].total - b.fares[0].total);
+}
+
+function seg(r: () => number, airline: Airline, from: string, to: string, date: string, depUtcMin: number, dur: number, id: string): FlightSegment {
+  const A = AIRPORT_BY_CODE[from];
+  const B = AIRPORT_BY_CODE[to];
+  return {
+    id,
+    airline: airline.code,
+    airlineName: airline.name,
+    flightNo: `${airline.code} ${between(r, 101, 2999)}`,
+    from,
+    fromCity: A?.city ?? from,
+    fromTerminal: ["DEL", "BOM", "BLR", "DXB", "SIN", "LHR"].includes(from) ? `T${between(r, 1, 3)}` : undefined,
+    to,
+    toCity: B?.city ?? to,
+    toTerminal: ["DEL", "BOM", "BLR", "DXB", "SIN", "LHR"].includes(to) ? `T${between(r, 1, 3)}` : undefined,
+    depart: iso(date, depUtcMin + Math.round(tzOf(from) * 60)),
+    arrive: iso(date, depUtcMin + dur + Math.round(tzOf(to) * 60)),
+    durationMin: dur,
+    aircraft: pick(r, airline.lcc ? ["A320neo", "A321neo", "B737 MAX 8", "ATR 72"] : ["A320neo", "B787-8", "A350-900", "B777-300ER"]),
+  };
+}
+
+export function findFare(priceId: string) {
+  const { k, f } = decodeRef<{ k: string; f: number }>(priceId);
+  const [qRef, key] = k.split("|");
+  const q = decodeRef<FlightSearch & { from: string; to: string; date: string }>(qRef);
+  const dir = key.startsWith("R") ? "R" : "O";
+  const list = generate(q, q.from, q.to, q.date, dir);
+  const option = list.find((o) => o.id === key);
+  const fare = option?.fares[f];
+  if (!option || !fare) throw new SupplierError("This fare is no longer available. Please search again.", "FARE_EXPIRED");
+  return { q, option, fare };
+}
+
+export const mockFlights: FlightProvider = {
+  name: "MOCK",
+  async search(q) {
+    if (!AIRPORT_BY_CODE[q.from] || !AIRPORT_BY_CODE[q.to]) throw new SupplierError("Unknown airport code", "BAD_REQUEST");
+    if (q.from === q.to) throw new SupplierError("Origin and destination must differ", "BAD_REQUEST");
+    const res: FlightSearchResult = {
+      onward: generate(q, q.from, q.to, q.date, "O"),
+      return: q.returnDate ? generate(q, q.to, q.from, q.returnDate, "R") : [],
+      searchedAt: new Date().toISOString(),
+    };
+    return res;
+  },
+  async review(priceIds) {
+    const picks = priceIds.map(findFare);
+    const first = picks[0];
+    // Combine onward + return into one review (TripJack does the same with multiple priceIds).
+    const option = { ...first.option, segments: picks.flatMap((p) => p.option.segments) };
+    const fare: typeof first.fare = {
+      ...first.fare,
+      total: picks.reduce((a, p) => a + p.fare.total, 0),
+      base: picks.reduce((a, p) => a + p.fare.base, 0),
+      taxes: picks.reduce((a, p) => a + p.fare.taxes, 0),
+    };
+    const r = rng(priceIds.join(","));
+    // ~1 in 12 reviews re-prices slightly, like real inventory does
+    const changed = r() > 0.92;
+    const total = changed ? Math.round(fare.total * 1.035) : fare.total;
+    const intl = !isDomestic(first.q.from, first.q.to);
+    const review: FlightReview = {
+      supplierRef: `TJS${Math.floor(r() * 9e11 + 1e11)}`,
+      priceId: priceIds.join(","),
+      option,
+      fare,
+      total,
+      priceChanged: changed,
+      oldTotal: changed ? fare.total : undefined,
+      sessionSeconds: 900,
+      addons: {
+        baggage: [
+          { code: "XBAG5", label: "Extra 5 kg", amount: 2250 },
+          { code: "XBAG10", label: "Extra 10 kg", amount: 4500 },
+          { code: "XBAG15", label: "Extra 15 kg", amount: 6750 },
+        ],
+        meals: [
+          { code: "VGML", label: "Veg meal combo", amount: 400 },
+          { code: "NVML", label: "Non-veg meal combo", amount: 450 },
+          { code: "JNML", label: "Jain meal", amount: 400 },
+        ],
+      },
+      requires: { passport: intl, dob: intl, gst: false },
+    };
+    return review;
+  },
+  async book(req: BookRequest): Promise<BookResult> {
+    const r = rng(req.supplierRef);
+    const pnr = Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(r() * 32)]).join("");
+    return {
+      ok: true,
+      supplierRef: req.supplierRef,
+      status: "CONFIRMED",
+      pnr,
+      ticketNumbers: req.travellers.filter((t) => t.type !== "INFANT").map(() => `098${Math.floor(r() * 9e9 + 1e9)}`),
+    };
+  },
+  async cancel() {
+    return { ok: true, charges: 3000, message: "Cancelled in sandbox" };
+  },
+};

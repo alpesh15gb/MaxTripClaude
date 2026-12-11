@@ -1,0 +1,334 @@
+import Link from "next/link";
+import {
+  ArrowRight,
+  BadgeCheck,
+  BadgePercent,
+  BriefcaseBusiness,
+  Headset,
+  Lock,
+  Plane,
+  ReceiptText,
+  Sparkles,
+  Star,
+  Wallet,
+  Zap,
+} from "lucide-react";
+import { Art } from "@/components/art";
+import { SearchTabs } from "@/components/search/search-tabs";
+import { CopyCode } from "@/components/site/copy-code";
+import { SectionTitle } from "@/components/ui";
+import { db } from "@/lib/db";
+import { addDays, money, toDay } from "@/lib/format";
+import { flights, supplierMode } from "@/lib/providers";
+import { AIRPORT_BY_CODE, CITIES, isDomestic } from "@/lib/providers/mock/data";
+import { priceList } from "@/lib/pricing";
+import { flightSearchUrl, hotelSearchUrl } from "@/lib/search-params";
+import { currentActor } from "@/app/actions/booking";
+
+export const dynamic = "force-dynamic";
+
+const ROUTES: [string, string][] = [
+  ["DEL", "BOM"],
+  ["BOM", "GOI"],
+  ["BLR", "DEL"],
+  ["DEL", "DXB"],
+  ["HYD", "BLR"],
+  ["MAA", "DEL"],
+  ["BOM", "SIN"],
+  ["CCU", "BLR"],
+];
+
+async function routeFares() {
+  const date = toDay(addDays(new Date(), 7));
+  const base = ROUTES.map(([from, to]) => ({ from, to, date }));
+  // Live supplier calls are too slow to fan out on the home page; the sandbox answers instantly.
+  if (supplierMode() !== "MOCK") return base.map((r) => ({ ...r, price: null as number | null, airline: null as string | null }));
+  const actor = await currentActor();
+  const rows = await Promise.all(
+    base.map(async (r) => {
+      try {
+        const res = await flights().search({ from: r.from, to: r.to, date, pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" });
+        const best = res.onward[0];
+        return best ? { ...r, net: best.fares[0].total, airline: best.segments[0].airline } : { ...r, net: null, airline: null };
+      } catch {
+        return { ...r, net: null, airline: null };
+      }
+    }),
+  );
+  const priced = rows.filter((r) => r.net != null);
+  const prices = await priceList(
+    priced,
+    (r) => r.net!,
+    (r) => ({ product: "FLIGHT", channel: actor.channel, companyId: actor.companyId, airline: r.airline ?? undefined, origin: r.from, destination: r.to, cabin: "ECONOMY", domestic: isDomestic(r.from, r.to) }),
+  );
+  return rows.map((r) => ({ ...r, price: r.net != null ? prices[priced.indexOf(r)] : null }));
+}
+
+async function offers() {
+  const now = new Date();
+  return db.promoCode
+    .findMany({
+      where: { active: true, showOnSite: true, validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gte: now } }] },
+      orderBy: { createdAt: "asc" },
+      take: 8,
+    })
+    .then((list) => list.filter((p) => p.usageLimit == null || p.usedCount < p.usageLimit))
+    .catch(() => []);
+}
+
+const PRODUCT_NAME: Record<string, string> = { FLIGHT: "Flights", HOTEL: "Hotels", CAB: "Cabs", INSURANCE: "Insurance" };
+
+const OFFER_STYLE = [
+  "from-brand-600 to-brand-800",
+  "from-accent-500 to-rose-600",
+  "from-emerald-500 to-teal-700",
+  "from-sky-500 to-indigo-600",
+  "from-fuchsia-500 to-purple-700",
+];
+
+export default async function Home() {
+  const [promos, routes] = await Promise.all([offers(), routeFares()]);
+  const inDate = toDay(addDays(new Date(), 14));
+  const outDate = toDay(addDays(new Date(), 16));
+  const destinations = CITIES.filter((c) => c.popular).slice(0, 9);
+
+  return (
+    <>
+      {/* Hero */}
+      <section className="hero-mesh relative overflow-hidden pb-44 pt-16 text-white sm:pb-48">
+        <HeroDecor />
+        <div className="container-page relative pt-6 sm:pt-16 lg:pt-20">
+          <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-white/90 ring-1 ring-white/15 backdrop-blur">
+            <Sparkles className="h-3.5 w-3.5 text-accent-300" aria-hidden />
+            Flights · Hotels · Cabs · Travel insurance
+          </p>
+          <h1 className="mt-5 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight text-balance sm:text-5xl lg:text-6xl">
+            Go further. <span className="bg-gradient-to-r from-accent-300 to-accent-500 bg-clip-text text-transparent">Pay less.</span> Book in a minute.
+          </h1>
+          <p className="mt-4 max-w-xl text-base text-white/75 sm:text-lg">Real-time fares from every major airline, handpicked stays and verified cabs, with the full price shown upfront.</p>
+        </div>
+      </section>
+
+      <div className="container-page relative z-10 -mt-36 sm:-mt-40">
+        <SearchTabs defaultTab="flights" className="animate-fade-up" />
+        <ul className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            { icon: <Zap className="h-4 w-4" />, t: "Instant confirmation", s: "E-tickets in seconds" },
+            { icon: <ReceiptText className="h-4 w-4" />, t: "No hidden charges", s: "Taxes & fees shown upfront" },
+            { icon: <Lock className="h-4 w-4" />, t: "Secure payments", s: "Powered by PayGlocal" },
+            { icon: <Headset className="h-4 w-4" />, t: "24x7 support", s: "Real people, real fast" },
+          ].map((x) => (
+            <li key={x.t} className="flex items-center gap-3 rounded-2xl bg-white/70 px-3 py-3 ring-1 ring-ink-100">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">{x.icon}</span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-bold text-ink-900">{x.t}</span>
+                <span className="block truncate text-xs text-ink-500">{x.s}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* Offers */}
+      {promos.length > 0 && (
+        <section className="container-page mt-16" aria-labelledby="offers">
+          <SectionTitle eyebrow="Offers for you" title={<span id="offers">Save more on every trip</span>} sub="Copy a code and apply it at checkout." />
+          <ul className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-px-4 px-4 pb-3 scrollbar-none sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:-mx-8 lg:scroll-px-8 lg:px-8">
+            {promos.map((p, i) => (
+              <li key={p.id} className="w-[78%] max-w-72 shrink-0 snap-start sm:w-64">
+                <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft">
+                  <div className={`relative bg-gradient-to-br ${OFFER_STYLE[i % OFFER_STYLE.length]} px-4 pb-4 pt-4 text-white`}>
+                    <BadgePercent className="absolute right-3 top-3 h-12 w-12 text-white/15" aria-hidden />
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-white/75">{p.products.split(",").length >= 4 ? "All bookings" : p.products.split(",").map((x) => PRODUCT_NAME[x] ?? x).join(" · ")}</p>
+                    <p className="mt-1 text-lg font-extrabold leading-snug">{p.title}</p>
+                  </div>
+                  <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+                    <p className="text-sm text-ink-500">{p.description}</p>
+                    <CopyCode code={p.code} className="self-start" />
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Popular routes */}
+      <section className="container-page mt-16" aria-labelledby="routes">
+        <SectionTitle
+          eyebrow="Fly for less"
+          title={<span id="routes">Popular flight routes</span>}
+          sub="Lowest one-way fares for next week, updated live."
+          action={
+            <Link href="/flights" className="hidden items-center gap-1 text-sm font-bold text-brand-700 hover:text-brand-800 sm:inline-flex">
+              Search all flights <ArrowRight className="h-4 w-4" />
+            </Link>
+          }
+        />
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {routes.map((r) => {
+            const A = AIRPORT_BY_CODE[r.from];
+            const B = AIRPORT_BY_CODE[r.to];
+            return (
+              <li key={r.from + r.to}>
+                <Link
+                  href={flightSearchUrl({ from: r.from, to: r.to, date: r.date, pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" })}
+                  className="group flex items-center gap-4 rounded-2xl border border-ink-100 bg-white p-4 shadow-soft transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lift"
+                >
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 transition group-hover:bg-brand-600 group-hover:text-white">
+                    <Plane className="h-5 w-5" aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-extrabold tracking-wide text-ink-900">
+                      {r.from} <span className="font-medium text-ink-400">→</span> {r.to}
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-ink-500">
+                      {A?.city ?? r.from} to {B?.city ?? r.to}
+                    </span>
+                  </span>
+                  <span className="text-right">
+                    {r.price != null ? (
+                      <>
+                        <span className="block text-[11px] text-ink-400">from</span>
+                        <span className="block text-sm font-extrabold text-ink-900 tabular">{money(r.price)}</span>
+                      </>
+                    ) : (
+                      <ArrowRight className="h-4 w-4 text-ink-400 group-hover:text-brand-600" />
+                    )}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      {/* Destinations */}
+      <section className="container-page mt-16" aria-labelledby="dest">
+        <SectionTitle eyebrow="Trending stays" title={<span id="dest">Where India is travelling</span>} sub="Handpicked hotels in the season's most loved places." />
+        <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {destinations.map((c, i) => (
+            <li key={c.code} className={i === 0 ? "col-span-2 row-span-2 lg:col-span-2" : ""}>
+              <Link
+                href={hotelSearchUrl({ city: c.code, checkIn: inDate, checkOut: outDate, rooms: [{ adults: 2, children: 0 }] })}
+                className="group relative block h-full overflow-hidden rounded-2xl shadow-soft ring-1 ring-ink-100"
+              >
+                <div className={i === 0 ? "aspect-[4/3] h-full w-full sm:aspect-auto sm:min-h-[22rem]" : "aspect-[4/3]"}>
+                  <Art variant={c.art} label={c.name} className="transition duration-500 group-hover:scale-105" />
+                </div>
+                <div className="absolute inset-0 bg-gradient-to-t from-ink-950/80 via-ink-950/10 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 p-3 text-white sm:p-4">
+                  <p className={i === 0 ? "text-xl font-extrabold sm:text-3xl" : "text-base font-extrabold sm:text-lg"}>{c.name}</p>
+                  <p className="truncate text-xs text-white/80 sm:text-sm">{c.tagline}</p>
+                  {i === 0 && (
+                    <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-ink-900">
+                      Explore stays <ArrowRight className="h-3.5 w-3.5" />
+                    </span>
+                  )}
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Why */}
+      <section className="container-page mt-16" aria-labelledby="why">
+        <SectionTitle eyebrow="Why MaxTravel" title={<span id="why">Travel booking, minus the stress</span>} />
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            { icon: <ReceiptText className="h-5 w-5" />, t: "The price you see is the price you pay", s: "Every tax and fee is shown before you pay. No surprises at the last step." },
+            { icon: <Zap className="h-5 w-5" />, t: "Fast, live inventory", s: "Fares and rooms come straight from airlines and hotels, so what you book is really available." },
+            { icon: <BadgeCheck className="h-5 w-5" />, t: "Easy changes & refunds", s: "Cancel or change from My trips. Refunds go back to your original payment method." },
+            { icon: <Headset className="h-5 w-5" />, t: "Humans on call, 24x7", s: "Stuck at the airport at 2 AM? Our travel experts pick up, every time." },
+          ].map((x) => (
+            <li key={x.t} className="rounded-2xl border border-ink-100 bg-white p-6 shadow-soft">
+              <span className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-glow">{x.icon}</span>
+              <p className="mt-4 text-base font-bold text-ink-900">{x.t}</p>
+              <p className="mt-1.5 text-sm leading-relaxed text-ink-500">{x.s}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Corporate */}
+      <section className="container-page mt-16" aria-labelledby="corp">
+        <div className="hero-mesh relative overflow-hidden rounded-3xl px-6 py-10 text-white sm:px-10 sm:py-12">
+          <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-accent-500/25 blur-3xl" aria-hidden />
+          <div className="relative grid items-center gap-8 lg:grid-cols-[1.3fr_1fr]">
+            <div>
+              <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-accent-200 ring-1 ring-white/15">
+                <BriefcaseBusiness className="h-3.5 w-3.5" aria-hidden /> MaxTravel for Business
+              </p>
+              <h2 id="corp" className="mt-4 text-2xl font-extrabold tracking-tight sm:text-4xl">Corporate travel your finance team will love</h2>
+              <p className="mt-3 max-w-xl text-white/75">Travel policies, approvals, a company wallet and GST invoices in one place. Your team books in minutes, you stay in control.</p>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <Link href="/corporate/register" className="inline-flex h-12 items-center gap-2 rounded-xl bg-white px-5 text-sm font-bold text-ink-900 hover:bg-white/90">
+                  Register your company <ArrowRight className="h-4 w-4" />
+                </Link>
+                <Link href="/corporate" className="inline-flex h-12 items-center rounded-xl px-5 text-sm font-bold text-white ring-1 ring-white/30 hover:bg-white/10">
+                  Log in to the portal
+                </Link>
+              </div>
+            </div>
+            <ul className="grid grid-cols-2 gap-3">
+              {[
+                { icon: <BadgeCheck className="h-5 w-5" />, t: "Policy & approvals" },
+                { icon: <Wallet className="h-5 w-5" />, t: "Company wallet & credit" },
+                { icon: <ReceiptText className="h-5 w-5" />, t: "GST invoices" },
+                { icon: <BadgePercent className="h-5 w-5" />, t: "Negotiated fares" },
+              ].map((x) => (
+                <li key={x.t} className="rounded-2xl bg-white/10 p-4 ring-1 ring-white/10 backdrop-blur">
+                  <span className="text-accent-300">{x.icon}</span>
+                  <p className="mt-2 text-sm font-bold">{x.t}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* Trust row */}
+      <section className="container-page mt-16" aria-label="MaxTravel in numbers">
+        <ul className="grid grid-cols-2 divide-ink-100 rounded-3xl border border-ink-100 bg-white shadow-soft sm:grid-cols-4 sm:divide-x">
+          {[
+            // Factual product promises. Swap in real figures (ratings, traveller count) once MaxTravel has them.
+            { v: "4-in-1", s: "Flights, hotels, cabs & insurance" },
+            { v: "₹0", s: "Hidden charges at checkout" },
+            { v: "GST", s: "Invoices for every booking" },
+            { v: "24x7", s: "Support on call & chat" },
+          ].map((x) => (
+            <li key={x.s} className="px-5 py-6 text-center">
+              <p className="inline-flex items-center gap-1.5 text-2xl font-extrabold tracking-tight text-ink-900 sm:text-3xl">
+                {x.v}
+              </p>
+              <p className="mt-1 text-xs font-medium text-ink-500 sm:text-sm">{x.s}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
+  );
+}
+
+function HeroDecor() {
+  return (
+    <svg className="pointer-events-none absolute inset-0 h-full w-full opacity-60" viewBox="0 0 1440 600" preserveAspectRatio="xMidYMid slice" aria-hidden>
+      <defs>
+        <linearGradient id="hero-arc" x1="0" x2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#ffa371" stopOpacity="0.8" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d="M760 470 C 980 160, 1220 120, 1460 220" fill="none" stroke="url(#hero-arc)" strokeWidth="2" strokeDasharray="2 10" strokeLinecap="round" />
+      <path d="M640 560 C 900 330, 1180 300, 1460 380" fill="none" stroke="url(#hero-arc)" strokeWidth="1.5" strokeDasharray="2 12" strokeLinecap="round" opacity="0.6" />
+      <g transform="translate(1180 150) rotate(-18)">
+        <path d="M0 0 L36 -6 L50 -24 L58 -22 L52 -4 L74 0 L82 -10 L88 -9 L84 4 L88 17 L82 18 L74 8 L52 12 L58 30 L50 32 L36 14 L0 8 Z" fill="#fff" opacity="0.9" />
+      </g>
+      {Array.from({ length: 26 }).map((_, i) => (
+        <circle key={i} cx={(i * 263) % 1440} cy={(i * 131) % 420} r={i % 3 ? 1.2 : 1.8} fill="#fff" opacity={0.25 + (i % 4) * 0.1} />
+      ))}
+    </svg>
+  );
+}
