@@ -1,0 +1,246 @@
+// MaxTravel data model.
+// Local dev uses SQLite. For production switch provider to "postgresql" and set DATABASE_URL.
+// JSON payloads are stored as strings so the schema works identically on SQLite and Postgres.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String
+  phone         String?
+  passwordHash  String?
+  // CUSTOMER | ADMIN | CORP_ADMIN | CORP_APPROVER | CORP_TRAVELLER
+  role          String    @default("CUSTOMER")
+  companyId     String?
+  company       Company?  @relation(fields: [companyId], references: [id])
+  employeeCode  String?
+  department    String?
+  costCenter    String?
+  approverId    String?
+  approver      User?     @relation("Approver", fields: [approverId], references: [id])
+  reports       User[]    @relation("Approver")
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  bookings      Booking[] @relation("BookedBy")
+  travelling    Booking[] @relation("Traveller")
+  approvals     Booking[] @relation("ApprovedBy")
+}
+
+model Company {
+  id            String         @id @default(cuid())
+  name          String
+  legalName     String?
+  gstin         String?
+  pan           String?
+  address       String?
+  city          String?
+  state         String?
+  contactEmail  String
+  contactPhone  String?
+  // PENDING | ACTIVE | SUSPENDED
+  status        String         @default("PENDING")
+  // WALLET | CREDIT | CARD
+  billingMode   String         @default("WALLET")
+  walletBalance Float          @default(0)
+  creditLimit   Float          @default(0)
+  creditUsed    Float          @default(0)
+  createdAt     DateTime       @default(now())
+  users         User[]
+  policy        TravelPolicy?
+  bookings      Booking[]
+  walletTxns    WalletTxn[]
+  markupRules   MarkupRule[]
+}
+
+model TravelPolicy {
+  id                 String  @id @default(cuid())
+  companyId          String  @unique
+  company            Company @relation(fields: [companyId], references: [id])
+  // ECONOMY | PREMIUM_ECONOMY | BUSINESS | FIRST
+  maxCabin           String  @default("ECONOMY")
+  maxFlightFare      Float   @default(15000)
+  maxHotelPerNight   Float   @default(7000)
+  maxHotelStars      Int     @default(4)
+  minAdvanceDays     Int     @default(3)
+  // ALWAYS | OUT_OF_POLICY | NEVER
+  approvalMode       String  @default("OUT_OF_POLICY")
+  allowedCabTypes    String  @default("HATCHBACK,SEDAN,SUV")
+  insuranceMandatory Boolean @default(false)
+}
+
+model WalletTxn {
+  id           String   @id @default(cuid())
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id])
+  // CREDIT | DEBIT | REFUND
+  type         String
+  amount       Float
+  balanceAfter Float
+  bookingId    String?
+  note         String?
+  createdAt    DateTime @default(now())
+}
+
+model Booking {
+  id               String    @id @default(cuid())
+  ref              String    @unique
+  // FLIGHT | HOTEL | CAB | INSURANCE
+  product          String
+  // DRAFT | PENDING_APPROVAL | PENDING_PAYMENT | PAYMENT_FAILED | CONFIRMED | FAILED | CANCELLED | REJECTED
+  status           String    @default("DRAFT")
+  channel          String    @default("B2C") // B2C | CORPORATE
+  userId           String?
+  user             User?     @relation("BookedBy", fields: [userId], references: [id])
+  travellerUserId  String?
+  traveller        User?     @relation("Traveller", fields: [travellerUserId], references: [id])
+  companyId        String?
+  company          Company?  @relation(fields: [companyId], references: [id])
+  sessionId        String?
+  contactName      String?
+  contactEmail     String?
+  contactPhone     String?
+  supplier         String    @default("MOCK")
+  supplierRef      String?
+  supplierItemId   String?
+  title            String
+  subtitle         String?
+  travelDate       DateTime?
+  endDate          DateTime?
+  itinerary        String    @default("{}") // JSON snapshot of the selected item
+  travellers       String    @default("[]") // JSON
+  addons           String    @default("[]") // JSON
+  supplierFare     Float     @default(0)    // net cost from supplier
+  markup           Float     @default(0)
+  addonsTotal      Float     @default(0)
+  convenienceFee   Float     @default(0)
+  gstOnFee         Float     @default(0)
+  discount         Float     @default(0)
+  total            Float     @default(0)
+  currency         String    @default("INR")
+  promoCode        String?
+  markupRuleId     String?
+  policyViolations String    @default("[]")
+  approvalNote     String?
+  gstDetails       String?  // JSON {number,name,email,phone,address}
+  approvedById     String?
+  approvedBy       User?     @relation("ApprovedBy", fields: [approvedById], references: [id])
+  approvedAt       DateTime?
+  pnr              String?
+  ticketNumbers    String?
+  invoiceNo        String?
+  failureReason    String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  payments         Payment[]
+}
+
+model Payment {
+  id            String   @id @default(cuid())
+  bookingId     String
+  booking       Booking  @relation(fields: [bookingId], references: [id])
+  // PAYGLOCAL | MOCK | WALLET | CREDIT
+  provider      String
+  merchantTxnId String   @unique
+  gid           String?
+  amount        Float
+  currency      String   @default("INR")
+  // INITIATED | SUCCESS | FAILED | REFUNDED
+  status        String   @default("INITIATED")
+  method        String?
+  redirectUrl   String?
+  statusUrl     String?
+  raw           String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model PromoCode {
+  id               String    @id @default(cuid())
+  code             String    @unique
+  title            String
+  description      String?
+  // PERCENT | FLAT
+  discountType     String    @default("PERCENT")
+  value            Float
+  maxDiscount      Float?
+  minOrder         Float     @default(0)
+  products         String    @default("FLIGHT,HOTEL,CAB,INSURANCE")
+  channel          String    @default("ALL") // ALL | B2C | CORPORATE
+  validFrom        DateTime  @default(now())
+  validTo          DateTime?
+  usageLimit       Int?
+  usedCount        Int       @default(0)
+  perUserLimit     Int       @default(1)
+  firstBookingOnly Boolean   @default(false)
+  showOnSite       Boolean   @default(true)
+  active           Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+}
+
+model MarkupRule {
+  id          String   @id @default(cuid())
+  name        String
+  product     String   // FLIGHT | HOTEL | CAB | INSURANCE
+  channel     String   @default("ALL") // ALL | B2C | CORPORATE
+  companyId   String?
+  company     Company? @relation(fields: [companyId], references: [id])
+  airline     String?  // IATA code, flights
+  origin      String?  // IATA, flights
+  destination String?  // IATA, flights
+  cabin       String?  // flights
+  domestic    Boolean? // flights: true = domestic only, false = international only
+  city        String?  // hotels/cabs
+  minStars    Int?     // hotels
+  // PERCENT | FLAT
+  markupType  String   @default("PERCENT")
+  value       Float
+  minAmount   Float?   // floor per booking
+  maxAmount   Float?   // cap per booking
+  priority    Int      @default(0)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+model FunnelSession {
+  id          String        @id @default(cuid())
+  sid         String        @unique
+  userId      String?
+  email       String?
+  phone       String?
+  name        String?
+  product     String
+  // SEARCH | RESULTS | SELECT | TRAVELLERS | PAYMENT | COMPLETED
+  stage       String        @default("SEARCH")
+  searchLabel String?
+  search      String        @default("{}")
+  itemLabel   String?
+  itemPrice   Float?
+  bookingId   String?
+  device      String?
+  completed   Boolean       @default(false)
+  startedAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  events      FunnelEvent[]
+}
+
+model FunnelEvent {
+  id        String        @id @default(cuid())
+  sessionId String
+  session   FunnelSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  stage     String
+  detail    String?
+  createdAt DateTime      @default(now())
+}
+
+model Setting {
+  key   String @id
+  value String
+}

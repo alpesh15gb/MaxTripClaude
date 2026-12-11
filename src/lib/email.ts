@@ -1,0 +1,54 @@
+import "server-only";
+import nodemailer from "nodemailer";
+import { db } from "@/lib/db";
+import { fmtDate, money } from "@/lib/format";
+
+// Transactional email. Set SMTP_URL (e.g. smtps://user:pass@smtp.example.com:465) and MAIL_FROM to switch it on.
+// Without SMTP_URL nothing is sent and the UI never claims that an email went out.
+export const emailEnabled = () => !!process.env.SMTP_URL;
+
+let transport: nodemailer.Transporter | null = null;
+function mailer() {
+  if (!emailEnabled()) return null;
+  transport ??= nodemailer.createTransport(process.env.SMTP_URL!);
+  return transport;
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const appUrl = () => (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
+
+export async function sendMail(to: string, subject: string, html: string, text: string) {
+  const t = mailer();
+  if (!t) return { sent: false as const, reason: "Email is not configured (SMTP_URL is empty)." };
+  await t.sendMail({ from: process.env.MAIL_FROM || "MaxTravel <no-reply@maxtravel.in>", to, subject, html, text });
+  return { sent: true as const };
+}
+
+const DOC: Record<string, string> = { FLIGHT: "e-ticket", HOTEL: "hotel voucher", CAB: "cab confirmation", INSURANCE: "policy" };
+
+/** Booking confirmation with the key details and links to the booking page and invoice. */
+export async function sendBookingConfirmation(bookingId: string) {
+  const b = await db.booking.findUnique({ where: { id: bookingId } });
+  if (!b?.contactEmail) return { sent: false as const, reason: "This booking has no contact email." };
+  const link = `${appUrl()}/booking/${b.id}`;
+  const rows: [string, string][] = [
+    ["Booking ref", b.ref],
+    ...(b.pnr ? ([[b.product === "FLIGHT" ? "PNR" : "Confirmation no.", b.pnr]] as [string, string][]) : []),
+    ["Trip", `${b.title}${b.travelDate ? ` · ${fmtDate(b.travelDate)}` : ""}`],
+    ["Amount paid", money(b.total)],
+  ];
+  const html = `<!doctype html><html><body style="margin:0;background:#f4f5fa;font-family:Arial,Helvetica,sans-serif;color:#1c1f33">
+<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
+<table width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:16px;overflow:hidden">
+<tr><td style="background:#4f2bd9;color:#fff;padding:24px 28px"><div style="font-size:20px;font-weight:bold">MaxTravel</div>
+<div style="font-size:15px;margin-top:8px">Your booking is confirmed</div></td></tr>
+<tr><td style="padding:24px 28px"><p style="margin:0 0 16px">Hi ${esc(b.contactName ?? "there")}, here is your ${DOC[b.product]}.</p>
+<table width="100%" cellpadding="8" cellspacing="0" style="border:1px solid #e6e8f0;border-radius:12px">
+${rows.map(([k, v]) => `<tr><td style="color:#636a8a;font-size:13px">${esc(k)}</td><td style="font-weight:bold;font-size:14px;text-align:right">${esc(v)}</td></tr>`).join("")}
+</table>
+<p style="margin:20px 0"><a href="${link}" style="background:#4f2bd9;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:bold;display:inline-block">View booking</a>
+&nbsp; <a href="${link}/invoice" style="color:#4f2bd9">Download invoice</a></p>
+<p style="color:#636a8a;font-size:12px;margin:0">Need help? Reply to this email and quote ${esc(b.ref)}.</p></td></tr></table></td></tr></table></body></html>`;
+  const text = `Your MaxTravel booking is confirmed.\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\nView booking: ${link}\nInvoice: ${link}/invoice`;
+  return sendMail(b.contactEmail, `Booking confirmed · ${b.ref} · ${b.title}`, html, text);
+}

@@ -1,0 +1,201 @@
+import type { Metadata } from "next";
+import { Car, Check, Clock, Fuel, Luggage, MapPin, Plane, Route, Star, Timer, Users, X, BadgeCheck, CalendarDays } from "lucide-react";
+import { CabSearchForm } from "@/components/search/cab-search-form";
+import { ProductHero, ResultsBar } from "@/components/booking/product-hero";
+import { CabArt, CAB_LABEL, CAB_TINT, TRIP_LABEL } from "@/components/cabs/cab-art";
+import { StartBookingButton } from "@/components/checkout/start-booking-button";
+import { EmptyState, LinkButton } from "@/components/ui";
+import { cabs, type CabOption, type CabSearch } from "@/lib/providers";
+import { parseCabSearch } from "@/lib/search-params";
+import { priceList } from "@/lib/pricing";
+import { currentActor } from "@/app/actions/booking";
+import { track } from "@/lib/funnel";
+import { placeName } from "@/lib/booking/service";
+import { cn, fmtDate, minutesToDuration, money } from "@/lib/format";
+
+type SP = Promise<Record<string, string | string[] | undefined>>;
+export const metadata: Metadata = { title: "Cabs & airport transfers" };
+
+const place = (s?: string) => {
+  if (!s) return "";
+  const n = placeName(s.toUpperCase());
+  return n === s.toUpperCase() ? s : n;
+};
+
+export default async function CabsPage({ searchParams }: { searchParams: SP }) {
+  const q = parseCabSearch(await searchParams);
+  if (!q) return <Landing />;
+
+  let list: CabOption[] = [];
+  let error: string | null = null;
+  try {
+    list = await cabs().search(q);
+  } catch (e) {
+    error = (e as Error).message;
+  }
+  const actor = await currentActor();
+  const prices = await priceList(
+    list,
+    (c) => c.total,
+    () => ({ product: "CAB", channel: actor.channel, companyId: actor.companyId, city: q.from }),
+  );
+  const items = list.map((c, i) => ({ c, price: prices[i] })).sort((a, b) => a.price - b.price);
+  const route = `${place(q.from)}${q.to ? ` → ${place(q.to)}` : ""}`;
+  await track({ product: "CAB", stage: "RESULTS", search: q, searchLabel: `${TRIP_LABEL[q.tripType]} · ${route} · ${fmtDate(q.date)} ${q.time}`, userId: actor.userId, detail: `${items.length} results` });
+  const first = items[0]?.c;
+  const searchJson = JSON.stringify(q);
+
+  return (
+    <div className="min-h-dvh bg-ink-50 pb-16">
+      <ResultsBar>
+        <CabSearchForm initial={q} compact />
+      </ResultsBar>
+      <div className="container-page py-6 sm:py-8">
+        {error || !items.length ? (
+          <EmptyState icon={<Car className="h-6 w-6" />} title="No cabs available" body={error ?? "Try a different pickup time or trip type."} action={<LinkButton href="/cabs" variant="secondary">New search</LinkButton>} />
+        ) : (
+          <>
+            <TripSummary q={q} route={route} km={first?.distanceKm} min={first?.durationMin} />
+            <ul className="mt-5 space-y-4">
+              {items.map(({ c, price }, i) => (
+                <li key={c.id} className="animate-fade-up" style={{ animationDelay: `${i * 40}ms` }}>
+                  <CabCard c={c} price={price} searchJson={searchJson} cheapest={i === 0} />
+                </li>
+              ))}
+            </ul>
+            <p className="mt-6 text-center text-xs text-ink-500">Fares include driver allowance. Tolls, parking and state taxes are paid directly where noted.</p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TripSummary({ q, route, km, min }: { q: CabSearch; route: string; km?: number; min?: number }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-ink-100 bg-white p-4 shadow-soft sm:flex-row sm:items-center sm:justify-between sm:p-5">
+      <div className="flex items-center gap-3">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">{q.tripType === "AIRPORT" ? <Plane className="h-5 w-5" /> : q.tripType === "HOURLY" ? <Timer className="h-5 w-5" /> : <Route className="h-5 w-5" />}</span>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wide text-accent-600">{TRIP_LABEL[q.tripType]}</p>
+          <h1 className="truncate text-lg font-extrabold text-ink-900">{route}</h1>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-600">
+        <span className="flex items-center gap-1.5"><CalendarDays className="h-4 w-4 text-ink-400" /> {fmtDate(q.date)}, {q.time}</span>
+        {q.tripType === "HOURLY" ? (
+          <span className="flex items-center gap-1.5"><Clock className="h-4 w-4 text-ink-400" /> {q.hours} hrs · {(q.hours ?? 8) * 10} km included</span>
+        ) : (
+          km != null && (
+            <span className="flex items-center gap-1.5"><MapPin className="h-4 w-4 text-ink-400" /> ~{km} km{min ? ` · ${minutesToDuration(min)}` : ""}</span>
+          )
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CabCard({ c, price, searchJson, cheapest }: { c: CabOption; price: number; searchJson: string; cheapest: boolean }) {
+  return (
+    <article className="overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft transition hover:shadow-lift">
+      <div className="grid md:grid-cols-[220px_1fr_200px]">
+        <div className={cn("relative flex items-center justify-center bg-gradient-to-br p-5", CAB_TINT[c.category])}>
+          {cheapest && <span className="absolute left-3 top-3 rounded-full bg-accent-500 px-2.5 py-0.5 text-[11px] font-bold text-white">Best value</span>}
+          <CabArt category={c.category} className="h-auto w-44 md:w-full" />
+        </div>
+        <div className="min-w-0 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-bold text-ink-900">{CAB_LABEL[c.category]}</h2>
+            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-1.5 py-0.5 text-xs font-bold text-white tabular">
+              <Star className="h-3 w-3 fill-current" /> {c.rating.toFixed(1)}
+            </span>
+          </div>
+          <p className="text-sm text-ink-500">{c.model}</p>
+          <ul className="mt-3 flex flex-wrap gap-2 text-xs font-medium text-ink-700">
+            <li className="flex items-center gap-1.5 rounded-full bg-ink-50 px-2.5 py-1"><Users className="h-3.5 w-3.5 text-ink-400" /> {c.seats} seats</li>
+            <li className="flex items-center gap-1.5 rounded-full bg-ink-50 px-2.5 py-1"><Luggage className="h-3.5 w-3.5 text-ink-400" /> {c.bags} bag{c.bags > 1 ? "s" : ""}</li>
+            <li className="flex items-center gap-1.5 rounded-full bg-ink-50 px-2.5 py-1"><Fuel className="h-3.5 w-3.5 text-ink-400" /> {c.fuel}</li>
+            <li className="flex items-center gap-1.5 rounded-full bg-ink-50 px-2.5 py-1">AC</li>
+          </ul>
+          <div className="mt-4 grid gap-3 text-xs sm:grid-cols-2">
+            <div>
+              <p className="mb-1 font-bold uppercase tracking-wide text-ink-500">Included</p>
+              <ul className="space-y-1">
+                {c.inclusions.map((x) => (
+                  <li key={x} className="flex items-center gap-1.5 text-ink-700"><Check className="h-3.5 w-3.5 text-emerald-600" /> {x}</li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <p className="mb-1 font-bold uppercase tracking-wide text-ink-500">Not included</p>
+              <ul className="space-y-1">
+                {c.exclusions.map((x) => (
+                  <li key={x} className="flex items-center gap-1.5 text-ink-500"><X className="h-3.5 w-3.5 text-ink-400" /> {x}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+          <p className="mt-3 text-xs text-ink-400">Operated by {c.vendor}</p>
+        </div>
+        <div className="flex items-end justify-between gap-3 border-t border-dashed border-ink-200 p-4 sm:p-5 md:flex-col md:items-stretch md:justify-center md:border-l md:border-t-0">
+          <div className="md:text-right">
+            <p className="text-2xl font-extrabold tracking-tight text-ink-900 tabular">{money(price)}</p>
+            <p className="text-xs text-ink-500">total fare</p>
+            <p className="mt-1.5 flex items-center gap-1 text-xs font-semibold text-emerald-700 md:justify-end">
+              <BadgeCheck className="h-3.5 w-3.5 shrink-0" /> Free cancellation
+            </p>
+            <p className="text-[11px] text-ink-500">till {c.freeCancelHours}h before pickup</p>
+          </div>
+          <StartBookingButton fields={{ product: "CAB", search: searchJson, optionId: c.id }} className="w-32 md:w-full" pendingText="Booking…" ariaLabel={`Book ${CAB_LABEL[c.category]}`}>
+            Book
+          </StartBookingButton>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function Landing() {
+  const kinds = [
+    { icon: Plane, t: "Airport transfers", d: "Flight-tracked pickups. Your driver waits if you're late.", c: "bg-brand-50 text-brand-600" },
+    { icon: Route, t: "Outstation trips", d: "One-way and round trips across 2,000+ city pairs.", c: "bg-accent-50 text-accent-600" },
+    { icon: Timer, t: "Hourly rentals", d: "Keep a car and driver for 4 to 12 hours in the city.", c: "bg-emerald-50 text-emerald-600" },
+  ];
+  return (
+    <div className="min-h-dvh bg-ink-50 pb-20">
+      <ProductHero
+        eyebrow="Cabs & transfers"
+        icon={<Car className="h-3.5 w-3.5" />}
+        title={
+          <>
+            Reliable rides, <span className="text-accent-300">fixed fares</span>
+          </>
+        }
+        sub="Airport pickups, outstation trips and hourly rentals with verified drivers. No surge, no surprises."
+      >
+        <CabSearchForm />
+      </ProductHero>
+      <section className="container-page relative -mt-10">
+        <ul className="grid gap-4 sm:grid-cols-3">
+          {kinds.map(({ icon: I, t, d, c }) => (
+            <li key={t} className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
+              <span className={cn("grid h-11 w-11 place-items-center rounded-xl", c)}>
+                <I className="h-5 w-5" />
+              </span>
+              <h2 className="mt-3 font-bold text-ink-900">{t}</h2>
+              <p className="mt-1 text-sm text-ink-500">{d}</p>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-6 grid grid-cols-2 gap-3 rounded-3xl border border-ink-100 bg-white p-5 shadow-soft sm:grid-cols-5 sm:p-6">
+          {(["HATCHBACK", "SEDAN", "SUV", "PREMIUM", "TEMPO"] as const).map((k) => (
+            <div key={k} className={cn("rounded-2xl bg-gradient-to-br p-3 text-center", CAB_TINT[k])}>
+              <CabArt category={k} className="mx-auto h-auto w-full max-w-36" />
+              <p className="mt-1 text-sm font-bold text-ink-800">{CAB_LABEL[k]}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

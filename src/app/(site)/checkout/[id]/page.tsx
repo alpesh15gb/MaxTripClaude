@@ -1,0 +1,153 @@
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import { AlertTriangle } from "lucide-react";
+import { getBooking, visiblePromos } from "@/lib/booking/service";
+import { canAccessBooking } from "@/app/actions/booking";
+import { currentUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { needsApproval, policyViolations } from "@/lib/booking/policy";
+import type { Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
+import { ItinerarySummary } from "@/components/booking/itinerary-summary";
+import { CheckoutSteps } from "@/components/checkout/steps";
+import { CheckoutForm, type CorporateInfo, type TravellerSlot } from "@/components/checkout/checkout-form";
+import { Alert } from "@/components/ui";
+import { money, safeJson, toDay } from "@/lib/format";
+
+export const metadata: Metadata = { title: "Checkout", robots: { index: false } };
+
+const PRODUCT_TITLE: Record<string, string> = { FLIGHT: "Review your flight", HOTEL: "Review your stay", CAB: "Review your ride", INSURANCE: "Review your policy" };
+
+function slotsFor(it: Itinerary): TravellerSlot[] {
+  if (it.kind === "FLIGHT") {
+    const { adults, children, infants } = it.search.pax;
+    return [
+      ...Array.from({ length: adults }, (_, i) => ({ type: "ADULT" as const, label: `Adult ${i + 1}` })),
+      ...Array.from({ length: children }, (_, i) => ({ type: "CHILD" as const, label: `Child ${i + 1} · 2–11 yrs` })),
+      ...Array.from({ length: infants }, (_, i) => ({ type: "INFANT" as const, label: `Infant ${i + 1} · under 2` })),
+    ];
+  }
+  if (it.kind === "HOTEL") {
+    return it.search.rooms.map((r, i) => ({ type: "ADULT" as const, label: `Room ${i + 1} · lead guest (${r.adults} adult${r.adults > 1 ? "s" : ""}${r.children ? `, ${r.children} child${r.children > 1 ? "ren" : ""}` : ""})` }));
+  }
+  if (it.kind === "INSURANCE") {
+    return it.search.ages.map((age, i) => ({ type: age < 12 ? ("CHILD" as const) : ("ADULT" as const), label: `Traveller ${i + 1} · age ${age}`, age }));
+  }
+  return [{ type: "ADULT", label: "Lead passenger" }];
+}
+
+export default async function CheckoutPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const b = await getBooking(id);
+  if (!b || !(await canAccessBooking(b))) notFound();
+  if (!["DRAFT", "PENDING_PAYMENT", "PAYMENT_FAILED"].includes(b.status)) redirect(`/booking/${b.id}`);
+  const it = safeJson<Itinerary | null>(b.itinerary, null);
+  if (!it) notFound();
+
+  const user = await currentUser();
+  const channel = b.channel === "CORPORATE" ? "CORPORATE" : "B2C";
+  const promos = (await visiblePromos(b.product, channel)).map((p) => ({ code: p.code, title: p.title, description: p.description }));
+  const savedGst = safeJson<{ gst?: { number: string; name: string; email: string; phone: string; address: string } }>(b.gstDetails, {}).gst ?? null;
+
+  let corporate: CorporateInfo | null = null;
+  if (channel === "CORPORATE" && b.company) {
+    const c = b.company;
+    const employees = await db.user.findMany({
+      where: { companyId: c.id, active: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, email: true, phone: true, department: true, employeeCode: true },
+    });
+    const violations = policyViolations(c.policy, it, b.supplierFare + b.markup + b.addonsTotal, b.travelDate);
+    const canChoose = !!user && user.companyId === c.id && ["CORP_ADMIN", "CORP_APPROVER"].includes(user.role);
+    const billingMode = (c.billingMode as CorporateInfo["billingMode"]) ?? "WALLET";
+    const billingNote =
+      billingMode === "WALLET"
+        ? `Charged to ${c.name} wallet · balance ${money(c.walletBalance)}`
+        : billingMode === "CREDIT"
+          ? `Billed to ${c.name} credit line · ${money(c.creditLimit - c.creditUsed)} available`
+          : `${c.name} pays by card. You'll complete payment securely on the next step.`;
+    corporate = {
+      companyName: c.name,
+      employees,
+      canChoose,
+      defaultTravellerId: b.travellerUserId ?? user?.id ?? null,
+      violations,
+      needsApproval: !b.approvedAt && needsApproval(c.policy, violations),
+      billingMode,
+      billingNote,
+      lowFunds: billingMode === "WALLET" ? c.walletBalance < b.total : billingMode === "CREDIT" ? c.creditLimit - c.creditUsed < b.total : false,
+    };
+  }
+
+  const initialGst =
+    savedGst ??
+    (channel === "CORPORATE" && b.company?.gstin
+      ? { number: b.company.gstin, name: b.company.legalName ?? b.company.name, email: b.company.contactEmail, phone: b.company.contactPhone ?? "", address: [b.company.address, b.company.city, b.company.state].filter(Boolean).join(", ") }
+      : null);
+  const initialContact = {
+    name: b.contactName ?? user?.name ?? "",
+    email: b.contactEmail ?? user?.email ?? "",
+    phone: (b.contactPhone ?? user?.phone ?? "").replace(/\D/g, "").slice(-10),
+  };
+  const travelDate = it.kind === "FLIGHT" ? it.search.date : it.kind === "HOTEL" ? it.search.checkIn : it.kind === "CAB" ? it.search.date : it.kind === "INSURANCE" ? it.search.startDate : toDay(new Date());
+  const priceChanged = (it.kind === "FLIGHT" || it.kind === "HOTEL") && it.priceChanged ? it.priceChanged : null;
+
+  return (
+    <div className="min-h-dvh bg-ink-50">
+      <div className="hero-mesh text-white">
+        <div className="container-page flex flex-col gap-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:py-6">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-white/60">Booking {b.ref}</p>
+            <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{PRODUCT_TITLE[b.product] ?? "Checkout"}</h1>
+          </div>
+          <CheckoutSteps current={1} />
+        </div>
+      </div>
+      <div className="container-page py-6 sm:py-8">
+        {b.status === "PAYMENT_FAILED" && (
+          <Alert tone="error" title="Your last payment didn't go through" className="mb-5">
+            No money was taken. Check your details and try again — your price is still held.
+          </Alert>
+        )}
+        {priceChanged && (
+          <div className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+            <div>
+              <p className="font-bold">The {it.kind === "FLIGHT" ? "airline" : "hotel"} updated the price</p>
+              <p className="mt-0.5">
+                The fare changed by {money(Math.abs(priceChanged.to - priceChanged.from))} ({priceChanged.to > priceChanged.from ? "up" : "down"}) since you searched. The total below is the
+                latest confirmed price.
+              </p>
+            </div>
+          </div>
+        )}
+        <div>
+          <CheckoutForm
+            summary={<ItinerarySummary it={it} />}
+            bookingId={b.id}
+            product={b.product}
+            it={it}
+            prices={{
+              supplierFare: b.supplierFare,
+              markup: b.markup,
+              addonsTotal: b.addonsTotal,
+              convenienceFee: b.convenienceFee,
+              gstOnFee: b.gstOnFee,
+              discount: b.discount,
+              total: b.total,
+              promoCode: b.promoCode,
+            }}
+            slots={slotsFor(it)}
+            initialTravellers={safeJson<Traveller[]>(b.travellers, [])}
+            initialAddons={safeJson<SelectedAddon[]>(b.addons, [])}
+            initialContact={initialContact}
+            initialGst={initialGst}
+            promos={promos}
+            corporate={corporate}
+            travelDate={travelDate}
+            nights={it.kind === "HOTEL" ? it.nights : undefined}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

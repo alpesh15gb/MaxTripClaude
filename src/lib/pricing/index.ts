@@ -1,0 +1,50 @@
+import "server-only";
+import { cache } from "react";
+import { db } from "@/lib/db";
+import { markupFor, pickRule, type PricingContext } from "./engine";
+
+export * from "./engine";
+
+export const SETTING_DEFAULTS: Record<string, string> = {
+  "fee.FLIGHT": "199",
+  "fee.HOTEL": "149",
+  "fee.CAB": "49",
+  "fee.INSURANCE": "0",
+  "fee.corporate.FLIGHT": "99",
+  "fee.corporate.HOTEL": "99",
+  "gst.rate": "18",
+  "brand.supportPhone": "+91 80 4718 2200",
+  "brand.supportEmail": "care@maxtravel.in",
+};
+
+export async function getSettings() {
+  const rows = await db.setting.findMany();
+  const map = { ...SETTING_DEFAULTS };
+  for (const r of rows) map[r.key] = r.value;
+  return map;
+}
+
+export const activeRules = cache(async () => db.markupRule.findMany({ where: { active: true } }));
+
+/** Customer price for a single item (used to show marked-up prices in search results). */
+export async function sellPrice(net: number, ctx: PricingContext) {
+  const rules = await activeRules();
+  const rule = pickRule(rules, ctx);
+  return { price: Math.round(net + markupFor(net, rule)), markup: markupFor(net, rule), ruleId: rule?.id };
+}
+
+/** Batch helper: avoids re-reading rules for every result row. */
+export async function priceList<T>(items: T[], net: (i: T) => number, ctx: (i: T) => PricingContext) {
+  const rules = await activeRules();
+  return items.map((i) => {
+    const n = net(i);
+    const rule = pickRule(rules, ctx(i));
+    return Math.round(n + markupFor(n, rule));
+  });
+}
+
+export async function feeFor(product: string, channel: "B2C" | "CORPORATE") {
+  const s = await getSettings();
+  const fee = Number(channel === "CORPORATE" ? s[`fee.corporate.${product}`] ?? s[`fee.${product}`] : s[`fee.${product}`]) || 0;
+  return { fee, gstRate: Number(s["gst.rate"]) || 18 };
+}

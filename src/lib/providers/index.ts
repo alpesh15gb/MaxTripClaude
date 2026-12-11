@@ -1,0 +1,18 @@
+import "server-only";
+import { mockFlights } from "./mock/flights";
+import { mockHotels } from "./mock/hotels";
+import { mockCabs, mockInsurance } from "./mock/cabs-insurance";
+import { tripjackFlights } from "./tripjack/flights";
+import { tripjackHotels } from "./tripjack/hotels";
+import type { CabProvider, FlightProvider, HotelProvider, InsuranceProvider } from "./types";
+
+const live = () => process.env.SUPPLIER_MODE === "tripjack" && !!process.env.TRIPJACK_API_KEY;
+
+export const supplierMode = () => (live() ? "TRIPJACK" : "MOCK");
+export const flights = (): FlightProvider => (live() ? tripjackFlights : mockFlights);
+export const hotels = (): HotelProvider => (live() ? tripjackHotels : mockHotels);
+// Cabs & insurance: plug real adapters in here when a partner API is confirmed.
+export const cabs = (): CabProvider => mockCabs;
+export const insurance = (): InsuranceProvider => mockInsurance;
+
+export * from "./types";

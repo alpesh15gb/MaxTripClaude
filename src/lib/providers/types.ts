@@ -1,0 +1,288 @@
+// Normalised domain types shared by every supplier adapter (TripJack, mock, future providers).
+// UI and booking logic only ever see these shapes, never raw supplier payloads.
+
+export type Product = "FLIGHT" | "HOTEL" | "CAB" | "INSURANCE";
+export type Cabin = "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
+export const CABIN_LABEL: Record<Cabin, string> = {
+  ECONOMY: "Economy",
+  PREMIUM_ECONOMY: "Premium Economy",
+  BUSINESS: "Business",
+  FIRST: "First",
+};
+export const CABIN_RANK: Record<Cabin, number> = { ECONOMY: 0, PREMIUM_ECONOMY: 1, BUSINESS: 2, FIRST: 3 };
+
+export interface Pax {
+  adults: number;
+  children: number;
+  infants: number;
+}
+
+/* ---------------- Flights ---------------- */
+
+export interface FlightSearch {
+  from: string; // IATA
+  to: string; // IATA
+  date: string; // YYYY-MM-DD
+  returnDate?: string;
+  pax: Pax;
+  cabin: Cabin;
+  directOnly?: boolean;
+}
+
+export interface FlightSegment {
+  id: string;
+  airline: string; // IATA code
+  airlineName: string;
+  flightNo: string;
+  from: string;
+  fromCity: string;
+  fromTerminal?: string;
+  to: string;
+  toCity: string;
+  toTerminal?: string;
+  depart: string; // ISO local "2026-12-24T06:10"
+  arrive: string;
+  durationMin: number;
+  aircraft?: string;
+  layoverMin?: number; // layover after this segment
+}
+
+export interface FareOption {
+  /** Supplier price id (TripJack totalPriceList[].id). Used for review/book. */
+  id: string;
+  fareType: string; // e.g. "Saver", "Flexi", "Corporate"
+  cabin: Cabin;
+  /** Net supplier fare for all passengers (base + taxes). */
+  total: number;
+  base: number;
+  taxes: number;
+  perAdult: number;
+  refundable: boolean;
+  cabinBaggage: string;
+  checkinBaggage: string;
+  seatsLeft?: number;
+  mealIncluded?: boolean;
+  changeFee?: number;
+  cancelFee?: number;
+}
+
+export interface FlightOption {
+  id: string; // stable within a search result
+  segments: FlightSegment[];
+  stops: number;
+  durationMin: number;
+  fares: FareOption[]; // sorted cheapest first
+  isLcc: boolean;
+}
+
+export interface FlightSearchResult {
+  onward: FlightOption[];
+  return: FlightOption[];
+  searchedAt: string;
+}
+
+export interface FlightReview {
+  supplierRef: string; // TripJack bookingId (TJS…)
+  priceId: string;
+  option: FlightOption;
+  fare: FareOption;
+  /** Updated net total after supplier re-price. */
+  total: number;
+  priceChanged: boolean;
+  oldTotal?: number;
+  sessionSeconds: number;
+  addons: {
+    baggage: AddonItem[];
+    meals: AddonItem[];
+  };
+  requires: { passport: boolean; dob: boolean; gst: boolean };
+}
+
+export interface AddonItem {
+  code: string;
+  label: string;
+  amount: number;
+  segmentId?: string;
+}
+
+/* ---------------- Hotels ---------------- */
+
+export interface HotelSearch {
+  city: string; // city code / id
+  checkIn: string;
+  checkOut: string;
+  rooms: { adults: number; children: number; childAges?: number[] }[];
+  stars?: number[];
+}
+
+export interface HotelSummary {
+  id: string;
+  name: string;
+  stars: number;
+  rating: number; // guest rating /5
+  reviews: number;
+  area: string;
+  city: string;
+  address: string;
+  lat?: number;
+  lng?: number;
+  image?: string; // real image url when supplier provides
+  art: number; // index into illustration palette for sandbox
+  amenities: string[];
+  tags: string[]; // e.g. "Free cancellation", "Breakfast included"
+  fromPrice: number; // net per night, cheapest option
+  totalFrom: number; // net for the stay
+  propertyType: string;
+}
+
+export interface RoomOption {
+  id: string; // supplier option id
+  roomName: string;
+  meal: string; // "Room only", "Breakfast included"...
+  bed: string;
+  sizeSqft?: number;
+  maxGuests: number;
+  refundable: boolean;
+  freeCancelUntil?: string;
+  total: number; // net for whole stay, all rooms
+  perNight: number;
+  taxes: number;
+  inclusions: string[];
+  left?: number;
+}
+
+export interface HotelDetail extends HotelSummary {
+  description: string;
+  checkInTime: string;
+  checkOutTime: string;
+  policies: string[];
+  rooms: RoomOption[];
+  gallery: number[]; // illustration indexes in sandbox
+}
+
+export interface HotelReview {
+  supplierRef: string;
+  hotel: HotelSummary;
+  room: RoomOption;
+  total: number;
+  priceChanged: boolean;
+  oldTotal?: number;
+  cancellation: string;
+}
+
+/* ---------------- Cabs ---------------- */
+
+export type CabTripType = "AIRPORT" | "ONEWAY" | "ROUND" | "HOURLY";
+export interface CabSearch {
+  tripType: CabTripType;
+  from: string;
+  to?: string;
+  date: string;
+  time: string; // HH:mm
+  returnDate?: string;
+  hours?: number;
+}
+export interface CabOption {
+  id: string;
+  category: "HATCHBACK" | "SEDAN" | "SUV" | "PREMIUM" | "TEMPO";
+  model: string;
+  seats: number;
+  bags: number;
+  fuel: string;
+  total: number;
+  distanceKm: number;
+  durationMin: number;
+  inclusions: string[];
+  exclusions: string[];
+  rating: number;
+  freeCancelHours: number;
+  vendor: string;
+}
+
+/* ---------------- Insurance ---------------- */
+
+export interface InsuranceSearch {
+  tripType: "DOMESTIC" | "INTERNATIONAL";
+  destination: string;
+  startDate: string;
+  endDate: string;
+  travellers: number;
+  ages: number[];
+}
+export interface InsurancePlan {
+  id: string;
+  insurer: string;
+  name: string;
+  sumInsured: number;
+  premium: number; // total for all travellers, net
+  highlights: string[];
+  covers: { label: string; amount: string }[];
+  recommended?: boolean;
+}
+
+/* ---------------- Provider interfaces ---------------- */
+
+export interface BookTraveller {
+  title: string;
+  firstName: string;
+  lastName: string;
+  type: "ADULT" | "CHILD" | "INFANT";
+  dob?: string;
+  gender?: string;
+  passportNo?: string;
+  passportExpiry?: string;
+  nationality?: string;
+  baggage?: string;
+  meal?: string;
+}
+
+export interface BookRequest {
+  supplierRef: string;
+  amount: number;
+  travellers: BookTraveller[];
+  contact: { email: string; phone: string; name: string };
+  gst?: { number: string; name: string; email: string; phone: string; address: string };
+  extra?: Record<string, unknown>;
+}
+
+export interface BookResult {
+  ok: boolean;
+  supplierRef: string;
+  status: "CONFIRMED" | "PENDING" | "FAILED";
+  pnr?: string;
+  ticketNumbers?: string[];
+  confirmationNo?: string;
+  message?: string;
+}
+
+export interface FlightProvider {
+  name: string;
+  search(q: FlightSearch): Promise<FlightSearchResult>;
+  review(priceIds: string[], q?: FlightSearch): Promise<FlightReview>;
+  book(r: BookRequest): Promise<BookResult>;
+  cancel?(supplierRef: string): Promise<{ ok: boolean; charges?: number; message?: string }>;
+}
+export interface HotelProvider {
+  name: string;
+  search(q: HotelSearch): Promise<HotelSummary[]>;
+  detail(id: string, q: HotelSearch): Promise<HotelDetail | null>;
+  review(hotelId: string, optionId: string, q: HotelSearch): Promise<HotelReview>;
+  book(r: BookRequest): Promise<BookResult>;
+  cancel?(supplierRef: string): Promise<{ ok: boolean; charges?: number; message?: string }>;
+}
+export interface CabProvider {
+  name: string;
+  search(q: CabSearch): Promise<CabOption[]>;
+  book(r: BookRequest): Promise<BookResult>;
+}
+export interface InsuranceProvider {
+  name: string;
+  quote(q: InsuranceSearch): Promise<InsurancePlan[]>;
+  book(r: BookRequest): Promise<BookResult>;
+}
+
+export class SupplierError extends Error {
+  constructor(message: string, public code = "SUPPLIER_ERROR", public details?: unknown) {
+    super(message);
+  }
+}

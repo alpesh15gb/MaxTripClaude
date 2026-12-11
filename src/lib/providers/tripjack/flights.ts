@@ -1,0 +1,215 @@
+import { tj } from "./client";
+import { AIRLINE_BY_CODE, AIRPORT_BY_CODE, isDomestic } from "../mock/data";
+import type {
+  AddonItem,
+  BookRequest,
+  BookResult,
+  Cabin,
+  FareOption,
+  FlightOption,
+  FlightProvider,
+  FlightReview,
+  FlightSearch,
+  FlightSegment,
+} from "../types";
+import { SupplierError } from "../types";
+
+/* ---- Raw TripJack shapes (subset we use) ---- */
+interface TjSeg {
+  id: string;
+  fD: { aI: { code: string; name: string; isLcc?: boolean }; fN: string; eT?: string };
+  da: { code: string; city?: string; terminal?: string };
+  aa: { code: string; city?: string; terminal?: string };
+  dt: string;
+  at: string;
+  duration: number;
+  stops?: number;
+  cT?: number; // connecting time (layover) in minutes
+  ssrInfo?: { BAGGAGE?: { code: string; amount: number; desc: string }[]; MEAL?: { code: string; amount: number; desc: string }[] };
+}
+interface TjFareDetail {
+  fC: { BF: number; TAF: number; TF: number; NF?: number };
+  sR?: number;
+  bI?: { iB?: string; cB?: string };
+  rT?: number; // 0 non-refundable, 1 refundable, 2 partial
+  cc?: string;
+  mI?: boolean;
+}
+interface TjPrice {
+  id: string;
+  fareIdentifier: string;
+  fd: { ADULT?: TjFareDetail; CHILD?: TjFareDetail; INFANT?: TjFareDetail };
+}
+interface TjTrip {
+  sI: TjSeg[];
+  totalPriceList: TjPrice[];
+}
+
+const FARE_LABEL: Record<string, string> = {
+  PUBLISHED: "Published",
+  SME: "SME",
+  CORPORATE: "Corporate",
+  FLEXI: "Flexi",
+  SALE: "Sale",
+  SPECIAL_RETURN: "Special Return",
+  STUDENT: "Student",
+  SENIOR_CITIZEN: "Senior Citizen",
+};
+
+function mapSeg(s: TjSeg): FlightSegment {
+  return {
+    id: s.id,
+    airline: s.fD.aI.code,
+    airlineName: s.fD.aI.name || AIRLINE_BY_CODE[s.fD.aI.code]?.name || s.fD.aI.code,
+    flightNo: `${s.fD.aI.code} ${s.fD.fN}`,
+    from: s.da.code,
+    fromCity: s.da.city || AIRPORT_BY_CODE[s.da.code]?.city || s.da.code,
+    fromTerminal: s.da.terminal,
+    to: s.aa.code,
+    toCity: s.aa.city || AIRPORT_BY_CODE[s.aa.code]?.city || s.aa.code,
+    toTerminal: s.aa.terminal,
+    depart: s.dt.slice(0, 16),
+    arrive: s.at.slice(0, 16),
+    durationMin: s.duration,
+    aircraft: s.fD.eT,
+    layoverMin: s.cT,
+  };
+}
+
+function paxTotal(p: TjPrice, q: FlightSearch) {
+  const t = (d?: TjFareDetail) => d?.fC?.TF ?? 0;
+  const b = (d?: TjFareDetail) => d?.fC?.BF ?? 0;
+  return {
+    total: t(p.fd.ADULT) * q.pax.adults + t(p.fd.CHILD) * q.pax.children + t(p.fd.INFANT) * q.pax.infants,
+    base: b(p.fd.ADULT) * q.pax.adults + b(p.fd.CHILD) * q.pax.children + b(p.fd.INFANT) * q.pax.infants,
+  };
+}
+
+function mapFare(p: TjPrice, q: FlightSearch): FareOption {
+  const a = p.fd.ADULT;
+  const { total, base } = paxTotal(p, q);
+  return {
+    id: p.id,
+    fareType: FARE_LABEL[p.fareIdentifier] || p.fareIdentifier?.replace(/_/g, " ") || "Fare",
+    cabin: (a?.cc as Cabin) || q.cabin,
+    total,
+    base,
+    taxes: total - base,
+    perAdult: a?.fC?.TF ?? total,
+    refundable: (a?.rT ?? 0) > 0,
+    cabinBaggage: a?.bI?.cB || "7 kg",
+    checkinBaggage: a?.bI?.iB || "As per airline",
+    seatsLeft: a?.sR,
+    mealIncluded: a?.mI,
+  };
+}
+
+function mapTrip(t: TjTrip, q: FlightSearch, idx: number, dir: string): FlightOption {
+  const segments = t.sI.map(mapSeg);
+  return {
+    id: `${dir}${idx}`,
+    segments,
+    stops: Math.max(0, segments.length - 1),
+    durationMin: segments.reduce((a, s) => a + s.durationMin + (s.layoverMin ?? 0), 0),
+    isLcc: !!t.sI[0]?.fD.aI.isLcc,
+    fares: t.totalPriceList.map((p) => mapFare(p, q)).sort((x, y) => x.total - y.total),
+  };
+}
+
+export const tripjackFlights: FlightProvider = {
+  name: "TRIPJACK",
+  async search(q) {
+    const routeInfos = [{ fromCityOrAirport: { code: q.from }, toCityOrAirport: { code: q.to }, travelDate: q.date }];
+    if (q.returnDate) routeInfos.push({ fromCityOrAirport: { code: q.to }, toCityOrAirport: { code: q.from }, travelDate: q.returnDate });
+    const res = await tj<{ searchResult: { tripInfos: { ONWARD?: TjTrip[]; RETURN?: TjTrip[]; COMBO?: TjTrip[] } } }>("/fms/v1/air-search-all", {
+      searchQuery: {
+        cabinClass: q.cabin,
+        paxInfo: { ADULT: String(q.pax.adults), CHILD: String(q.pax.children), INFANT: String(q.pax.infants) },
+        routeInfos,
+        searchModifiers: { isDirectFlight: !!q.directOnly, isConnectingFlight: !q.directOnly },
+      },
+    });
+    const ti = res.searchResult?.tripInfos ?? {};
+    // International returns come back as COMBO (onward+return priced together).
+    const onward = (ti.ONWARD ?? ti.COMBO ?? []).map((t, i) => mapTrip(t, q, i, "O"));
+    const ret = (ti.RETURN ?? []).map((t, i) => mapTrip(t, q, i, "R"));
+    return { onward: onward.sort((a, b) => a.fares[0].total - b.fares[0].total), return: ret, searchedAt: new Date().toISOString() };
+  },
+
+  async review(priceIds, q) {
+    const res = await tj<{
+      bookingId: string;
+      tripInfos: TjTrip[];
+      totalPriceInfo: { totalFareDetail: { fC: { TF: number; BF: number; TAF: number } } };
+      alerts?: { type: string; oldFare?: number; newFare?: number }[];
+      conditions?: { st?: number; pcs?: { pm?: boolean }; dob?: { adobr?: boolean }; gst?: { gstappl?: boolean; igm?: boolean } };
+    }>("/fms/v1/review", { priceIds });
+    const segs = res.tripInfos.flatMap((t) => t.sI);
+    const fq: FlightSearch = q ?? { from: segs[0].da.code, to: segs[segs.length - 1].aa.code, date: segs[0].dt.slice(0, 10), pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" };
+    const option = mapTrip({ sI: segs, totalPriceList: res.tripInfos[0].totalPriceList }, fq, 0, "O");
+    const fC = res.totalPriceInfo.totalFareDetail.fC;
+    const alert = res.alerts?.find((a) => a.type === "FAREALERT");
+    const ssr = (k: "BAGGAGE" | "MEAL"): AddonItem[] =>
+      segs.flatMap((s) => (s.ssrInfo?.[k] ?? []).map((x) => ({ code: x.code, label: x.desc, amount: x.amount, segmentId: s.id })));
+    const fare: FareOption = { ...option.fares[0], total: fC.TF, base: fC.BF, taxes: fC.TAF };
+    const review: FlightReview = {
+      supplierRef: res.bookingId,
+      priceId: priceIds.join(","),
+      option,
+      fare,
+      total: fC.TF,
+      priceChanged: !!alert,
+      oldTotal: alert?.oldFare,
+      sessionSeconds: res.conditions?.st ?? 900,
+      addons: { baggage: ssr("BAGGAGE"), meals: ssr("MEAL") },
+      requires: {
+        passport: !!res.conditions?.pcs?.pm || !isDomestic(fq.from, fq.to),
+        dob: !!res.conditions?.dob?.adobr,
+        gst: !!res.conditions?.gst?.igm,
+      },
+    };
+    return review;
+  },
+
+  async book(r: BookRequest): Promise<BookResult> {
+    await tj("/oms/v1/air/book", {
+      bookingId: r.supplierRef,
+      paymentInfos: [{ amount: r.amount }],
+      travellerInfo: r.travellers.map((t) => ({
+        ti: t.title,
+        fN: t.firstName,
+        lN: t.lastName,
+        pt: t.type,
+        dob: t.dob,
+        pNum: t.passportNo,
+        eD: t.passportExpiry,
+        pNat: t.nationality,
+        ssrBaggageInfos: t.baggage ? [{ key: (r.extra?.firstSegmentId as string) ?? "", code: t.baggage }] : undefined,
+        ssrMealInfos: t.meal ? [{ key: (r.extra?.firstSegmentId as string) ?? "", code: t.meal }] : undefined,
+      })),
+      gstInfo: r.gst ? { gstNumber: r.gst.number, registeredName: r.gst.name, email: r.gst.email, mobile: r.gst.phone, address: r.gst.address } : undefined,
+      deliveryInfo: { emails: [r.contact.email], contacts: [r.contact.phone] },
+    });
+    // Ticketing can be asynchronous: poll booking-details for PNR/ticket numbers.
+    for (let i = 0; i < 6; i++) {
+      const d = await tj<{
+        order: { status: string };
+        itemInfos?: { AIR?: { travellerInfos?: { pnrDetails?: Record<string, string>; ticketNumberDetails?: Record<string, string> }[] } };
+      }>("/oms/v1/booking-details", { bookingId: r.supplierRef, requirePaxPricing: false });
+      const st = d.order?.status;
+      const tis = d.itemInfos?.AIR?.travellerInfos ?? [];
+      const pnr = Object.values(tis[0]?.pnrDetails ?? {})[0];
+      const tickets = tis.flatMap((t) => Object.values(t.ticketNumberDetails ?? {}));
+      if (st === "SUCCESS") return { ok: true, supplierRef: r.supplierRef, status: "CONFIRMED", pnr, ticketNumbers: tickets };
+      if (st === "FAILED" || st === "ABORTED" || st === "CANCELLED") return { ok: false, supplierRef: r.supplierRef, status: "FAILED", message: `Supplier status ${st}` };
+      await new Promise((res) => setTimeout(res, 2500));
+    }
+    return { ok: true, supplierRef: r.supplierRef, status: "PENDING", message: "Ticketing in progress" };
+  },
+
+  async cancel(supplierRef) {
+    const res = await tj<{ amendmentId?: string }>("/oms/v1/air/amendment/submit-amendment", { bookingId: supplierRef, type: "CANCELLATION", remarks: "Cancelled via MaxTravel" });
+    if (!res.amendmentId) throw new SupplierError("Cancellation was not accepted");
+    return { ok: true, message: `Amendment ${res.amendmentId} submitted` };
+  },
+};

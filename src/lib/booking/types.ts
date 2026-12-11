@@ -1,0 +1,67 @@
+import type {
+  AddonItem,
+  BookTraveller,
+  CabOption,
+  CabSearch,
+  FareOption,
+  FlightOption,
+  FlightSearch,
+  HotelSearch,
+  HotelSummary,
+  InsurancePlan,
+  InsuranceSearch,
+  RoomOption,
+} from "@/lib/providers/types";
+
+export type Itinerary =
+  | {
+      kind: "FLIGHT";
+      search: FlightSearch;
+      option: FlightOption;
+      fare: FareOption;
+      priceIds: string[];
+      addons: { baggage: AddonItem[]; meals: AddonItem[] };
+      requires: { passport: boolean; dob: boolean; gst: boolean };
+      priceChanged?: { from: number; to: number };
+    }
+  | { kind: "HOTEL"; search: HotelSearch; hotel: HotelSummary; room: RoomOption; cancellation: string; nights: number; priceChanged?: { from: number; to: number } }
+  | { kind: "CAB"; search: CabSearch; cab: CabOption }
+  | { kind: "INSURANCE"; search: InsuranceSearch; plan: InsurancePlan };
+
+export interface SelectedAddon {
+  traveller: number;
+  type: "baggage" | "meal";
+  code: string;
+  label: string;
+  amount: number;
+}
+
+export type Traveller = BookTraveller & { employeeId?: string };
+
+export interface CheckoutInput {
+  travellers: Traveller[];
+  contact: { name: string; email: string; phone: string };
+  addons?: SelectedAddon[];
+  gst?: { number: string; name: string; email: string; phone: string; address: string } | null;
+}
+
+export const STATUS_LABEL: Record<string, string> = {
+  DRAFT: "Not paid",
+  PENDING_APPROVAL: "Awaiting approval",
+  PENDING_PAYMENT: "Payment pending",
+  PAYMENT_FAILED: "Payment failed",
+  CONFIRMED: "Confirmed",
+  FAILED: "Failed",
+  CANCELLED: "Cancelled",
+  REJECTED: "Rejected",
+};
+export const STATUS_TONE: Record<string, "neutral" | "positive" | "negative" | "attention"> = {
+  DRAFT: "neutral",
+  PENDING_APPROVAL: "attention",
+  PENDING_PAYMENT: "attention",
+  PAYMENT_FAILED: "negative",
+  CONFIRMED: "positive",
+  FAILED: "negative",
+  CANCELLED: "neutral",
+  REJECTED: "negative",
+};
