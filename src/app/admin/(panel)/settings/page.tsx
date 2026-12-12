@@ -23,7 +23,9 @@ export default async function SettingsPage() {
   const pgTest = /uat|sandbox|test/i.test(process.env.PAYGLOCAL_BASE_URL || "uat");
   const secretOk = set("AUTH_SECRET") && (process.env.AUTH_SECRET ?? "").length >= 32 && !/^dev-secret/.test(process.env.AUTH_SECRET ?? "");
   const appUrlHttps = (process.env.APP_URL ?? "").startsWith("https://");
-  const sqlite = (process.env.DATABASE_URL ?? "file:").startsWith("file:");
+  // On Vercel the Neon integration may prefix its variables (e.g. MAX_DATABASE_URL).
+  const dbKey = set("DATABASE_URL") ? "DATABASE_URL" : (Object.keys(process.env).find((k) => k.endsWith("_DATABASE_URL")) ?? "DATABASE_URL");
+  const sqlite = (process.env[dbKey] ?? "file:").startsWith("file:");
   const rateCard = await loadRateCard();
   const cabsTest = /apitest|uat|sandbox/i.test(process.env.TRIPJACK_CABS_BASE_URL || "apitest");
   const cabsKey = set("TRIPJACK_CABS_API_KEY") || set("TRIPJACK_API_KEY");
@@ -33,7 +35,7 @@ export default async function SettingsPage() {
       title: "Core",
       icon: <Webhook className="h-4 w-4" />,
       vars: [
-        { k: "DATABASE_URL", ok: set("DATABASE_URL"), note: sqlite ? "SQLite (local)" : "External database" },
+        { k: dbKey, ok: set(dbKey), note: sqlite ? "SQLite (local)" : "External database" },
         { k: "APP_URL", ok: set("APP_URL"), note: appUrlHttps ? "HTTPS" : "Not HTTPS" },
         { k: "AUTH_SECRET", ok: secretOk, note: secretOk ? "Strong" : "Missing or default" },
       ],

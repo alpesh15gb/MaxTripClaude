@@ -7,26 +7,33 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const run = (cmd, env = {}) => execSync(cmd, { stdio: "inherit", env: { ...process.env, ...env } });
 
-const url = process.env.DATABASE_URL ?? "";
-if (!/^postgres(ql)?:\/\//.test(url)) {
-  console.error("vercel-build: DATABASE_URL must be a postgres:// connection string.");
+// Vercel's Neon integration may add a prefix to its variables (e.g. MAX_DATABASE_URL), so find
+// the pooled URL and its direct (unpooled) partner by name rather than assuming DATABASE_URL.
+const isPg = (v) => /^postgres(ql)?:\/\//.test(v ?? "");
+const urlKey = ["DATABASE_URL", ...Object.keys(process.env).filter((k) => k.endsWith("_DATABASE_URL")).sort()].find((k) =>
+  isPg(process.env[k]),
+);
+if (!urlKey) {
+  console.error("vercel-build: no postgres:// DATABASE_URL (or <PREFIX>_DATABASE_URL) is set. Connect a Postgres store.");
   process.exit(1);
 }
-// Neon and similar hosts hand out a pooled URL plus a direct one; schema changes need the direct one.
-const directUrl =
-  process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || process.env.DIRECT_URL || url;
+const prefix = urlKey.slice(0, -"DATABASE_URL".length);
+// Schema changes need the direct connection; fall back to the pooled URL when there is none.
+const directKey =
+  [`${prefix}DATABASE_URL_UNPOOLED`, `${prefix}POSTGRES_URL_NON_POOLING`, "DIRECT_URL"].find((k) => isPg(process.env[k])) ?? urlKey;
+const directUrl = process.env[directKey];
+console.log(`vercel-build: using ${urlKey} (direct: ${directKey})`);
 
 const schema = readFileSync("prisma/schema.prisma", "utf8").replace(
   /datasource db \{[^}]*\}/,
-  'datasource db {\n  provider  = "postgresql"\n  url       = env("DATABASE_URL")\n  directUrl = env("PRISMA_DIRECT_URL")\n}',
+  `datasource db {\n  provider  = "postgresql"\n  url       = env("${urlKey}")\n  directUrl = env("${directKey}")\n}`,
 );
 mkdirSync("prisma/postgres", { recursive: true });
 writeFileSync("prisma/postgres/schema.prisma", schema);
 
-const env = { PRISMA_DIRECT_URL: directUrl };
 const S = "--schema prisma/postgres/schema.prisma";
-run(`npx prisma generate ${S}`, env);
-run(`npx prisma db push ${S} --skip-generate`, env);
+run(`npx prisma generate ${S}`);
+run(`npx prisma db push ${S} --skip-generate`);
 
 // Seed only when the database has no users yet. The seed script wipes data, so never re-run it here.
 const { PrismaClient } = await import("@prisma/client");
@@ -35,7 +42,7 @@ const users = await db.user.count();
 await db.$disconnect();
 if (users === 0 || process.env.FORCE_SEED === "1") {
   console.log("vercel-build: seeding demo data");
-  run("npx tsx prisma/seed.ts", { DATABASE_URL: directUrl });
+  run("npx tsx prisma/seed.ts", { [urlKey]: directUrl, [directKey]: directUrl });
 } else {
   console.log(`vercel-build: database already has ${users} users, skipping seed`);
 }
