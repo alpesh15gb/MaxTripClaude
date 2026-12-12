@@ -1,32 +1,60 @@
-"use client";
 import Link from "next/link";
-import { useId } from "react";
 import { cn } from "@/lib/format";
 
-export function LogoMark({ className }: { className?: string }) {
-  const gid = `mt-g-${useId().replace(/:/g, "")}`;
+// MaxTravel's own logo (public/brand). Black on light backgrounds, white on dark ones.
+// "compact" leaves out the tagline, for small places such as the header.
+const LOGO = {
+  full: { w: 1600, h: 294, dark: "/brand/maxtravel-logo.png", light: "/brand/maxtravel-logo-white.png" },
+  compact: { w: 1600, h: 284, dark: "/brand/maxtravel-logo-compact.png", light: "/brand/maxtravel-logo-compact-white.png" },
+};
+
+export function LogoImage({ light, tagline, className }: { light?: boolean; tagline?: boolean; className?: string }) {
+  const l = tagline ? LOGO.full : LOGO.compact;
   return (
-    <svg viewBox="0 0 40 40" className={cn("h-9 w-9", className)} aria-hidden>
-      <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#8b70ff" />
-          <stop offset="1" stopColor="#4d24d1" />
-        </linearGradient>
-      </defs>
-      <rect width="40" height="40" rx="12" fill={`url(#${gid})`} />
-      <path d="M9 27 L15 13 L20 22 L25 13 L31 27" fill="none" stroke="#fff" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="31" cy="11" r="3.2" fill="#ff7b3e" />
-    </svg>
+    <img
+      src={light ? l.light : l.dark}
+      width={l.w}
+      height={l.h}
+      alt="MaxTravel"
+      className={cn("block w-auto select-none", className ?? "h-8")}
+      draggable={false}
+    />
   );
 }
 
-export function Logo({ href = "/", light, suffix, className }: { href?: string; light?: boolean; suffix?: string; className?: string }) {
+/** The plane from the logo, for square spots. */
+export function LogoMark({ className, light }: { className?: string; light?: boolean }) {
+  return (
+    <img
+      src={light ? "/brand/maxtravel-mark-white.png" : "/brand/maxtravel-mark.png"}
+      width={233}
+      height={233}
+      alt=""
+      aria-hidden
+      className={cn("object-contain", className ?? "h-9 w-9")}
+      draggable={false}
+    />
+  );
+}
+
+export function Logo({
+  href = "/",
+  light,
+  suffix,
+  tagline,
+  className,
+  imgClassName,
+}: {
+  href?: string;
+  light?: boolean;
+  suffix?: string;
+  tagline?: boolean;
+  className?: string;
+  imgClassName?: string;
+}) {
   return (
     <Link href={href} className={cn("flex items-center gap-2.5", className)} aria-label="MaxTravel home">
-      <LogoMark />
-      <span className={cn("text-xl font-extrabold tracking-tight", light ? "text-white" : "text-ink-900")}>
-        Max<span className={light ? "text-accent-300" : "text-brand-600"}>Travel</span>
-      </span>
+      <LogoImage light={light} tagline={tagline} className={imgClassName ?? (tagline ? "h-10" : "h-8")} />
       {suffix && <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider", light ? "bg-white/15 text-white" : "bg-ink-100 text-ink-600")}>{suffix}</span>}
     </Link>
   );

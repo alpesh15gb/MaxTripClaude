@@ -18,7 +18,7 @@ export default async function AdminLoginPage({ searchParams }: { searchParams: P
       <aside className="hero-mesh relative hidden overflow-hidden lg:flex lg:flex-col lg:justify-between lg:p-12">
         <div className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-brand-500/30 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-32 left-10 h-96 w-96 rounded-full bg-accent-500/20 blur-3xl" />
-        <Logo light suffix="Admin" href="/admin/login" />
+        <Logo light tagline suffix="Admin" href="/admin/login" />
         <div className="relative max-w-md">
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent-300">Back office</p>
           <h1 className="mt-3 text-4xl font-extrabold leading-tight tracking-tight text-white">Every booking, margin and missed sale — in one calm place.</h1>
@@ -48,7 +48,7 @@ export default async function AdminLoginPage({ searchParams }: { searchParams: P
       <main className="flex items-center justify-center px-5 py-12 sm:px-10">
         <div className="w-full max-w-sm">
           <div className="mb-10 lg:hidden">
-            <Logo suffix="Admin" href="/admin/login" />
+            <Logo tagline suffix="Admin" href="/admin/login" />
           </div>
           <h2 className="text-2xl font-extrabold tracking-tight text-ink-900">Sign in to the admin panel</h2>
           <p className="mt-1.5 text-sm text-ink-500">Use your MaxTravel staff account.</p>

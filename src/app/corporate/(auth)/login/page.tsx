@@ -16,7 +16,7 @@ export default async function CorporateLoginPage() {
       <MarketingPanel />
       <div className="flex flex-col px-5 py-8 sm:px-10">
         <div className="lg:hidden">
-          <Logo suffix="Business" href="/corporate/login" />
+          <Logo tagline suffix="Business" href="/corporate/login" />
         </div>
         <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center py-10">
           <h2 className="text-3xl font-extrabold tracking-tight text-ink-900">Welcome back</h2>

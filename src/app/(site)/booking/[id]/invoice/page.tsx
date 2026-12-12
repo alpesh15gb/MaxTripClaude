@@ -5,7 +5,7 @@ import { ArrowLeft, FileText } from "lucide-react";
 import { getBooking } from "@/lib/booking/service";
 import { canAccessBooking } from "@/app/actions/booking";
 import type { CheckoutInput, Itinerary } from "@/lib/booking/types";
-import { LogoMark } from "@/components/logo";
+import { LogoImage } from "@/components/logo";
 import { PrintButton } from "@/components/booking/print-button";
 import { amountInWords } from "@/components/booking/amount-in-words";
 import { EmptyState, LinkButton } from "@/components/ui";
@@ -100,8 +100,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         <article id="invoice" className="rounded-2xl border border-ink-200 bg-white p-6 text-[13px] leading-relaxed text-ink-800 shadow-soft sm:p-10">
           {/* Header */}
           <div className="flex flex-col justify-between gap-6 border-b-2 border-ink-900 pb-6 sm:flex-row">
-            <div className="flex items-start gap-3">
-              <LogoMark className="h-11 w-11" />
+            <div>
+              <LogoImage tagline className="mb-3 h-11" />
               <div>
                 <p className="text-lg font-extrabold text-ink-900">{SELLER.name}</p>
                 {SELLER.address.map((l) => (

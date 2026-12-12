@@ -40,7 +40,7 @@ export async function sendBookingConfirmation(bookingId: string) {
   const html = `<!doctype html><html><body style="margin:0;background:#f4f5fa;font-family:Arial,Helvetica,sans-serif;color:#1c1f33">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
 <table width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:16px;overflow:hidden">
-<tr><td style="background:#4f2bd9;color:#fff;padding:24px 28px"><div style="font-size:20px;font-weight:bold">MaxTravel</div>
+<tr><td style="background:#4f2bd9;color:#fff;padding:24px 28px"><img src="${appUrl()}/brand/maxtravel-logo-white.png" width="180" height="33" alt="MaxTravel" style="display:block;border:0;height:33px;width:180px;font-size:20px;font-weight:bold;color:#ffffff">
 <div style="font-size:15px;margin-top:8px">Your booking is confirmed</div></td></tr>
 <tr><td style="padding:24px 28px"><p style="margin:0 0 16px">Hi ${esc(b.contactName ?? "there")}, here is your ${DOC[b.product]}.</p>
 <table width="100%" cellpadding="8" cellspacing="0" style="border:1px solid #e6e8f0;border-radius:12px">

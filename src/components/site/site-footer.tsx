@@ -17,7 +17,7 @@ export async function SiteFooter() {
     <footer className="mt-16 border-t border-ink-100 bg-white">
       <div className="container-page grid grid-cols-2 gap-x-6 gap-y-10 py-12 md:grid-cols-[1.4fr_repeat(3,1fr)]">
         <div className="col-span-2 md:col-span-1">
-          <Logo />
+          <Logo tagline />
           <p className="mt-4 max-w-xs text-sm leading-relaxed text-ink-500">Flights, hotels, cabs and travel insurance with clear prices, instant confirmation and real people on call.</p>
           <div className="mt-5 space-y-2 text-sm">
             <a href={`tel:${phone.replace(/\s/g, "")}`} className="flex items-center gap-2.5 font-semibold text-ink-800 hover:text-brand-700">

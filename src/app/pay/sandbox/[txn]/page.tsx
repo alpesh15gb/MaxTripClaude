@@ -37,7 +37,7 @@ export default async function SandboxPayPage({ params }: { params: Promise<{ txn
           {/* Order */}
           <div className="hero-mesh relative p-6 text-white sm:p-8">
             <div className="flex items-center gap-3">
-              <LogoMark className="h-10 w-10" />
+              <LogoMark light className="h-10 w-10" />
               <div>
                 <p className="text-xs text-white/60">Paying</p>
                 <p className="font-bold">MaxTravel Holidays</p>
