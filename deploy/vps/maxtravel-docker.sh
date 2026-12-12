@@ -1,0 +1,1213 @@
+#!/usr/bin/env bash
+# maxtravel-docker.sh: run the new MaxTravel beside the old Docker app, then switch maxtravel.in safely.
+#
+#   sudo bash maxtravel-docker.sh check      read-only look at the server (default)
+#   sudo bash maxtravel-docker.sh build      build and start the new app beside the old one (site not changed)
+#   sudo bash maxtravel-docker.sh stage      optional: show the new app at a test address
+#   sudo bash maxtravel-docker.sh cutover    back up, then point maxtravel.in at the new app
+#   sudo bash maxtravel-docker.sh rollback   point maxtravel.in back at the old app
+#   sudo bash maxtravel-docker.sh status     where things stand
+#   sudo bash maxtravel-docker.sh unstage    remove the test address
+#   sudo bash maxtravel-docker.sh stop       stop the new app (only while maxtravel.in is on the old one)
+#
+# Rules this script keeps:
+#   * The old app (its Docker project, containers, database and volumes) is never stopped, rebuilt or changed.
+#     The only thing it does with it is read its settings and take a database backup with pg_dump.
+#   * Nothing belonging to the CRM (any container, folder, port or nginx file whose name has "crm") is touched.
+#   * The only nginx file it edits is the one serving maxtravel.in, and only the proxy_pass port in it.
+#   * Every changing step asks first. Secrets are read on the server and never printed.
+set -Eeuo pipefail
+umask 077
+trap 'printf "\nStopped unexpectedly at line %s (exit %s). Steps after that point did not run; see the messages above.\n" "$LINENO" "$?" >&2' ERR
+
+REPO_URL="https://github.com/alpesh15gb/maxtripclaude.git"
+REF="claude/project-thread-jeoovb"
+DOMAIN="maxtravel.in"
+OLD_PORT="3108"
+PROJECT="maxtravel-v2"
+BASE_DIR="/opt/maxtravel-v2"
+BACKUP_ROOT="/var/backups/maxtravel-v2"
+LOG_DIR="/var/log/maxtravel-v2"
+STAGE_CONF="/etc/nginx/conf.d/maxtravel-v2-stage.conf"
+STAGE_ACME="/var/www/maxtravel-v2-acme"
+PROTECT="crm"
+ADMIN_EMAIL=""
+STAGE_HOST=""
+NEW_PORT=""
+SOURCE=""
+TRIPJACK_URL=""
+PAYGLOCAL_URL=""
+YES=0
+SKIP_DB_BACKUP=0
+BUILD_MEM="2g"
+MIN_FREE_GB=6
+OWNER_LABEL="in.maxtravel.deploy=maxtravel-v2"
+
+MODE="check"
+if [[ $# -gt 0 && "$1" != -* ]]; then MODE="$1"; shift; fi
+
+usage() {
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+  cat <<'EOF'
+
+Options:
+  --domain NAME          site to switch (default maxtravel.in)
+  --old-port N           port the old app listens on (default 3108)
+  --admin-email EMAIL    admin login to create in the new app's empty database (default admin@<domain>)
+  --stage-host NAME      test address for "stage" (default maxtravel-v2.<server-ip>.sslip.io)
+  --tripjack-url URL     TripJack server for the new app, if the old settings don't say (e.g. https://api.tripjack.com)
+  --payglocal-url URL    PayGlocal server for the new app, if the old settings don't say
+  --ref BRANCH           code branch to deploy (default claude/project-thread-jeoovb)
+  --repo URL             code repository (default the MaxTravel GitHub repo)
+  --source DIR|.tar.gz   deploy from a folder or archive instead of GitHub
+  --new-port N           port for the new app on 127.0.0.1 (default: first free from 3150)
+  --skip-db-backup       cutover without dumping the old database (not recommended)
+  --build-memory SIZE    memory cap for the build container (default 2g)
+  --yes                  answer yes to every question (for unattended runs)
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --domain) DOMAIN="$2"; CLI_DOMAIN="$2"; shift ;;
+    --old-port) OLD_PORT="$2"; CLI_OLD_PORT="$2"; shift ;;
+    --admin-email) ADMIN_EMAIL="$2"; CLI_ADMIN_EMAIL="$2"; shift ;;
+    --stage-host) STAGE_HOST="$2"; CLI_STAGE_HOST="$2"; shift ;;
+    --tripjack-url) TRIPJACK_URL="$2"; shift ;;
+    --payglocal-url) PAYGLOCAL_URL="$2"; shift ;;
+    --ref) REF="$2"; shift ;;
+    --repo) REPO_URL="$2"; shift ;;
+    --source) SOURCE="$2"; shift ;;
+    --new-port) NEW_PORT="$2"; CLI_NEW_PORT="$2"; shift ;;
+    --skip-db-backup) SKIP_DB_BACKUP=1 ;;
+    --build-memory) BUILD_MEM="$2"; shift ;;
+    --base-dir) BASE_DIR="$2"; shift ;;
+    --backup-dir) BACKUP_ROOT="$2"; shift ;;
+    --yes|-y) YES=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; usage; exit 2 ;;
+  esac
+  shift
+done
+[[ -n "$ADMIN_EMAIL" ]] || ADMIN_EMAIL="admin@$DOMAIN"
+
+STATE_DIR="$BASE_DIR/state"
+STATE_FILE="$STATE_DIR/state.env"
+SECRETS="$BASE_DIR/secrets"
+COMPOSE="$BASE_DIR/compose.json"
+STAMP="$(date -u +%Y%m%d-%H%M%S)"
+BASE_IMAGE="maxtravel-v2-base:1"
+
+if [[ -t 1 ]]; then B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; N=$'\e[0m'; else B=""; G=""; Y=""; R=""; N=""; fi
+say()   { printf '%s\n' "$*"; }
+head1() { printf '\n%s== %s ==%s\n' "$B" "$*" "$N"; }
+ok()    { printf '  %sok%s    %s\n' "$G" "$N" "$*"; }
+warn()  { printf '  %swarn%s  %s\n' "$Y" "$N" "$*"; }
+bad()   { printf '  %sstop%s  %s\n' "$R" "$N" "$*"; }
+die()   { printf '\n%sStopped:%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
+need_root() { [[ $EUID -eq 0 ]] || die "run this with sudo (it reads Docker and nginx settings)."; }
+
+confirm() {
+  local q="$1" a
+  if [[ $YES -eq 1 ]]; then say "  > $q yes (--yes)"; return 0; fi
+  [[ -r /dev/tty ]] || die "no terminal to ask: \"$q\". Run it in a terminal, or add --yes."
+  printf '  %s>%s %s [y/N] ' "$B" "$N" "$q" >/dev/tty
+  read -r a </dev/tty || a=""
+  [[ "$a" =~ ^[Yy] ]]
+}
+
+start_log() {
+  local dir="$LOG_DIR"
+  case "$MODE" in check|status) dir="/tmp" ;; esac
+  mkdir -p "$dir"
+  LOG_FILE="$dir/maxtravel-v2-$MODE-$STAMP.log"
+  exec > >(tee -a "$LOG_FILE") 2>&1
+  say "MaxTravel Docker deploy: $MODE   ($(date -u '+%Y-%m-%d %H:%M UTC'), log: $LOG_FILE)"
+}
+
+TMPD="$(mktemp -d)"
+cleanup() { rm -rf "$TMPD"; }
+trap cleanup EXIT
+
+save_state() {
+  mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
+  local tmp="$STATE_FILE.tmp" k
+  : >"$tmp"
+  for k in NEW_PORT IMAGE PREV_IMAGE BUILD_ID BUILT_AT LIVE TARGET_CONF CONF_BACKUP CONF_AFTER_SHA OLD_PORT DOMAIN \
+           OLD_CID OLD_NAME OLD_PROJECT CUTOVER_AT CUTOVER_BACKUP_DIR STAGE_HOST STAGED SUPPLIER_DESC PAYMENT_DESC ADMIN_EMAIL; do
+    printf '%s=%q\n' "$k" "${!k-}" >>"$tmp"
+  done
+  mv "$tmp" "$STATE_FILE"
+}
+load_state() {
+  [[ -f "$STATE_FILE" ]] || return 0
+  # shellcheck disable=SC1090
+  source "$STATE_FILE"
+  # Options given on this run win over what was remembered, except where that would break a running setup.
+  if [[ -n "${CLI_DOMAIN:-}" && "$CLI_DOMAIN" != "$DOMAIN" ]]; then
+    [[ "${LIVE:-}" != new ]] || die "$DOMAIN is switched to the new app; roll back before using another --domain."
+    DOMAIN="$CLI_DOMAIN"; TARGET_CONF=""
+  fi
+  if [[ -n "${CLI_OLD_PORT:-}" && "$CLI_OLD_PORT" != "$OLD_PORT" ]]; then
+    [[ "${LIVE:-}" != new ]] || die "$DOMAIN is switched to the new app; roll back before using another --old-port."
+    OLD_PORT="$CLI_OLD_PORT"; TARGET_CONF=""
+  fi
+  if [[ -n "${CLI_NEW_PORT:-}" && -n "${NEW_PORT:-}" && "$CLI_NEW_PORT" != "$NEW_PORT" ]]; then
+    die "the new app already runs on port $NEW_PORT, so --new-port $CLI_NEW_PORT can't be used."
+  fi
+  [[ -n "${CLI_STAGE_HOST:-}" ]] && STAGE_HOST="$CLI_STAGE_HOST"
+  [[ -n "${CLI_ADMIN_EMAIL:-}" ]] && ADMIN_EMAIL="$CLI_ADMIN_EMAIL"
+  return 0
+}
+
+# ---------------------------------------------------------------------------------------------------------
+# Python helper: env mapping, nginx parsing, compose file. Values are never printed, only names and modes.
+write_helper() {
+  cat >"$TMPD/mt.py" <<'PYEOF'
+import json, os, re, subprocess, sys, urllib.parse
+
+def envdict(lst):
+    d = {}
+    for kv in lst or []:
+        k, _, v = kv.partition("=")
+        d[k] = v
+    return d
+
+def label_for(host, kind):
+    host = host or ""
+    if kind == "tj":
+        if "test" in host: return "TripJack test server"
+        if host == "api.tripjack.com": return "TripJack production server"
+        return "TripJack server " + host
+    if "uat" in host or "sandbox" in host or "test" in host: return "PayGlocal UAT (test) server"
+    if host == "api.payglocal.in": return "PayGlocal production server"
+    return "PayGlocal server " + host
+
+def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override):
+    info = json.load(open(inspect_path))[0]
+    old = envdict(info["Config"].get("Env"))
+    mounts = info.get("Mounts") or []
+    workdir = info["Config"].get("WorkingDir") or "/"
+    env, out = {}, []
+    has = lambda k: bool(old.get(k, "").strip())
+    def setv(ours, theirs):
+        if has(theirs):
+            env[ours] = old[theirs].strip() if not ours.endswith("_PEM") else old[theirs]
+            out.append("SET %s (from %s)" % (ours, theirs))
+            return True
+        return False
+
+    # --- TripJack
+    setv("TRIPJACK_API_KEY", "TRIPJACK_FLIGHT_API_KEY") or setv("TRIPJACK_API_KEY", "TRIPJACK_API_KEY")
+    if has("TRIPJACK_HOTEL_API_KEY") and env.get("TRIPJACK_API_KEY") and old["TRIPJACK_HOTEL_API_KEY"].strip() != env["TRIPJACK_API_KEY"]:
+        out.append("WARN the old app has a separate TripJack hotel key; the new app uses one key (the flight key) for flights and hotels")
+    tj_base, tj_src = None, None
+    if tj_override:
+        tj_base, tj_src = tj_override, "--tripjack-url"
+    else:
+        for k in ("TRIPJACK_BASE_URL", "TRIPJACK_FLIGHT_BASE_URL", "TRIPJACK_API_URL", "TRIPJACK_FLIGHT_API_URL", "TRIPJACK_API_BASE_URL", "TRIPJACK_URL"):
+            if has(k): tj_base, tj_src = old[k].strip(), k; break
+        if not tj_base:
+            for k in ("TRIPJACK_ENV", "TRIPJACK_ENVIRONMENT", "TRIPJACK_MODE"):
+                v = old.get(k, "").strip().lower()
+                if v in ("prod", "production", "live"): tj_base, tj_src = "https://api.tripjack.com", k; break
+                if v in ("test", "uat", "sandbox", "staging"): tj_base, tj_src = "https://apitest.tripjack.com", k; break
+    if tj_base:
+        env["TRIPJACK_BASE_URL"] = tj_base.rstrip("/")
+        out.append("SET TRIPJACK_BASE_URL (from %s)" % tj_src)
+    for k in ("TRIPJACK_CABS_API_KEY", "TRIPJACK_CABS_BASE_URL", "TRIPJACK_CABS_AGENT_ID", "TRIPJACK_CABS_AGENT_EMAIL", "TRIPJACK_CABS_AGENT_PHONE"):
+        setv(k, k)
+    if env.get("TRIPJACK_API_KEY"):
+        env["SUPPLIER_MODE"] = "tripjack"
+        host = urllib.parse.urlparse(env.get("TRIPJACK_BASE_URL", "https://apitest.tripjack.com")).hostname
+        desc = "real TripJack search and booking on the " + label_for(host, "tj")
+        if not tj_base:
+            out.append("WARN the old settings don't say which TripJack server its key is for, so the new app will use TripJack's test server. If the key is a production key, add --tripjack-url https://api.tripjack.com")
+        out.append("SUPPLIER tripjack|" + desc)
+    else:
+        env["SUPPLIER_MODE"] = "mock"
+        out.append("SUPPLIER mock|sample flights and hotels (no TripJack key found in the old app)")
+
+    # --- PayGlocal
+    provider = old.get("PAYMENT_PROVIDER", "").strip().lower()
+    setv("PAYGLOCAL_MERCHANT_ID", "PAYGLOCAL_MERCHANT_ID")
+    setv("PAYGLOCAL_PRIVATE_KID", "PAYGLOCAL_PRIVATE_KEY_ID") or setv("PAYGLOCAL_PRIVATE_KID", "PAYGLOCAL_PRIVATE_KID")
+    setv("PAYGLOCAL_PUBLIC_KID", "PAYGLOCAL_PUBLIC_KEY_ID") or setv("PAYGLOCAL_PUBLIC_KID", "PAYGLOCAL_PUBLIC_KID")
+    pg_base, pg_src = None, None
+    if pg_override:
+        pg_base, pg_src = pg_override, "--payglocal-url"
+    else:
+        for k in ("PAYGLOCAL_BASE_URL", "PAYGLOCAL_API_URL", "PAYGLOCAL_URL"):
+            if has(k): pg_base, pg_src = old[k].strip(), k; break
+        if not pg_base and has("PAYGLOCAL_ENV"):
+            v = old["PAYGLOCAL_ENV"].strip().lower()
+            pg_src = "PAYGLOCAL_ENV"
+            pg_base = "https://api.payglocal.in" if v in ("prod", "production", "live") else "https://api.uat.payglocal.in"
+    if pg_base:
+        env["PAYGLOCAL_BASE_URL"] = pg_base.rstrip("/")
+        out.append("SET PAYGLOCAL_BASE_URL (from %s)" % pg_src)
+    pem_ok = {}
+    for ours_env, fname, theirs_path, theirs_inline in (
+            ("PAYGLOCAL_PRIVATE_KEY_PATH", "merchant_private.pem", "PAYGLOCAL_PRIVATE_KEY_PATH", "PAYGLOCAL_PRIVATE_KEY"),
+            ("PAYGLOCAL_PUBLIC_KEY_PATH", "payglocal_public.pem", "PAYGLOCAL_PUBLIC_KEY_PATH", "PAYGLOCAL_PUBLIC_KEY")):
+        content, src = None, None
+        if has(theirs_inline):
+            content, src = old[theirs_inline].replace("\\n", "\n"), theirs_inline + " (inline)"
+        elif has(theirs_path):
+            p = old[theirs_path].strip()
+            if not p.startswith("/"): p = os.path.normpath(os.path.join(workdir, p))
+            best = None
+            for m in mounts:
+                d = (m.get("Destination") or "").rstrip("/")
+                if d and (p == d or p.startswith(d + "/")):
+                    if best is None or len(d) > len(best[0]): best = (d, m.get("Source") or "")
+            try:
+                if best:
+                    host_path = best[1] + p[len(best[0]):]
+                    content, src = open(host_path).read(), theirs_path + " (read-only mount on the host)"
+                else:
+                    tmp = os.path.join(outdir, ".cp-" + fname)
+                    r = subprocess.run(["docker", "cp", "%s:%s" % (info["Id"], p), tmp], capture_output=True)
+                    if r.returncode == 0:
+                        content, src = open(tmp).read(), theirs_path + " (file inside the old container)"
+                        os.remove(tmp)
+            except OSError:
+                content = None
+        if content and "-----BEGIN" in content:
+            if write:
+                d = os.path.join(outdir, "pem"); os.makedirs(d, exist_ok=True)
+                fp = os.path.join(d, fname)
+                with open(fp, "w") as f: f.write(content if content.endswith("\n") else content + "\n")
+            env[ours_env] = "/run/maxtravel-secrets/" + fname
+            pem_ok[ours_env] = True
+            out.append("SET %s (from %s)" % (ours_env, src))
+        elif has(theirs_path) or has(theirs_inline):
+            out.append("WARN could not read the PayGlocal key named by %s" % (theirs_path if has(theirs_path) else theirs_inline))
+    pg_ready = all(env.get(k) for k in ("PAYGLOCAL_MERCHANT_ID", "PAYGLOCAL_PRIVATE_KID", "PAYGLOCAL_PUBLIC_KID")) and len(pem_ok) == 2
+    if provider and provider != "payglocal":
+        env["PAYMENT_MODE"] = "mock"
+        out.append("WARN the old app's payment provider is %s; the new app takes payments through PayGlocal only" % provider)
+        out.append("PAYMENT mock|test payments only, no real money (old provider %s isn't supported by the new app)" % provider)
+    elif pg_ready:
+        env["PAYMENT_MODE"] = "payglocal"
+        host = urllib.parse.urlparse(env.get("PAYGLOCAL_BASE_URL", "https://api.uat.payglocal.in")).hostname
+        if not pg_base:
+            out.append("WARN the old settings don't say which PayGlocal server its keys are for, so the new app will use PayGlocal's UAT (test) server. For production add --payglocal-url https://api.payglocal.in")
+        out.append("PAYMENT payglocal|PayGlocal checkout on the " + label_for(host, "pg"))
+    else:
+        env["PAYMENT_MODE"] = "mock"
+        missing = [k for k in ("PAYGLOCAL_MERCHANT_ID", "PAYGLOCAL_PRIVATE_KID", "PAYGLOCAL_PUBLIC_KID", "PAYGLOCAL_PRIVATE_KEY_PATH", "PAYGLOCAL_PUBLIC_KEY_PATH") if not env.get(k)]
+        out.append("PAYMENT mock|test payments only, no real money (missing: %s)" % ", ".join(missing))
+
+    # --- Email
+    if has("SMTP_URL"):
+        setv("SMTP_URL", "SMTP_URL")
+    elif has("SMTP_HOST"):
+        port = old.get("SMTP_PORT", "").strip()
+        secure = old.get("SMTP_SECURE", "").strip().lower() in ("1", "true", "yes", "on") or port == "465"
+        auth = ""
+        if has("SMTP_USER"):
+            auth = urllib.parse.quote(old["SMTP_USER"].strip(), safe="")
+            pw = old.get("SMTP_PASSWORD") or old.get("SMTP_PASS") or ""
+            if pw: auth += ":" + urllib.parse.quote(pw, safe="")
+            auth += "@"
+        env["SMTP_URL"] = "%s://%s%s%s" % ("smtps" if secure else "smtp", auth, old["SMTP_HOST"].strip(), (":" + port) if port else "")
+        out.append("SET SMTP_URL (built from SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASSWORD)")
+    else:
+        out.append("WARN no SMTP settings in the old app, so the new app won't send emails")
+    setv("MAIL_FROM", "MAIL_FROM") or setv("MAIL_FROM", "SMTP_FROM")
+
+    env["APP_URL"] = app_url
+    out.append("SET APP_URL (%s)" % app_url)
+    out.append("SKIP DATABASE_URL, auth secrets and the other old settings: the new app gets its own database and a new sign-in secret")
+    if write:
+        fp = os.path.join(outdir, "app-env.json")
+        with open(fp, "w") as f: json.dump(env, f)
+        os.chmod(fp, 0o600)
+    print("\n".join(out))
+
+def old_dbname(inspect_path):
+    info = json.load(open(inspect_path))[0]
+    old = envdict(info["Config"].get("Env"))
+    u = old.get("DATABASE_URL") or old.get("MIGRATION_DATABASE_URL") or ""
+    try:
+        name = urllib.parse.urlparse(u).path.lstrip("/")
+    except ValueError:
+        name = ""
+    print(name if re.fullmatch(r"[A-Za-z0-9_\-]+", name or "") else "")
+
+def compose(env_json, secrets, image, port, out, db_mem, app_mem):
+    env = json.load(open(env_json))
+    dbpw = open(os.path.join(secrets, "db-password")).read().strip()
+    env["AUTH_SECRET"] = open(os.path.join(secrets, "auth-secret")).read().strip()
+    env["DATABASE_URL"] = "postgresql://maxtravel:%s@db:5432/maxtravel?schema=public" % dbpw
+    esc = lambda v: str(v).replace("$", "$$")
+    labels = {"in.maxtravel.deploy": "maxtravel-v2"}
+    doc = {
+        "name": "maxtravel-v2",
+        "services": {
+            "db": {
+                "image": "postgres:17-alpine",
+                "restart": "unless-stopped",
+                "environment": {"POSTGRES_USER": "maxtravel", "POSTGRES_PASSWORD": esc(dbpw), "POSTGRES_DB": "maxtravel"},
+                "volumes": ["pgdata:/var/lib/postgresql/data"],
+                "healthcheck": {"test": ["CMD-SHELL", "pg_isready -U maxtravel -d maxtravel"], "interval": "5s", "timeout": "5s", "retries": 30},
+                "mem_limit": db_mem, "memswap_limit": db_mem, "shm_size": "128m",
+                "labels": labels,
+            },
+            "app": {
+                "image": image,
+                "restart": "unless-stopped",
+                "init": True,
+                "depends_on": {"db": {"condition": "service_healthy"}},
+                "environment": {k: esc(v) for k, v in env.items()},
+                "ports": ["127.0.0.1:%s:3000" % port],
+                "volumes": ["%s:/run/maxtravel-secrets:ro" % os.path.join(secrets, "pem")],
+                "mem_limit": app_mem, "memswap_limit": app_mem,
+                "labels": labels,
+            },
+        },
+        "volumes": {"pgdata": {"labels": labels}},
+    }
+    with open(out + ".tmp", "w") as f: json.dump(doc, f, indent=1)
+    os.chmod(out + ".tmp", 0o600)
+    os.replace(out + ".tmp", out)
+
+def pgschema(src, dst):
+    s = open(src).read()
+    s = re.sub(r"datasource\s+db\s*\{[^}]*\}", 'datasource db {\n  provider = "postgresql"\n  url      = env("DATABASE_URL")\n}', s, count=1)
+    def gen(m):
+        body = m.group(1)
+        if "binaryTargets" not in body:
+            body = body.rstrip() + '\n  binaryTargets = ["native", "debian-openssl-3.0.x"]\n'
+        return "generator client {" + body + "}"
+    s = re.sub(r"generator\s+client\s*\{([^}]*)\}", gen, s, count=1)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    open(dst, "w").write(s)
+
+# ---- nginx -T parsing
+def tokenize(text):
+    toks = []
+    for line in text.split("\n"):
+        line = re.sub(r"(^|\s)#.*$", "", line)
+        toks += re.findall(r'"[^"]*"|\'[^\']*\'|[{};]|[^\s{};]+', line)
+    return toks
+
+def parse(toks, i=0):
+    items, cur = [], []
+    while i < len(toks):
+        t = toks[i]
+        if t == ";":
+            if cur: items.append((cur[0], cur[1:], None))
+            cur = []
+        elif t == "{":
+            kids, i = parse(toks, i + 1)
+            items.append((cur[0] if cur else "", cur[1:], kids)); cur = []
+        elif t == "}":
+            return items, i
+        else:
+            cur.append(t.strip("\"'"))
+        i += 1
+    return items, i
+
+def walk(items):
+    for it in items:
+        yield it
+        if it[2]: yield from walk(it[2])
+
+def port_of(target, upstreams):
+    m = re.match(r"https?://([^/;]+)", target)
+    if not m: return []
+    hp = m.group(1)
+    if hp in upstreams: return upstreams[hp]
+    m2 = re.match(r"^(\[[^\]]+\]|[^:]+)(?::(\d+))?$", hp)
+    if not m2: return []
+    return [(m2.group(1), m2.group(2) or ("443" if target.startswith("https") else "80"))]
+
+def nginxscan(domain, old_port, protect):
+    text = sys.stdin.read()
+    files, cur, buf = {}, None, []
+    for line in text.split("\n"):
+        m = re.match(r"^# configuration file (.+):$", line)
+        if m:
+            if cur: files[cur] = "\n".join(buf)
+            cur, buf = m.group(1), []
+        elif cur:
+            buf.append(line)
+    if cur: files[cur] = "\n".join(buf)
+    trees = {f: parse(tokenize(t))[0] for f, t in files.items()}
+    upstreams = {}
+    for f, tree in trees.items():
+        for name, args, kids in walk(tree):
+            if name == "upstream" and kids and args:
+                upstreams[args[0]] = [port_of("http://" + a[0], {})[0] for n, a, k in kids if n == "server" and a]
+    loop = ("127.0.0.1", "localhost", "[::1]", "0.0.0.0")
+    res = {"files": sorted(files), "targets": [], "names_in_target": [], "others_to_old_port": [], "protected_files": [],
+           "ports_referenced": [], "all_server_names": {}}
+    ports = set()
+    for f, tree in trees.items():
+        names_here = []
+        for name, args, kids in walk(tree):
+            if name == "server" and kids is not None:
+                names = [a for n, a2, k in kids if n == "server_name" for a in a2]
+                names_here += names
+                proxies = []
+                for n, a, k in walk(kids):
+                    if n == "proxy_pass" and a:
+                        for h, p in port_of(a[0], upstreams): proxies.append((h, p)); ports.add(p)
+                to_old = any(h in loop and p == old_port for h, p in proxies)
+                if to_old:
+                    if domain in names or ("www." + domain) in names:
+                        res["targets"].append(f)
+                    else:
+                        res["others_to_old_port"].append({"file": f, "names": names})
+            if name == "upstream" and kids:
+                for n, a, k in kids:
+                    if n == "server" and a:
+                        hp = port_of("http://" + a[0], {})
+                        if hp: ports.add(hp[0][1])
+        res["all_server_names"][f] = sorted(set(names_here))
+        if re.search(protect, os.path.basename(f), re.I) or any(re.search(protect, n, re.I) for n in names_here):
+            res["protected_files"].append(f)
+    res["targets"] = sorted(set(res["targets"]))
+    for f in res["targets"]:
+        res["names_in_target"] += res["all_server_names"].get(f, [])
+    res["names_in_target"] = sorted(set(res["names_in_target"]))
+    res["ports_referenced"] = sorted(ports)
+    print(json.dumps(res))
+
+def jget(path, *keys):
+    d = json.load(open(path))
+    for k in keys: d = d[k]
+    if isinstance(d, list): print("\n".join(str(x) for x in d))
+    elif isinstance(d, dict): print(json.dumps(d))
+    else: print(d)
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a[0] == "envmap": envmap(a[1], a[2], a[3], a[4] == "write", a[5], a[6])
+    elif a[0] == "dbname": old_dbname(a[1])
+    elif a[0] == "compose": compose(*a[1:])
+    elif a[0] == "pgschema": pgschema(a[1], a[2])
+    elif a[0] == "nginxscan": nginxscan(a[1], a[2], a[3])
+    elif a[0] == "jget": jget(a[1], *a[2:])
+PYEOF
+}
+py() { python3 -I "$TMPD/mt.py" "$@"; }
+
+# ---------------------------------------------------------------------------------------------------------
+# Discovery (read-only)
+dc() { docker compose -p "$PROJECT" -f "$COMPOSE" "$@"; }
+is_ours_name() { [[ "$1" == "$PROJECT"-* || "$1" == "$PROJECT"_* ]]; }
+
+port_busy() { ss -ltnH 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1\$"; }
+
+pick_port() {
+  local p=3150 refs pub
+  refs=" $(py jget "$TMPD/nginx.json" ports_referenced | tr '\n' ' ') "
+  pub=" $(docker ps -a --format '{{.Ports}}' | grep -oE ':[0-9]+->' | grep -oE '[0-9]+' | tr '\n' ' ') "
+  while :; do
+    if ! port_busy "$p" && [[ "$refs" != *" $p "* && "$pub" != *" $p "* && " $PROTECTED_PORTS " != *" $p "* ]]; then echo "$p"; return; fi
+    p=$((p + 1)); [[ $p -lt 3300 ]] || die "no free port between 3150 and 3300"
+  done
+}
+
+public_ip() {
+  ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}'
+}
+
+discover() {
+  BLOCKERS=()
+  command -v docker >/dev/null || die "Docker isn't installed here."
+  docker compose version >/dev/null 2>&1 || die "Docker Compose v2 (docker compose) isn't available."
+  command -v nginx >/dev/null || die "nginx isn't installed here."
+  command -v python3 >/dev/null || die "python3 is needed (it ships with Ubuntu)."
+  for c in curl git openssl ss sha256sum; do command -v "$c" >/dev/null || die "$c is needed."; done
+  write_helper
+  load_state
+
+  # Old app: the container publishing OLD_PORT.
+  OLD_CID="$(docker ps --format '{{.ID}}\t{{.Ports}}' | awk -F'\t' -v p=":$OLD_PORT->" 'index($2,p){print $1; exit}')"
+  if [[ -z "$OLD_CID" ]]; then
+    BLOCKERS+=("no running container publishes port $OLD_PORT (the old app). Check with: docker ps")
+    OLD_NAME=""; OLD_PROJECT=""
+  else
+    docker inspect "$OLD_CID" >"$TMPD/old.json"; chmod 600 "$TMPD/old.json"
+    OLD_NAME="$(docker inspect -f '{{.Name}}' "$OLD_CID" | sed 's#^/##')"
+    OLD_PROJECT="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$OLD_CID" 2>/dev/null || true)"
+    OLD_WORKDIR="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$OLD_CID" 2>/dev/null || true)"
+    if is_ours_name "$OLD_NAME" || [[ "$OLD_PROJECT" == "$PROJECT" ]]; then
+      BLOCKERS+=("port $OLD_PORT is served by this script's own app, not the old one (already switched?)")
+    fi
+    if [[ "$OLD_NAME" =~ $PROTECT || "$OLD_PROJECT" =~ $PROTECT ]]; then
+      BLOCKERS+=("the app on port $OLD_PORT looks like the CRM ($OLD_NAME), which this script must not touch")
+    fi
+  fi
+  # Old database: a postgres container in the same compose project.
+  OLD_DB_CID=""; OLD_DB_NAME=""
+  if [[ -n "${OLD_PROJECT:-}" ]]; then
+    OLD_DB_CID="$(docker ps --filter "label=com.docker.compose.project=$OLD_PROJECT" --format '{{.ID}}\t{{.Image}}\t{{.Names}}' \
+      | awk -F'\t' 'tolower($2) ~ /postgres/ {print $1; exit}')"
+    [[ -n "$OLD_DB_CID" ]] && OLD_DB_NAME="$(docker inspect -f '{{.Name}}' "$OLD_DB_CID" | sed 's#^/##')"
+  fi
+
+  # Protected (CRM) containers and ports.
+  PROTECTED_CONTAINERS="$(docker ps -a --format '{{.Names}}' | grep -iE "$PROTECT" | tr '\n' ' ' || true)"
+  PROTECTED_PORTS="$(docker ps -a --format '{{.Names}}\t{{.Ports}}' | awk -F'\t' -v re="$PROTECT" 'tolower($1) ~ re {print $2}' \
+    | grep -oE ':[0-9]+->' | grep -oE '[0-9]+' | sort -u | tr '\n' ' ' || true)"
+
+  # nginx: which file serves DOMAIN with proxy_pass to OLD_PORT.
+  nginx -T 2>/dev/null >"$TMPD/nginx-T.txt" || { nginx -t || true; die "nginx -T failed, so I can't read the web server setup."; }
+  py nginxscan "$DOMAIN" "$OLD_PORT" "$PROTECT" <"$TMPD/nginx-T.txt" >"$TMPD/nginx.json"
+  mapfile -t TARGETS < <(py jget "$TMPD/nginx.json" targets)
+  mapfile -t PROTECTED_FILES < <(py jget "$TMPD/nginx.json" protected_files)
+  NGINX_FILES_LIST="$(py jget "$TMPD/nginx.json" files)"
+  if [[ "${LIVE:-}" == new && -n "${TARGET_CONF:-}" ]]; then
+    : # after cutover the file points at NEW_PORT; keep the recorded target
+  elif [[ ${#TARGETS[@]} -eq 1 && -n "${TARGETS[0]}" ]]; then
+    TARGET_CONF="${TARGETS[0]}"
+  elif [[ ${#TARGETS[@]} -gt 1 ]]; then
+    BLOCKERS+=("more than one nginx file sends $DOMAIN to port $OLD_PORT: ${TARGETS[*]}")
+    TARGET_CONF=""
+  else
+    BLOCKERS+=("no nginx file sends $DOMAIN to port $OLD_PORT")
+    TARGET_CONF=""
+  fi
+  if [[ -n "${TARGET_CONF:-}" ]]; then
+    local pf; for pf in "${PROTECTED_FILES[@]}"; do
+      [[ -n "$pf" && "$pf" == "$TARGET_CONF" ]] && BLOCKERS+=("$TARGET_CONF also serves a CRM site, and the CRM must not be touched")
+    done
+    local tn; tn="$(py jget "$TMPD/nginx.json" names_in_target | tr '\n' ' ')"
+    [[ "$tn" =~ $PROTECT ]] && BLOCKERS+=("$TARGET_CONF has a CRM name in it ($tn)")
+  fi
+
+  [[ -n "$NEW_PORT" ]] || NEW_PORT="$(pick_port)"
+  if [[ " $PROTECTED_PORTS " == *" $NEW_PORT "* || "$NEW_PORT" == "$OLD_PORT" ]]; then BLOCKERS+=("port $NEW_PORT can't be used"); fi
+  [[ -n "$STAGE_HOST" ]] || STAGE_HOST="maxtravel-v2.$(public_ip | tr . -).sslip.io"
+
+  # This script's own project must not collide with something that already exists.
+  local foreign
+  foreign="$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Names}}\t{{.Label "in.maxtravel.deploy"}}' \
+    | awk -F'\t' '$2 != "maxtravel-v2" {print $1}' | tr '\n' ' ')"
+  [[ -z "${foreign// /}" ]] || BLOCKERS+=("a Docker project called $PROJECT already exists and isn't this script's ($foreign)")
+}
+
+env_preview() {
+  [[ -f "$TMPD/old.json" ]] || return 0
+  py envmap "$TMPD/old.json" "$TMPD" "https://$DOMAIN" preview "$TRIPJACK_URL" "$PAYGLOCAL_URL" >"$TMPD/envmap.txt"
+  SUPPLIER_DESC="$(grep '^SUPPLIER ' "$TMPD/envmap.txt" | cut -d'|' -f2-)"
+  SUPPLIER_KIND="$(grep '^SUPPLIER ' "$TMPD/envmap.txt" | sed 's/^SUPPLIER \([a-z]*\)|.*/\1/')"
+  PAYMENT_DESC="$(grep '^PAYMENT ' "$TMPD/envmap.txt" | cut -d'|' -f2-)"
+  PAYMENT_KIND="$(grep '^PAYMENT ' "$TMPD/envmap.txt" | sed 's/^PAYMENT \([a-z]*\)|.*/\1/')"
+}
+
+print_env_preview() {
+  grep '^SET ' "$TMPD/envmap.txt" | sed 's/^SET /  set   /'
+  grep '^SKIP ' "$TMPD/envmap.txt" | sed 's/^SKIP /  skip  /'
+  grep '^WARN ' "$TMPD/envmap.txt" | sed 's/^WARN //' | while IFS= read -r l; do warn "$l"; done
+  say ""
+  say "  ${B}The new app would run with:${N}"
+  say "    Flights and hotels: $SUPPLIER_DESC"
+  say "    Payments:           $PAYMENT_DESC"
+}
+
+# Fingerprint of everything that isn't ours, to prove afterwards nothing else changed.
+snapshot_others() {
+  local out="$1" id
+  : >"$out"
+  for id in $(docker ps -aq --no-trunc); do
+    docker inspect -f '{{.Id}} {{.Name}} {{.State.Status}} {{.State.StartedAt}} {{.RestartCount}} {{index .Config.Labels "com.docker.compose.project"}}' "$id" 2>/dev/null
+  done | awk -v p="$PROJECT" '$6 != p && $2 !~ "^/"p"-"' | sort >>"$out"
+  local f
+  while IFS= read -r f; do
+    [[ -n "$f" && -f "$f" ]] || continue
+    [[ "$f" == "$STAGE_CONF" ]] && continue
+    printf 'nginx %s %s\n' "$(sha256sum "$f" | cut -c1-64)" "$f"
+  done <<<"$(nginx -T 2>/dev/null | sed -n 's/^# configuration file \(.*\):$/\1/p')" >>"$out"
+}
+
+verify_others() {
+  local before="$1" after="$TMPD/after.txt" allowed="${2:-}"
+  snapshot_others "$after"
+  if [[ -n "$allowed" ]]; then
+    grep -v " $allowed\$" "$before" >"$before.f" || true; grep -v " $allowed\$" "$after" >"$after.f" || true
+  else cp "$before" "$before.f"; cp "$after" "$after.f"; fi
+  local nc nf
+  nc="$(grep -vc '^nginx ' "$before.f" || true)"; nf="$(grep -c '^nginx ' "$before.f" || true)"
+  if diff -q "$before.f" "$after.f" >/dev/null; then
+    ok "nothing else changed: $nc other containers (CRM included) and $nf other nginx files checked"
+  else
+    warn "something outside this script changed while it ran (another app restarting, for example):"
+    diff "$before.f" "$after.f" | grep -E '^[<>]' | awk '{print "        " $1, $3, $4}' | head -20
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------------------
+health_paths() {
+  local d; d="$(date -u -d '+14 days' +%Y-%m-%d)"
+  printf '%s\n' "/" "/flights?from=DEL&to=BOM&date=$d" "/hotels" "/cabs" "/insurance" "/login" "/admin/login" "/corporate/login"
+}
+wait_http() {
+  local url="$1"
+  for _ in $(seq 1 90); do
+    curl --noproxy '*' -s -o /dev/null --max-time 5 "$url" && return 0
+    sleep 2
+  done
+  return 1
+}
+health_check() {
+  local port="$1" p code fails=0
+  while IFS= read -r p; do
+    code="$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 90 "http://127.0.0.1:$port$p" || echo 000)"
+    if [[ "$code" == 200 ]]; then ok "$p -> 200"; else bad "$p -> $code"; fails=$((fails + 1)); fi
+  done < <(health_paths)
+  [[ $fails -eq 0 ]]
+}
+site_fetch() {  # site_fetch OUTFILE [PATH] -> prints http code for https://DOMAIN/PATH through nginx on this server
+  curl --noproxy '*' -sk -o "$1" -w '%{http_code}' --max-time 60 --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN${2:-/login}" || echo 000
+}
+# Is the site served by the new build? Compare a file only this build has, fetched through nginx and directly.
+served_by_new() {
+  local m="/_next/static/$BUILD_ID/_buildManifest.js" a b
+  a="$(curl --noproxy '*' -s --max-time 30 "http://127.0.0.1:$NEW_PORT$m" | sha256sum | cut -c1-64)"
+  [[ "$(site_fetch "$TMPD/marker" "$m")" == 200 ]] || return 1
+  b="$(sha256sum <"$TMPD/marker" | cut -c1-64)"
+  [[ "$a" == "$b" ]]
+}
+
+# ---------------------------------------------------------------------------------------------------------
+report_check() {
+  head1 "Server"
+  say "  $(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-linux}"), Docker $(docker version -f '{{.Server.Version}}' 2>/dev/null), $(docker compose version --short 2>/dev/null | sed 's/^/Compose /')"
+  local free_gb mem_av swap
+  free_gb="$(df -BG --output=avail "$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)" 2>/dev/null | tail -1 | tr -dc 0-9)"
+  mem_av="$(free -m | awk '/^Mem:/{print $7}')"; swap="$(free -m | awk '/^Swap:/{ if ($2>0) printf "%d%%", $3*100/$2; else print "none"}')"
+  if [[ "${free_gb:-0}" -ge 10 ]]; then ok "disk: ${free_gb} GB free"; elif [[ "${free_gb:-0}" -ge $MIN_FREE_GB ]]; then warn "disk: only ${free_gb} GB free (the build needs about 3 GB)"; else bad "disk: only ${free_gb} GB free; the build needs at least $MIN_FREE_GB GB"; BLOCKERS+=("not enough free disk"); fi
+  if [[ "${mem_av:-0}" -ge 2000 ]]; then ok "memory: ${mem_av} MB available, swap used $swap"; else warn "memory: ${mem_av} MB available, swap used $swap. The build is capped at $BUILD_MEM so it can't push other apps out of memory, but it may fail if memory runs short."; fi
+
+  head1 "Old app (left running, never changed)"
+  if [[ -n "${OLD_CID:-}" ]]; then
+    ok "port $OLD_PORT: container $OLD_NAME (project ${OLD_PROJECT:-none}${OLD_WORKDIR:+, $OLD_WORKDIR})"
+    if [[ -n "$OLD_DB_CID" ]]; then ok "its database: $OLD_DB_NAME (backed up with pg_dump at cutover)"; else warn "no Postgres container found in its project; cutover can't back up its database"; fi
+  fi
+  head1 "Web server"
+  if [[ -n "${TARGET_CONF:-}" ]]; then
+    ok "$DOMAIN -> 127.0.0.1:$([[ "${LIVE:-}" == new ]] && echo "$NEW_PORT (new app)" || echo "$OLD_PORT (old app)") in $TARGET_CONF"
+    say "        names in that file: $(py jget "$TMPD/nginx.json" names_in_target | tr '\n' ' ')"
+    say "        cutover changes only the proxy_pass port there; every other nginx file is left alone"
+  fi
+  local others; others="$(py jget "$TMPD/nginx.json" others_to_old_port)"
+  [[ "$others" == "[]" || -z "$others" ]] || warn "other sites also point at port $OLD_PORT and will stay on the old app: $others"
+  head1 "Protected (never touched)"
+  say "  CRM containers: ${PROTECTED_CONTAINERS:-none found}"
+  say "  CRM ports: ${PROTECTED_PORTS:-none}"
+  say "  CRM nginx files: $(printf '%s ' "${PROTECTED_FILES[@]}")"
+  say "  Every other container, network, volume and nginx file is also left as it is."
+
+  head1 "Settings the new app would reuse (names only)"
+  if [[ -f "$TMPD/old.json" ]]; then print_env_preview; fi
+  say ""
+  say "  Old bookings, customers and logins stay in the old app's database. The new app starts with its own"
+  say "  empty database (the two apps store data differently), plus an admin login: $ADMIN_EMAIL"
+
+  head1 "Plan"
+  say "  New app: Docker project $PROJECT (app + its own Postgres), on 127.0.0.1:$NEW_PORT, files in $BASE_DIR"
+  say "  Optional test address: http(s)://$STAGE_HOST"
+  if [[ -n "${IMAGE:-}" ]]; then say "  Built: $IMAGE ($BUILT_AT), live: ${LIVE:-old}"; fi
+
+  head1 "Result"
+  if [[ ${#BLOCKERS[@]} -gt 0 ]]; then
+    local b; for b in "${BLOCKERS[@]}"; do bad "$b"; done
+    say ""; say "Nothing was changed."
+    return 1
+  fi
+  ok "ready. Nothing was changed. Next: sudo bash $0 build"
+}
+
+# ---------------------------------------------------------------------------------------------------------
+builder() {  # builder RELEASE_DIR COMMAND... : run in a memory-capped node container on our network
+  local rel="$1"; shift
+  local extra=()
+  if [[ -n "${MT_BUILD_PROXY:-}" ]]; then
+    extra+=(--add-host host.docker.internal:host-gateway -e "HTTP_PROXY=$MT_BUILD_PROXY" -e "HTTPS_PROXY=$MT_BUILD_PROXY"
+            -e "http_proxy=$MT_BUILD_PROXY" -e "https_proxy=$MT_BUILD_PROXY" -e "NO_PROXY=db,localhost,127.0.0.1" -e "no_proxy=db,localhost,127.0.0.1")
+  fi
+  if [[ -n "${MT_BUILD_CA:-}" ]]; then extra+=(-v "$MT_BUILD_CA:/etc/mt-extra-ca.crt:ro" -e NODE_EXTRA_CA_CERTS=/etc/mt-extra-ca.crt); fi
+  docker run --rm --label "$OWNER_LABEL" --network "${PROJECT}_default" \
+    --memory "$BUILD_MEM" --memory-swap "$BUILD_MEM" --user 1000:1000 \
+    -v "$rel:/app" -v "$BASE_DIR/cache/npm:/home/node/.npm" -w /app \
+    -e HOME=/home/node -e NEXT_TELEMETRY_DISABLED=1 -e NODE_OPTIONS=--max-old-space-size=1536 \
+    -e "DATABASE_URL=$DBURL" -e "APP_URL=https://$DOMAIN" "${extra[@]}" \
+    "$BASE_IMAGE" "$@"
+}
+
+cmd_build() {
+  need_root
+  discover
+  env_preview
+  local blockers_ok=1 b
+  for b in "${BLOCKERS[@]}"; do
+    case "$b" in "no nginx file"*|"more than one nginx"*) warn "$b (needed for cutover, not for build)" ;; *) bad "$b"; blockers_ok=0 ;; esac
+  done
+  [[ $blockers_ok -eq 1 ]] || die "fix the points above first. Nothing was changed."
+  [[ -f "$TMPD/old.json" ]] || die "the old app wasn't found, so there are no settings to reuse."
+
+  local free_gb mem_av
+  free_gb="$(df -BG --output=avail "$(docker info -f '{{.DockerRootDir}}')" | tail -1 | tr -dc 0-9)"
+  [[ "$free_gb" -ge $MIN_FREE_GB ]] || die "only ${free_gb} GB free on the Docker disk; the build needs at least $MIN_FREE_GB GB. Nothing was changed."
+  mem_av="$(free -m | awk '/^Mem:/{print $7}')"
+  [[ "$mem_av" -ge 1200 ]] || warn "only ${mem_av} MB of memory available; the build may fail (it's capped at $BUILD_MEM, so other apps stay safe)"
+
+  local before="$TMPD/before.txt"; snapshot_others "$before"
+
+  head1 "1. Plan"
+  say "  New Docker project $PROJECT with its own Postgres database, on 127.0.0.1:$NEW_PORT."
+  say "  The old app ($OLD_NAME) keeps serving $DOMAIN. Nothing in nginx changes in this step."
+  say "  Old bookings and customers won't appear in the new app: it starts with its own empty database."
+  print_env_preview
+  if [[ "$SUPPLIER_KIND" == mock || "$PAYMENT_KIND" == mock ]]; then
+    warn "part of the new app would run on sample data or test payments (above). Customers would see that after cutover."
+  fi
+  confirm "Build and start the new app beside the old one with these settings?" || die "stopped. Nothing was changed."
+
+  head1 "2. Settings and secrets"
+  mkdir -p "$BASE_DIR"/{releases,cache/npm,state} "$SECRETS" "$BACKUP_ROOT" "$LOG_DIR"
+  chmod 700 "$BASE_DIR" "$SECRETS" "$STATE_DIR"
+  chown 1000:1000 "$BASE_DIR/cache/npm"
+  [[ -s "$SECRETS/db-password" ]] || openssl rand -hex 24 >"$SECRETS/db-password"
+  [[ -s "$SECRETS/auth-secret" ]] || openssl rand -base64 48 | tr -d '\n' >"$SECRETS/auth-secret"
+  rm -rf "$SECRETS/pem.new"; mkdir -p "$SECRETS/pem.new"
+  py envmap "$TMPD/old.json" "$SECRETS/pem.new" "https://$DOMAIN" write "$TRIPJACK_URL" "$PAYGLOCAL_URL" >/dev/null
+  mv "$SECRETS/pem.new/app-env.json" "$SECRETS/app-env.json.new"
+  mkdir -p "$SECRETS/pem.new/pem"
+  rm -rf "$SECRETS/pem.prev"; [[ -d "$SECRETS/pem" ]] && mv "$SECRETS/pem" "$SECRETS/pem.prev"
+  mv "$SECRETS/pem.new/pem" "$SECRETS/pem"; rm -rf "$SECRETS/pem.new"
+  chown -R 1000:1000 "$SECRETS/pem"; chmod 500 "$SECRETS/pem"; find "$SECRETS/pem" -type f -exec chmod 400 {} +
+  mv "$SECRETS/app-env.json.new" "$SECRETS/app-env.json"
+  ok "settings written to $SECRETS (root only; values not shown)"
+  DBURL="postgresql://maxtravel:$(cat "$SECRETS/db-password")@db:5432/maxtravel?schema=public"
+
+  head1 "3. Code"
+  local rel="$BASE_DIR/releases/$STAMP"; ABORT_REL="$rel"
+  if [[ -n "$SOURCE" ]]; then
+    mkdir -p "$rel"
+    if [[ -d "$SOURCE" ]]; then (cd "$SOURCE" && tar --exclude=node_modules --exclude=.next --exclude=.git -cf - .) | tar -xf - -C "$rel"
+    else tar -xzf "$SOURCE" -C "$rel"; fi
+    ok "code copied from $SOURCE"
+  else
+    git clone -q --depth 1 --branch "$REF" "$REPO_URL" "$rel" || die "couldn't download the code from $REPO_URL ($REF). Nothing else changed."
+    ok "code: $REF at $(git -C "$rel" log -1 --format='%h %s' | cut -c1-70)"
+    rm -rf "$rel/.git"
+  fi
+  [[ -f "$rel/package.json" && -f "$rel/prisma/schema.prisma" ]] || die "that code doesn't look like MaxTravel (no package.json or prisma/schema.prisma)."
+  py pgschema "$rel/prisma/schema.prisma" "$rel/prisma/postgres/schema.prisma"
+  cat >"$rel/Dockerfile" <<'EOF'
+FROM maxtravel-v2-base:1
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+COPY --chown=node:node . .
+USER node
+EXPOSE 3000
+CMD ["node", "node_modules/next/dist/bin/next", "start", "-H", "0.0.0.0", "-p", "3000"]
+EOF
+  printf '%s\n' .git .next/cache .env .env.* '*.log' Dockerfile .dockerignore .schema-change.sql >"$rel/.dockerignore"
+  chown -R 1000:1000 "$rel"
+
+  head1 "4. Base image and database"
+  if ! docker image inspect "$BASE_IMAGE" >/dev/null 2>&1; then
+    local bargs=()
+    [[ -n "${MT_BUILD_PROXY:-}" ]] && bargs+=(--add-host host.docker.internal:host-gateway --build-arg "http_proxy=$MT_BUILD_PROXY" --build-arg "https_proxy=$MT_BUILD_PROXY")
+    printf '%s\n' "FROM node:22-bookworm-slim" \
+      "RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*" \
+      | docker build -q --label "$OWNER_LABEL" "${bargs[@]}" -t "$BASE_IMAGE" - >/dev/null || die "couldn't build the base image (node 22 + openssl)."
+    ok "base image $BASE_IMAGE built"
+  else ok "base image $BASE_IMAGE already here"; fi
+  [[ -f "$COMPOSE" ]] && cp -p "$COMPOSE" "$COMPOSE.prev"
+  local image="maxtravel-v2-app:$STAMP"
+  py compose "$SECRETS/app-env.json" "$SECRETS" "$image" "$NEW_PORT" "$COMPOSE" 512m 1g
+  dc up -d --wait db >/dev/null 2>&1 || { dc ps db; die "the new database didn't start (see above). The old app is untouched."; }
+  ok "database container ${PROJECT}-db-1 is up (own volume ${PROJECT}_pgdata, no public port)"
+
+  head1 "5. Install and build (capped at $BUILD_MEM memory)"
+  local blog="$LOG_DIR/build-$STAMP.txt"
+  say "  (full build output goes to $blog)"
+  builder "$rel" sh -c 'npm ci --include=dev --no-audit --no-fund --loglevel=error && npx prisma generate --schema prisma/postgres/schema.prisma' >>"$blog" 2>&1 \
+    || { tail -25 "$blog" | sed 's/^/    /'; abort_build "installing packages failed (see above). The old app is untouched."; }
+  ok "packages installed"
+  builder "$rel" npx next build >>"$blog" 2>&1 || { tail -40 "$blog" | sed 's/^/    /'; abort_build "the build failed (see above). The old app is untouched."; }
+  BUILD_ID="$(cat "$rel/.next/BUILD_ID")"
+  ok "build done ($BUILD_ID)"
+
+  head1 "6. Database tables"
+  local S=prisma/postgres/schema.prisma sqlf="$rel/.schema-change.sql"
+  builder "$rel" npx prisma migrate diff --from-schema-datasource "$S" --to-schema-datamodel "$S" --script >"$sqlf" 2>>"$blog" \
+    || { abort_build "couldn't compare the database with the new tables (see above)."; }
+  if ! grep -qE '^(CREATE|ALTER|DROP)' "$sqlf"; then ok "tables already up to date"
+  else
+    local drops; drops="$(grep -nE 'DROP (TABLE|COLUMN|SCHEMA)|ALTER COLUMN .* (TYPE|SET DATA TYPE)|TRUNCATE|DELETE FROM' "$sqlf" || true)"
+    if [[ -n "$drops" ]]; then
+      say "$drops" | sed 's/^/    /'
+      abort_build "these changes would drop data in the new app's own database, so I stopped. Old app untouched."
+    fi
+    say "  $(grep -cE '^(CREATE|ALTER)' "$sqlf") statements to create or extend tables in the new app's own database"
+    { echo "BEGIN;"; cat "$sqlf"; echo "COMMIT;"; } >"$sqlf.tx"; mv "$sqlf.tx" "$sqlf"; chown 1000:1000 "$sqlf"
+    builder "$rel" npx prisma db execute --schema "$S" --file .schema-change.sql >>"$blog" 2>&1 \
+      || { abort_build "creating the tables failed (it was rolled back as a whole)."; }
+    local left; left="$(builder "$rel" npx prisma migrate diff --from-schema-datasource "$S" --to-schema-datamodel "$S" --script 2>/dev/null | grep -cE '^(CREATE|ALTER|DROP)' || true)"
+    [[ "$left" == 0 ]] || { abort_build "the database still differs from the new tables ($left statements)."; }
+    ok "tables created"
+  fi
+  rm -f "$sqlf"
+  local users; users="$(builder "$rel" node -e 'const {PrismaClient}=require("@prisma/client");const d=new PrismaClient();d.user.count().then(n=>{console.log(n);return d.$disconnect()}).catch(()=>console.log("?"))')"
+  if [[ "$users" == 0 ]]; then
+    local pw; pw="$(openssl rand -base64 33 | tr -d '\n/+=' | cut -c1-28)"
+    printf '%s' "$pw" >"$TMPD/pw"; chmod 644 "$TMPD/pw"
+    docker run --rm --label "$OWNER_LABEL" --network "${PROJECT}_default" --user 1000:1000 -v "$rel:/app" -v "$TMPD/pw:/run/pw:ro" -w /app \
+      -e "DATABASE_URL=$DBURL" -e "ADMIN_EMAIL=$ADMIN_EMAIL" "$BASE_IMAGE" node -e '
+        const {PrismaClient}=require("@prisma/client");const b=require("bcryptjs");const fs=require("fs");const d=new PrismaClient();
+        b.hash(fs.readFileSync("/run/pw","utf8"),12).then(h=>d.user.create({data:{email:process.env.ADMIN_EMAIL,name:"Admin",role:"ADMIN",passwordHash:h}})).then(()=>d.$disconnect())' \
+      || { rm -f "$TMPD/pw"; abort_build "creating the admin login failed."; }
+    rm -f "$TMPD/pw"
+    if { printf '\n  %sAdmin login for the new app: %s\n  Password: %s%s\n  It is shown only now and not saved anywhere. Copy it before you continue.\n\n' "$B" "$ADMIN_EMAIL" "$pw" "$N" >/dev/tty; } 2>/dev/null; then
+      ok "admin $ADMIN_EMAIL created; password shown on screen only"
+      [[ $YES -eq 1 ]] || { printf '  Press Enter once you have copied it. ' >/dev/tty; read -r _ </dev/tty || true; }
+    else
+      printf '%s\n' "$pw" >"$SECRETS/admin-password.txt"; chmod 600 "$SECRETS/admin-password.txt"
+      ok "admin $ADMIN_EMAIL created; no terminal, so the password is in $SECRETS/admin-password.txt (root only). Delete it after use."
+    fi
+    pw=""
+  elif [[ "$users" =~ ^[0-9]+$ ]]; then ok "the new app's database already has $users users (kept)"
+  else abort_build "couldn't read the new database."; fi
+
+  head1 "7. App image"
+  builder "$rel" npm prune --omit=dev --no-audit --no-fund --loglevel=error >/dev/null || warn "couldn't trim build-only packages; the image is just larger"
+  [[ -d "$rel/node_modules/.prisma/client" ]] || { abort_build "the database client went missing after trimming packages."; }
+  ABORT_IMAGE="$image"
+  docker build -q --label "$OWNER_LABEL" -t "$image" "$rel" >/dev/null || { abort_build "building the app image failed."; }
+  ok "image $image ($(docker image inspect -f '{{.Size}}' "$image" | awk '{printf "%.0f MB", $1/1048576}'))"
+
+  head1 "8. Trial run and health check"
+  local cport=3300; while port_busy "$cport"; do cport=$((cport + 1)); done
+  docker rm -f "${PROJECT}-candidate" >/dev/null 2>&1 || true
+  dc run -d --no-deps --name "${PROJECT}-candidate" -p "127.0.0.1:$cport:3000" app >>"$blog" 2>&1 || { tail -5 "$blog"; abort_build "the trial run didn't start."; }
+  if ! wait_http "http://127.0.0.1:$cport/" || ! health_check "$cport"; then
+    docker logs --tail 30 "${PROJECT}-candidate" 2>&1 | sed 's/^/    /'
+    docker rm -f "${PROJECT}-candidate" >/dev/null
+    abort_build "the new version failed the checks above, so it wasn't started. $([[ "${LIVE:-}" == new ]] && echo "$DOMAIN stays on the version it was on." || echo "The old app still serves $DOMAIN.")"
+  fi
+  docker rm -f "${PROJECT}-candidate" >/dev/null
+
+  head1 "9. Start"
+  dc up -d --no-deps app >>"$blog" 2>&1
+  if ! wait_http "http://127.0.0.1:$NEW_PORT/" || ! health_check "$NEW_PORT" >/dev/null; then
+    if [[ -n "${IMAGE:-}" ]]; then restore_compose; dc up -d --no-deps app >/dev/null 2>&1; warn "went back to the previous image $IMAGE"; else dc stop app >/dev/null 2>&1; fi
+    abort_build "the app didn't come up on port $NEW_PORT."
+  fi
+  ok "new app running: http://127.0.0.1:$NEW_PORT (container ${PROJECT}-app-1)"
+
+  # Keep only what's needed: the current and previous image, no build leftovers.
+  PREV_IMAGE="${IMAGE:-}"; IMAGE="$image"; BUILT_AT="$STAMP"; [[ -n "${LIVE:-}" ]] || LIVE=old
+  rm -f "$COMPOSE.prev"
+  rm -rf "$rel/node_modules" "$rel/.next"
+  local old_img
+  for old_img in $(docker images --format '{{.Repository}}:{{.Tag}}' maxtravel-v2-app); do
+    [[ "$old_img" == "$IMAGE" || "$old_img" == "$PREV_IMAGE" ]] || docker image rm "$old_img" >/dev/null 2>&1 || true
+  done
+  ls -1dt "$BASE_DIR"/releases/* 2>/dev/null | tail -n +4 | xargs -r rm -rf
+  save_state
+  verify_others "$before"
+  say ""
+  if [[ "$LIVE" == new ]]; then
+    say "${B}$DOMAIN now runs this new version.${N} The previous one ($PREV_IMAGE) is kept."
+  else
+    say "${B}Built and running beside the old app. $DOMAIN is unchanged.${N}"
+    say "  Optional test address: sudo bash $0 stage"
+    say "  Switch $DOMAIN:        sudo bash $0 cutover"
+  fi
+}
+
+abort_build() {  # undo a failed build: previous compose file, no half-built image or release folder
+  restore_compose
+  [[ -n "${ABORT_IMAGE:-}" ]] && docker image rm "$ABORT_IMAGE" >/dev/null 2>&1
+  [[ -n "${ABORT_REL:-}" && "$ABORT_REL" == "$BASE_DIR/releases/"* ]] && rm -rf "$ABORT_REL"
+  die "$1"
+}
+
+restore_compose() {
+  if [[ -f "$COMPOSE.prev" ]]; then mv "$COMPOSE.prev" "$COMPOSE"
+  elif [[ -z "${IMAGE:-}" && -f "$COMPOSE" ]]; then dc stop app >/dev/null 2>&1 || true; fi
+}
+
+need_built() {
+  [[ -n "${IMAGE:-}" && -f "$COMPOSE" ]] || die "the new app isn't built yet. Run: sudo bash $0 build"
+  [[ "$(docker inspect -f '{{.State.Running}}' "${PROJECT}-app-1" 2>/dev/null)" == true ]] \
+    || die "the new app isn't running. Start it with: sudo docker compose -p $PROJECT -f $COMPOSE up -d   (or run build again)"
+}
+
+# ---------------------------------------------------------------------------------------------------------
+cmd_stage() {
+  need_root; discover; need_built
+  local before="$TMPD/before.txt"; snapshot_others "$before"
+  if [[ -f "$STAGE_CONF" ]] && ! grep -q 'managed by maxtravel-docker.sh' "$STAGE_CONF"; then
+    die "$STAGE_CONF exists and isn't this script's. Nothing was changed."
+  fi
+  local f names
+  for f in $NGINX_FILES_LIST; do
+    [[ "$f" == "$STAGE_CONF" ]] && continue
+    names="$(py jget "$TMPD/nginx.json" all_server_names | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(d.get(sys.argv[1],[])))' "$f")"
+    [[ " $names " == *" $STAGE_HOST "* ]] && die "$STAGE_HOST is already used in $f. Pick another with --stage-host."
+  done
+  [[ "$STAGE_HOST" =~ $PROTECT ]] && die "the test address can't contain \"$PROTECT\"."
+  head1 "Test address $STAGE_HOST"
+  say "  Adds one new nginx file, $STAGE_CONF, sending $STAGE_HOST to the new app."
+  say "  $TARGET_CONF ($DOMAIN) and every other site are left as they are."
+  confirm "Add the test address?" || die "stopped. Nothing was changed."
+  mkdir -p "$STAGE_ACME"; chmod 755 "$STAGE_ACME"
+  local prev="$TMPD/stage.prev"; [[ -f "$STAGE_CONF" ]] && cp -p "$STAGE_CONF" "$prev"
+  write_stage_conf http
+  if ! nginx -t 2>"$TMPD/nt"; then cat "$TMPD/nt"; undo_stage "$prev"; die "nginx rejected the test address, so I removed it again."; fi
+  systemctl reload nginx 2>/dev/null || nginx -s reload
+  sleep 1
+  local code; code="$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 60 --resolve "$STAGE_HOST:80:127.0.0.1" "http://$STAGE_HOST/")"
+  [[ "$code" == 200 ]] && ok "http://$STAGE_HOST/ -> 200" || warn "http://$STAGE_HOST/ -> $code through nginx here"
+
+  local certdir="/etc/letsencrypt/live/maxtravel-v2-stage"
+  if [[ ! -f "$certdir/fullchain.pem" ]] && command -v certbot >/dev/null; then
+    local resolved; resolved="$(getent ahostsv4 "$STAGE_HOST" | awk '{print $1; exit}')"
+    if [[ -n "$resolved" && "$resolved" == "$(public_ip)" ]] || [[ -n "$resolved" && -n "$(ip -4 addr | grep -F " $resolved/")" ]]; then
+      if confirm "Get a free Let's Encrypt certificate for $STAGE_HOST with your existing certbot account (adds HTTPS)?"; then
+        certbot certonly --webroot -w "$STAGE_ACME" -d "$STAGE_HOST" --cert-name maxtravel-v2-stage --non-interactive --keep-until-expiring \
+          || warn "certbot couldn't get a certificate (message above); the test address stays on plain HTTP"
+      fi
+    else
+      warn "$STAGE_HOST doesn't point at this server yet, so no HTTPS certificate"
+    fi
+  fi
+  if [[ -f "$certdir/fullchain.pem" ]]; then
+    cp -p "$STAGE_CONF" "$TMPD/stage.http"
+    write_stage_conf https
+    if nginx -t 2>"$TMPD/nt"; then
+      systemctl reload nginx 2>/dev/null || nginx -s reload; sleep 1
+      code="$(curl --noproxy '*' -sk -o /dev/null -w '%{http_code}' --max-time 60 --resolve "$STAGE_HOST:443:127.0.0.1" "https://$STAGE_HOST/")"
+      [[ "$code" == 200 ]] && ok "https://$STAGE_HOST/ -> 200" || warn "https://$STAGE_HOST/ -> $code"
+    else
+      cat "$TMPD/nt"; cp -p "$TMPD/stage.http" "$STAGE_CONF"; systemctl reload nginx 2>/dev/null || nginx -s reload
+      warn "nginx rejected the HTTPS version, so the test address stays on HTTP"
+    fi
+  fi
+  STAGED=1; save_state
+  verify_others "$before"
+  say ""
+  local scheme=http; [[ -f "$certdir/fullchain.pem" ]] && scheme=https
+  say "${B}Test address: $scheme://$STAGE_HOST${N}"
+  [[ $scheme == http ]] && say "  Signing in needs HTTPS, so on plain HTTP you can browse and search but not log in."
+  say "  Payments started there return to https://$DOMAIN, so test checkout after cutover or on the payment provider's test keys."
+  say "  Remove it any time with: sudo bash $0 unstage"
+}
+
+write_stage_conf() {
+  local up="http://127.0.0.1:$NEW_PORT"
+  local loc="    location / {
+        proxy_pass $up;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \"upgrade\";
+        proxy_read_timeout 120s;
+    }"
+  {
+    echo "# managed by maxtravel-docker.sh: test address for the new MaxTravel. Remove with: maxtravel-docker.sh unstage"
+    echo "server {"
+    echo "    listen 80;"
+    echo "    server_name $STAGE_HOST;"
+    echo "    location /.well-known/acme-challenge/ { root $STAGE_ACME; }"
+    if [[ "$1" == https ]]; then echo "    location / { return 301 https://\$host\$request_uri; }"; else echo "$loc"; fi
+    echo "}"
+    if [[ "$1" == https ]]; then
+      echo "server {"
+      echo "    listen 443 ssl;"
+      echo "    server_name $STAGE_HOST;"
+      echo "    ssl_certificate /etc/letsencrypt/live/maxtravel-v2-stage/fullchain.pem;"
+      echo "    ssl_certificate_key /etc/letsencrypt/live/maxtravel-v2-stage/privkey.pem;"
+      echo "$loc"
+      echo "}"
+    fi
+  } >"$STAGE_CONF"
+  chmod 644 "$STAGE_CONF"
+}
+
+undo_stage() {
+  if [[ -n "${1:-}" && -f "$1" ]]; then cp -p "$1" "$STAGE_CONF"; else rm -f "$STAGE_CONF"; fi
+}
+
+cmd_unstage() {
+  need_root; discover
+  [[ -f "$STAGE_CONF" ]] || { ok "no test address set up"; return 0; }
+  grep -q 'managed by maxtravel-docker.sh' "$STAGE_CONF" || die "$STAGE_CONF isn't this script's, so I left it."
+  confirm "Remove the test address ($STAGE_CONF)?" || die "stopped."
+  cp -p "$STAGE_CONF" "$TMPD/stage.bak"; rm -f "$STAGE_CONF"
+  if ! nginx -t 2>/dev/null; then cp -p "$TMPD/stage.bak" "$STAGE_CONF"; die "nginx check failed without it, so I put it back."; fi
+  systemctl reload nginx 2>/dev/null || nginx -s reload
+  STAGED=0; save_state
+  ok "test address removed (its certificate, if any, stays; delete with: certbot delete --cert-name maxtravel-v2-stage)"
+}
+
+# ---------------------------------------------------------------------------------------------------------
+switch_lines() {  # switch_lines FILE FROM TO : change only proxy_pass to loopback:FROM
+  sed -E -i "s#(proxy_pass[[:space:]]+https?://(127\.0\.0\.1|localhost|\[::1\]):)$2([/;[:space:]])#\1$3\3#g" "$1"
+}
+count_lines() { grep -cE "proxy_pass[[:space:]]+https?://(127\.0\.0\.1|localhost|\[::1\]):$2([/;[:space:]])" "$1" || true; }
+reload_nginx() { systemctl reload nginx 2>/dev/null || nginx -s reload; sleep 2; }
+
+cmd_cutover() {
+  need_root; discover; need_built
+  [[ "${LIVE:-old}" != new ]] || die "$DOMAIN already points at the new app. Use rollback to go back."
+  if [[ ${#BLOCKERS[@]} -gt 0 ]]; then local b; for b in "${BLOCKERS[@]}"; do bad "$b"; done; die "fix the points above first. Nothing was changed."; fi
+  local real; real="$(readlink -f "$TARGET_CONF")"
+  local pf; for pf in "${PROTECTED_FILES[@]}"; do [[ -n "$pf" && "$(readlink -f "$pf")" == "$real" ]] && die "$TARGET_CONF is a CRM file. Nothing was changed."; done
+  [[ "$real" =~ $PROTECT ]] && die "$real looks like a CRM file. Nothing was changed."
+  local n; n="$(count_lines "$real" "$OLD_PORT")"
+  [[ "$n" -ge 1 ]] || die "$real has no proxy_pass to port $OLD_PORT that I can change."
+  env_preview
+  local before="$TMPD/before.txt"; snapshot_others "$before"
+
+  head1 "1. What changes"
+  say "  $DOMAIN will be served by the new app on 127.0.0.1:$NEW_PORT instead of the old app on $OLD_PORT."
+  say "  Only $real changes: $n proxy_pass line(s), port $OLD_PORT -> $NEW_PORT. Names in it: $(py jget "$TMPD/nginx.json" names_in_target | tr '\n' ' ')"
+  say "  The old app ($OLD_NAME) and its database keep running, so rollback is instant."
+  say "  The CRM and every other site and container are not touched."
+  say "  Customers will see the new app: old bookings, customers and logins are not in it."
+  say ""
+  say "    Flights and hotels: $SUPPLIER_DESC"
+  say "    Payments:           $PAYMENT_DESC"
+  if [[ "$SUPPLIER_KIND" == mock || "$PAYMENT_KIND" == mock ]]; then
+    warn "customers would see sample flights or test payments (above)."
+    confirm "Go live anyway with sample data or test payments?" || die "stopped. Nothing was changed."
+  fi
+  confirm "Switch $DOMAIN to the new app (backups first)?" || die "stopped. Nothing was changed."
+
+  head1 "2. Backups"
+  CUTOVER_BACKUP_DIR="$BACKUP_ROOT/$STAMP"; mkdir -p "$CUTOVER_BACKUP_DIR"; chmod 700 "$CUTOVER_BACKUP_DIR"
+  cp -p "$real" "$CUTOVER_BACKUP_DIR/$(basename "$real")"; CONF_BACKUP="$CUTOVER_BACKUP_DIR/$(basename "$real")"
+  ok "nginx file saved: $CONF_BACKUP"
+  if [[ $SKIP_DB_BACKUP -eq 1 ]]; then warn "old database not backed up (--skip-db-backup)"
+  elif [[ -z "$OLD_DB_CID" ]]; then die "I couldn't find the old app's database container to back up. Rerun with --skip-db-backup if you're sure. Nothing was switched."
+  else
+    local dbname size free
+    dbname="$(py dbname "$TMPD/old.json")"
+    local dexec=(docker exec -e "MT_DB=$dbname" "$OLD_DB_CID" sh -c)
+    local pre='U="${POSTGRES_USER:-postgres}"; D="${MT_DB:-${POSTGRES_DB:-$U}}"; export PGPASSWORD="$POSTGRES_PASSWORD";'
+    size="$("${dexec[@]}" "$pre"' psql -U "$U" -d "$D" -tAc "select pg_database_size(current_database())"' 2>/dev/null | tr -dc 0-9)"
+    free="$(df -B1 --output=avail "$BACKUP_ROOT" | tail -1 | tr -dc 0-9)"
+    [[ -n "$size" ]] || die "couldn't read the old database's size. Nothing was switched."
+    [[ $((size * 2)) -lt $free ]] || die "the old database ($((size / 1048576)) MB) needs more free space than the backup folder has. Nothing was switched."
+    "${dexec[@]}" "$pre"' pg_dump -U "$U" -d "$D" -Fc' >"$CUTOVER_BACKUP_DIR/old-db.dump" \
+      || die "the old database backup failed. Nothing was switched."
+    local items; items="$(docker exec -i "${PROJECT}-db-1" pg_restore -l <"$CUTOVER_BACKUP_DIR/old-db.dump" 2>/dev/null | grep -vc '^;' || true)"
+    [[ "$items" -gt 0 ]] || die "the old database backup looks empty or broken. Nothing was switched."
+    ok "old database ($OLD_DB_NAME, $((size / 1048576)) MB) saved: $CUTOVER_BACKUP_DIR/old-db.dump ($items items, checked)"
+  fi
+
+  head1 "3. Health check of the new app"
+  health_check "$NEW_PORT" || die "the new app failed the checks above. Nothing was switched."
+  [[ "$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 30 "http://127.0.0.1:$NEW_PORT/_next/static/$BUILD_ID/_buildManifest.js")" == 200 ]] \
+    || die "the new app doesn't serve its own build files (build $BUILD_ID). Nothing was switched."
+
+  head1 "4. Switch"
+  local saved="$STATE_DIR/conf-before-$STAMP"; cp -p "$real" "$saved"
+  switch_lines "$real" "$OLD_PORT" "$NEW_PORT"
+  diff -u "$saved" "$real" | sed -n '3,$p' | grep -E '^[-+]' | sed 's/^/    /' || true
+  if [[ "$(count_lines "$real" "$NEW_PORT")" -lt "$n" ]] || [[ "$(count_lines "$real" "$OLD_PORT")" != 0 ]]; then
+    cp -p "$saved" "$real"; die "the edit didn't come out as expected, so I put the file back. Nothing was switched."
+  fi
+  if ! nginx -t 2>"$TMPD/nt"; then cat "$TMPD/nt"; cp -p "$saved" "$real"; die "nginx rejected the change, so I put the file back. Nothing was switched."; fi
+  reload_nginx
+  local code; code="$(site_fetch "$TMPD/site.html")"
+  if [[ "$code" != 200 ]] || ! served_by_new; then
+    bad "https://$DOMAIN/login -> $code $([[ "$code" == 200 ]] && echo "(but not from the new app)")"
+    cp -p "$saved" "$real"; nginx -t 2>/dev/null && reload_nginx
+    die "the site check through nginx failed, so I switched $DOMAIN straight back to the old app."
+  fi
+  ok "https://$DOMAIN/login -> 200 from the new app"
+  CONF_AFTER_SHA="$(sha256sum "$real" | cut -c1-64)"; LIVE=new; CUTOVER_AT="$STAMP"; TARGET_CONF="$real"
+  save_state
+  verify_others "$before" "$real"
+  say ""
+  say "${B}$DOMAIN now runs on the new app.${N} The old app is still running on port $OLD_PORT."
+  say "  Switch back any time: sudo bash $0 rollback"
+  say "  Backups: $CUTOVER_BACKUP_DIR"
+}
+
+cmd_rollback() {
+  need_root; write_helper; load_state
+  [[ "${LIVE:-}" == new && -n "${TARGET_CONF:-}" ]] || die "$DOMAIN isn't switched to the new app, so there's nothing to roll back."
+  local real="$TARGET_CONF"
+  local before="$TMPD/before.txt"; snapshot_others "$before"
+  head1 "Rollback"
+  local oc; oc="$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 30 "http://127.0.0.1:$OLD_PORT/" || echo 000)"
+  if [[ "$oc" == 000 ]]; then
+    die "the old app isn't answering on port $OLD_PORT, so switching back would take $DOMAIN down. This script doesn't start or change the old app; check it with: docker ps -a --filter name=${OLD_NAME:-max-travel-booking}"
+  fi
+  ok "old app answers on port $OLD_PORT ($oc)"
+  confirm "Point $DOMAIN back at the old app on port $OLD_PORT?" || die "stopped. Nothing was changed."
+  local saved="$TMPD/conf-now"; cp -p "$real" "$saved"
+  if [[ "$(sha256sum "$real" | cut -c1-64)" == "${CONF_AFTER_SHA:-x}" && -f "${CONF_BACKUP:-}" ]]; then
+    cp "$CONF_BACKUP" "$real"; ok "restored the saved copy of $real"
+  else
+    switch_lines "$real" "$NEW_PORT" "$OLD_PORT"
+    warn "$real was edited since the switch, so I changed only the port back ($NEW_PORT -> $OLD_PORT) and kept the other edits"
+  fi
+  if ! nginx -t 2>"$TMPD/nt"; then cat "$TMPD/nt"; cp -p "$saved" "$real"; die "nginx rejected the restored file, so I left it on the new app."; fi
+  reload_nginx
+  local code; code="$(site_fetch "$TMPD/site.html")"
+  if served_by_new; then
+    cp -p "$saved" "$real"; nginx -t 2>/dev/null && reload_nginx
+    die "after the change $DOMAIN was still served by the new app, so I put the file back as it was. Check $real by hand."
+  fi
+  if [[ "$code" =~ ^(200|30[1278])$ ]]; then ok "https://$DOMAIN/login -> $code from the old app"; else warn "https://$DOMAIN/login -> $code (the old app's own answer)"; fi
+  LIVE=old; save_state
+  verify_others "$before" "$real"
+  say ""
+  say "${B}$DOMAIN is back on the old app.${N} The new app keeps running on 127.0.0.1:$NEW_PORT; switch again with cutover,"
+  say "  or stop it with: sudo bash $0 stop"
+}
+
+cmd_stop() {
+  need_root; write_helper; load_state
+  [[ -f "$COMPOSE" ]] || { ok "the new app isn't set up"; return 0; }
+  [[ "${LIVE:-old}" != new ]] || die "$DOMAIN is served by the new app; roll back first."
+  confirm "Stop the new app (its database and data are kept)?" || die "stopped."
+  dc stop >/dev/null && ok "new app and its database stopped (start again with: sudo docker compose -p $PROJECT -f $COMPOSE up -d)"
+}
+
+cmd_status() {
+  need_root; write_helper; load_state
+  head1 "Status"
+  if [[ -z "${IMAGE:-}" ]]; then say "  The new app hasn't been built yet."; return 0; fi
+  say "  New app:  $IMAGE (built $BUILT_AT) on 127.0.0.1:$NEW_PORT, $(docker inspect -f '{{.State.Status}}' "${PROJECT}-app-1" 2>/dev/null || echo missing)"
+  say "  Database: ${PROJECT}-db-1, $(docker inspect -f '{{.State.Status}}' "${PROJECT}-db-1" 2>/dev/null || echo missing)"
+  say "  $DOMAIN:  $([[ "${LIVE:-old}" == new ]] && echo "new app (since $CUTOVER_AT; backups in $CUTOVER_BACKUP_DIR)" || echo "old app")"
+  [[ -n "${OLD_NAME:-}" ]] && say "  Old app:  $OLD_NAME, $(docker inspect -f '{{.State.Status}}' "$OLD_NAME" 2>/dev/null || echo "not found")"
+  [[ "${STAGED:-0}" == 1 && -f "$STAGE_CONF" ]] && say "  Test address: $STAGE_HOST"
+  local code; code="$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 30 "http://127.0.0.1:$NEW_PORT/" || echo 000)"
+  say "  New app answers: $code"
+}
+
+main() {
+  case "$MODE" in
+    check) start_log; need_root; discover; env_preview; report_check || exit 1 ;;
+    build) start_log; cmd_build ;;
+    stage) start_log; cmd_stage ;;
+    unstage) start_log; cmd_unstage ;;
+    cutover) start_log; cmd_cutover ;;
+    rollback) start_log; cmd_rollback ;;
+    stop) start_log; cmd_stop ;;
+    status) start_log; cmd_status ;;
+    -h|--help|help) usage ;;
+    *) usage; exit 2 ;;
+  esac
+}
+main

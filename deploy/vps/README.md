@@ -1,4 +1,93 @@
-# Moving your VPS to the new MaxTravel, safely
+# Moving maxtravel.in to the new MaxTravel, safely
+
+Your server runs the old MaxTravel booking app in Docker (project `max-travel-booking`, port 3108),
+next to the CRM and many other apps. `maxtravel-docker.sh` is made for that server:
+
+- The new app runs as its **own** Docker project, `maxtravel-v2`, with its **own** Postgres
+  database, on a free port on `127.0.0.1`. Files live in `/opt/maxtravel-v2`.
+- The old app, its database and its workers are **never stopped, rebuilt or changed**. The script
+  only reads its settings and takes a `pg_dump` backup of its database at cutover.
+- **The CRM is never touched**: no container, folder, port or nginx file with "crm" in its name.
+  The script refuses to go on if a planned change would touch one.
+- The only nginx file it edits is the one serving maxtravel.in (`conf.d/maxtravel-booking.conf`),
+  and only the `proxy_pass` port in it. It runs `nginx -t` first and checks the site afterwards.
+- Every step that changes something asks y/N first. Secrets are read on the server and never printed.
+- After each step it checks that every other container and nginx file is exactly as before.
+
+## Run steps
+
+On the VPS:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/alpesh15gb/maxtripclaude/claude/project-thread-jeoovb/deploy/vps/maxtravel-docker.sh
+
+sudo bash maxtravel-docker.sh check     # 1. look around; changes nothing
+sudo bash maxtravel-docker.sh build     # 2. build and start the new app beside the old one; maxtravel.in unchanged
+sudo bash maxtravel-docker.sh cutover   # 3. back up, then point maxtravel.in at the new app
+```
+
+If something looks wrong after the switch:
+
+```bash
+sudo bash maxtravel-docker.sh rollback  # maxtravel.in back on the old app in seconds
+sudo bash maxtravel-docker.sh status    # what is live right now
+```
+
+Optional, before step 3: `sudo bash maxtravel-docker.sh stage` shows the new app at a test address
+(`maxtravel-v2.<server-ip>.sslip.io`) with a new nginx file of its own; `unstage` removes it.
+It asks before getting a Let's Encrypt certificate with your existing certbot account. Without
+HTTPS you can browse and search there but not sign in.
+
+## Good to know before you switch
+
+- **Old bookings, customers and logins don't move over.** The two apps store data differently, so
+  the new app starts with its own empty database. The old database stays as it is (and is backed up
+  at cutover), so nothing is lost, but customers won't see their old bookings in the new app.
+- **Admin login.** `build` creates `admin@maxtravel.in` (change with `--admin-email`) with a long
+  random password shown once on your screen. Copy it then; it isn't saved. No demo data is loaded.
+- **Settings reused from the old app** (names only are shown): the TripJack flight key, PayGlocal
+  merchant id, key ids and key files, SMTP settings (turned into one `SMTP_URL`) and `MAIL_FROM`.
+  `APP_URL` is `https://maxtravel.in`. The new app gets a new sign-in secret.
+- **Which TripJack and PayGlocal servers.** The new app uses the same environment as the old keys.
+  `check` shows what it found, for example "TripJack test server" or "PayGlocal UAT". If the old
+  settings don't say, it uses the test servers and tells you; add `--tripjack-url https://api.tripjack.com`
+  or `--payglocal-url https://api.payglocal.in` for production. `cutover` asks again if anything
+  would run on sample data or test payments.
+- **Features.** The old app has things the new one doesn't (refund approvals, WhatsApp codes, CRM and
+  Safar enquiry links, Max AI). Those stop for customers while maxtravel.in is on the new app.
+- **Disk and memory.** `build` needs about 3 GB on the Docker disk and stops below 6 GB free. The build
+  runs in a container capped at 2 GB of memory (`--build-memory`), so it can't push other apps out of
+  memory even with swap full. Old images and build leftovers of this script are removed; nothing else is.
+- **Updating later.** Run `build` again. It tries the new version on a spare port first and only swaps
+  it in if every check passes; the site is down for a second or two during the swap.
+
+## What each step does
+
+`build`
+1. Writes the new app's settings to `/opt/maxtravel-v2/secrets` (root only) and copies the PayGlocal
+   key files there, mounted read-only into the new app.
+2. Downloads the code, starts the new Postgres container (`maxtravel-v2-db-1`, no public port).
+3. Installs and builds in a memory-capped container; full output goes to `/var/log/maxtravel-v2/`.
+4. Creates the tables in the new database (refuses anything that would drop data) and the admin login.
+5. Builds the app image, runs a trial copy, and checks the home page, flight search, hotels, cabs,
+   insurance and the three sign-in pages. Only then does it start `maxtravel-v2-app-1`.
+
+`cutover`
+1. Shows what changes and which TripJack and PayGlocal servers the new app uses; asks.
+2. Saves `maxtravel-booking.conf` and a `pg_dump` of the old database to `/var/backups/maxtravel-v2/<time>/`
+   (checks the dump is readable and that there's room for it).
+3. Checks the new app again, changes only the `proxy_pass` port, runs `nginx -t`, reloads, then loads
+   https://maxtravel.in through nginx and confirms the new app answers. If not, it switches straight back.
+
+`rollback` puts the saved `maxtravel-booking.conf` back (or, if someone edited the file since, changes
+only the port back), runs `nginx -t`, reloads and checks. The new app keeps running until you run `stop`.
+
+To restore the old database backup somewhere, if you ever need it:
+`pg_restore -d <database> /var/backups/maxtravel-v2/<time>/old-db.dump`.
+
+---
+
+# Other servers (PM2 or systemd, no Docker)
 
 `maxtravel-deploy.sh` builds the new MaxTravel next to the version already running on your
 server, checks it, and only then points your web server at it. The old version keeps running
