@@ -111,6 +111,8 @@ confirm() {
   local q="$1" a
   if [[ $YES -eq 1 ]]; then say "  > $q yes (--yes)"; return 0; fi
   [[ -r /dev/tty ]] || die "no terminal to ask: \"$q\". Run it in a terminal, or add --yes."
+  # Drop anything typed or pasted ahead (such as the next command), so only an answer typed now counts.
+  while read -r -t 0.2 _ </dev/tty 2>/dev/null; do :; done
   printf '  %s>%s %s [y/N] ' "$B" "$N" "$q" >/dev/tty
   read -r a </dev/tty || a=""
   [[ "$a" =~ ^[Yy] ]]
@@ -134,7 +136,7 @@ save_state() {
   local tmp="$STATE_FILE.tmp" k
   : >"$tmp"
   for k in NEW_PORT IMAGE PREV_IMAGE BUILD_ID BUILT_AT LIVE TARGET_CONF CONF_BACKUP CONF_AFTER_SHA OLD_PORT DOMAIN \
-           OLD_CID OLD_NAME OLD_PROJECT CUTOVER_AT CUTOVER_BACKUP_DIR STAGE_HOST STAGED SUPPLIER_DESC PAYMENT_DESC ADMIN_EMAIL; do
+           OLD_CID OLD_NAME OLD_PROJECT CUTOVER_AT CUTOVER_BACKUP_DIR STAGE_HOST STAGED SUPPLIER_DESC PAYMENT_DESC ADMIN_EMAIL NET_SUBNET; do
     printf '%s=%q\n' "$k" "${!k-}" >>"$tmp"
   done
   mv "$tmp" "$STATE_FILE"
@@ -336,7 +338,7 @@ def old_dbname(inspect_path):
         name = ""
     print(name if re.fullmatch(r"[A-Za-z0-9_\-]+", name or "") else "")
 
-def compose(env_json, secrets, image, port, out, db_mem, app_mem):
+def compose(env_json, secrets, image, port, out, db_mem, app_mem, subnet=""):
     env = json.load(open(env_json))
     dbpw = open(os.path.join(secrets, "db-password")).read().strip()
     env["AUTH_SECRET"] = open(os.path.join(secrets, "auth-secret")).read().strip()
@@ -369,6 +371,9 @@ def compose(env_json, secrets, image, port, out, db_mem, app_mem):
         },
         "volumes": {"pgdata": {"labels": labels}},
     }
+    if subnet:
+        # A fixed, free subnet: servers with many Docker projects can run out of Docker's default address pools.
+        doc["networks"] = {"default": {"ipam": {"config": [{"subnet": subnet}]}, "labels": labels}}
     with open(out + ".tmp", "w") as f: json.dump(doc, f, indent=1)
     os.chmod(out + ".tmp", 0o600)
     os.replace(out + ".tmp", out)
@@ -476,6 +481,33 @@ def nginxscan(domain, old_port, protect):
     res["ports_referenced"] = sorted(ports)
     print(json.dumps(res))
 
+def pick_subnet():
+    import ipaddress
+    used = []
+    ids = subprocess.run(["docker", "network", "ls", "-q"], capture_output=True, text=True).stdout.split()
+    if ids:
+        nets = json.loads(subprocess.run(["docker", "network", "inspect"] + ids, capture_output=True, text=True).stdout or "[]")
+        for n in nets:
+            for c in ((n.get("IPAM") or {}).get("Config") or []):
+                try: used.append(ipaddress.ip_network(c.get("Subnet", ""), strict=False))
+                except ValueError: pass
+    for line in subprocess.run(["ip", "-4", "route"], capture_output=True, text=True).stdout.splitlines():
+        tok = line.split()[0] if line.split() else ""
+        if tok == "default": continue
+        try: used.append(ipaddress.ip_network(tok, strict=False))
+        except ValueError: pass
+    for line in subprocess.run(["ip", "-4", "-o", "addr"], capture_output=True, text=True).stdout.splitlines():
+        parts = line.split()
+        if "inet" in parts:
+            try: used.append(ipaddress.ip_network(parts[parts.index("inet") + 1], strict=False))
+            except ValueError: pass
+    for second in (213, 214, 215, 216):
+        for third in range(256):
+            cand = ipaddress.ip_network("10.%d.%d.0/24" % (second, third))
+            if not any(cand.overlaps(u) for u in used if u.version == 4):
+                print(cand); return
+    print("")
+
 def jget(path, *keys):
     d = json.load(open(path))
     for k in keys: d = d[k]
@@ -491,6 +523,7 @@ if __name__ == "__main__":
     elif a[0] == "pgschema": pgschema(a[1], a[2])
     elif a[0] == "nginxscan": nginxscan(a[1], a[2], a[3])
     elif a[0] == "jget": jget(a[1], *a[2:])
+    elif a[0] == "subnet": pick_subnet()
 PYEOF
 }
 py() { python3 -I "$TMPD/mt.py" "$@"; }
@@ -772,6 +805,8 @@ cmd_build() {
 
   head1 "2. Settings and secrets"
   mkdir -p "$BASE_DIR"/{releases,cache/npm,state} "$SECRETS" "$BACKUP_ROOT" "$LOG_DIR"
+  local blog="$LOG_DIR/build-$STAMP.txt"
+  say "  (full Docker and build output goes to $blog)"
   chmod 700 "$BASE_DIR" "$SECRETS" "$STATE_DIR"
   chown 1000:1000 "$BASE_DIR/cache/npm"
   [[ -s "$SECRETS/db-password" ]] || openssl rand -hex 24 >"$SECRETS/db-password"
@@ -824,13 +859,26 @@ EOF
   else ok "base image $BASE_IMAGE already here"; fi
   [[ -f "$COMPOSE" ]] && cp -p "$COMPOSE" "$COMPOSE.prev"
   local image="maxtravel-v2-app:$STAMP"
-  py compose "$SECRETS/app-env.json" "$SECRETS" "$image" "$NEW_PORT" "$COMPOSE" 512m 1g
-  dc up -d --wait db >/dev/null 2>&1 || { dc ps db; die "the new database didn't start (see above). The old app is untouched."; }
-  ok "database container ${PROJECT}-db-1 is up (own volume ${PROJECT}_pgdata, no public port)"
+  if [[ -z "${NET_SUBNET:-}" ]]; then
+    if docker network inspect "${PROJECT}_default" >/dev/null 2>&1; then
+      NET_SUBNET=""  # made by an earlier run without a fixed subnet; keep using it as it is
+    else
+      NET_SUBNET="$(py subnet)"
+      [[ -n "$NET_SUBNET" ]] || die "couldn't find a free private address range for the new app's Docker network."
+    fi
+  fi
+  py compose "$SECRETS/app-env.json" "$SECRETS" "$image" "$NEW_PORT" "$COMPOSE" 512m 1g "$NET_SUBNET"
+  save_state
+  dc config -q >>"$blog" 2>&1 || { tail -15 "$blog" | sed 's/^/    /'; die "Docker Compose rejected the new app's compose file (message above). Nothing else changed."; }
+  if ! dc up -d --wait db >>"$blog" 2>&1; then
+    tail -20 "$blog" | sed 's/^/    /'
+    dc ps -a db 2>&1 | sed 's/^/    /'
+    docker logs --tail 20 "${PROJECT}-db-1" 2>&1 | sed 's/^/    /' || true
+    die "the new database didn't start (Docker's message above). The old app is untouched."
+  fi
+  ok "database container ${PROJECT}-db-1 is up (own network ${NET_SUBNET:-${PROJECT}_default}, own volume ${PROJECT}_pgdata, no public port)"
 
   head1 "5. Install and build (capped at $BUILD_MEM memory)"
-  local blog="$LOG_DIR/build-$STAMP.txt"
-  say "  (full build output goes to $blog)"
   builder "$rel" sh -c 'npm ci --include=dev --no-audit --no-fund --loglevel=error && npx prisma generate --schema prisma/postgres/schema.prisma' >>"$blog" 2>&1 \
     || { tail -25 "$blog" | sed 's/^/    /'; abort_build "installing packages failed (see above). The old app is untouched."; }
   ok "packages installed"
