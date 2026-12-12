@@ -652,7 +652,7 @@ cmd_cutover() {
     else run mkdir -p "$RELEASE_DIR"; run tar -xzf "$SOURCE" -C "$RELEASE_DIR" --strip-components=1; fi
     [[ -f "$RELEASE_DIR/package.json" && -f "$RELEASE_DIR/prisma/schema.prisma" ]] || die "$RELEASE_DIR doesn't look like MaxTravel (no package.json or prisma/schema.prisma)."
     chown -R "$APP_USER" "$RELEASE_DIR"
-    ok "code ready: $( [[ -d $RELEASE_DIR/.git ]] && git -C "$RELEASE_DIR" log -1 --format='%h %s' || echo "$SOURCE")"
+    ok "code ready: $( [[ -d $RELEASE_DIR/.git ]] && git -c safe.directory='*' -C "$RELEASE_DIR" log -1 --format='%h %s' || echo "$SOURCE")"
   fi
   write_release_env
 
