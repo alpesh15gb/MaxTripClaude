@@ -227,22 +227,31 @@ function description(h: Obj): string {
 
 /* ---------------- mapping ---------------- */
 
-const istTime = (s?: string) => {
-  if (!s) return undefined;
-  const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}+05:30`);
-  if (!Number.isFinite(t)) return undefined;
-  return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(t) + " IST";
+const parseTj = (s: unknown) => {
+  if (s === undefined || s === null || s === "") return NaN;
+  const v = String(s);
+  return Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(v) ? v : `${v}+05:30`);
 };
 
-function freeCancelUntil(o: Obj): string | undefined {
+/** Human time in IST, e.g. "20 Dec, 14:00 IST". */
+const istTime = (t: number) =>
+  new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(t) + " IST";
+
+/** Calendar day in IST as YYYY-MM-DD, which the site's date helpers expect. */
+const istDay = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(t);
+
+/** End of the free-cancellation window, as a timestamp. */
+function freeCancelEnd(o: Obj): number | undefined {
   const c = obj(o.cancellation);
   if (c.isRefundable === false) return undefined;
   const now = Date.now();
   for (const p of arr(c.penalties).map(obj)) {
-    const from = Date.parse(`${String(p.from)}`.match(/[zZ]|[+-]\d\d:?\d\d$/) ? String(p.from) : `${String(p.from)}+05:30`);
-    const to = Date.parse(`${String(p.to)}`.match(/[zZ]|[+-]\d\d:?\d\d$/) ? String(p.to) : `${String(p.to)}+05:30`);
-    if (num(p.amount) === 0 && from <= now && now < to) return istTime(String(p.to));
+    const from = parseTj(p.from);
+    const to = parseTj(p.to);
+    if (num(p.amount) === 0 && Number.isFinite(to) && (!Number.isFinite(from) || from <= now) && now < to) return to;
   }
+  const deadline = parseTj(c.deadlineDateTime);
+  if (c.isRefundable === true && Number.isFinite(deadline) && deadline > now) return deadline;
   return undefined;
 }
 
@@ -263,15 +272,15 @@ function mapOption(o: Obj, nights: number, q: HotelSearch): RoomOption {
   const rooms = arr(o.roomInfo).map(obj);
   const names = rooms.map((r) => str(r.name, 200)).filter(Boolean) as string[];
   const guests = rooms.reduce((a, r) => a + (num(r.adults) ?? 0) + (num(r.children) ?? 0), 0);
-  const until = freeCancelUntil(o);
+  const end = freeCancelEnd(o);
   return {
     id: String(o.optionId),
     roomName: names.length ? names.join(" + ") : "Room",
     meal: prettyMeal(str(o.mealBasis)),
     bed: "",
     maxGuests: guests || q.rooms.reduce((a, r) => a + r.adults + r.children, 0),
-    refundable: !!until || obj(o.cancellation).isRefundable === true,
-    freeCancelUntil: until,
+    refundable: end !== undefined || obj(o.cancellation).isRefundable === true,
+    freeCancelUntil: end !== undefined ? istDay(end) : undefined,
     total,
     perNight: Math.round(total / nights),
     taxes: Math.round(num(p.mft) ?? 0),
@@ -383,12 +392,13 @@ export const tripjackHotels: HotelProvider = {
       content([id]),
     ]);
     const reviewHash = str(res.reviewHash, 8192);
-    if (!reviewHash) throw new SupplierError("Room availability could not be checked. Please try again.", "NO_REVIEW_HASH");
     const corr = str(res.correlationId, 200) || correlationId;
     const nights = nightsBetween(q.checkIn, q.checkOut);
     const opts = arr(res.options).map(obj).filter(usable);
+    // No rooms for these dates: show the hotel with an empty room list rather than an error.
+    if (opts.length && !reviewHash) throw new SupplierError("Room availability could not be checked. Please try again.", "NO_REVIEW_HASH");
     const rooms = opts.map((o) => mapOption(o, nights, q)).sort((a, b) => a.total - b.total);
-    for (const r of rooms) S.options.set(r.id, { hid: id, reviewHash, correlationId: corr, total: r.total });
+    if (reviewHash) for (const r of rooms) S.options.set(r.id, { hid: id, reviewHash, correlationId: corr, total: r.total });
     const base = S.summary.get(queryKey(id, q)) ?? mapSummary(id, obj(res), c[id] ?? {}, q, rooms[0]);
     const cc = c[id] ?? {};
     const d: HotelDetail = {
@@ -413,6 +423,7 @@ export const tripjackHotels: HotelProvider = {
     const o = obj(res.option);
     if (!res.bookingId || !usable({ ...o, optionId: o.optionId ?? optionId })) throw new SupplierError("Room no longer available", "ROOM_UNAVAILABLE");
     const room = mapOption({ ...o, optionId: o.optionId ?? optionId }, nightsBetween(q.checkIn, q.checkOut), q);
+    const cancelEnd = freeCancelEnd(o);
     const hotel = await summaryFor(hotelId, q);
     const changed = room.total !== ctx.total;
     return {
@@ -422,7 +433,7 @@ export const tripjackHotels: HotelProvider = {
       total: room.total,
       priceChanged: changed,
       oldTotal: changed ? ctx.total : undefined,
-      cancellation: room.freeCancelUntil ? `Free cancellation until ${room.freeCancelUntil}` : room.refundable ? "Cancellation charges may apply" : "Non-refundable",
+      cancellation: cancelEnd !== undefined ? `Free cancellation until ${istTime(cancelEnd)}` : room.refundable ? "Cancellation charges may apply" : "Non-refundable",
     };
   },
 

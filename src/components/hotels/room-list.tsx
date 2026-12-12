@@ -5,6 +5,13 @@ import { Picture } from "@/components/art";
 import { StartBookingButton } from "@/components/checkout/start-booking-button";
 import { cn, fmtDate, money } from "@/lib/format";
 
+function cancelText(o: RoomOption) {
+  if (!o.refundable) return "Non-refundable";
+  if (!o.freeCancelUntil) return "Refundable, cancellation charges may apply";
+  const day = /^\d{4}-\d{2}-\d{2}/.test(o.freeCancelUntil) ? fmtDate(o.freeCancelUntil.slice(0, 10), { day: "numeric", month: "short" }) : o.freeCancelUntil;
+  return `Free cancellation till ${day}`;
+}
+
 export interface PricedRoom {
   room: RoomOption;
   total: number; // sell, whole stay
@@ -28,9 +35,11 @@ export function RoomList({ rooms, hotelId, searchJson, nights, roomsCount, art }
                 <Picture variant={(art + idx * 5 + 2) % 16} alt={name} className="h-36 rounded-xl md:h-32" />
                 <h3 className="mt-3 text-base font-bold text-ink-900">{name}</h3>
                 <ul className="mt-2 space-y-1.5 text-sm text-ink-600">
-                  <li className="flex items-center gap-2">
-                    <BedDouble className="h-4 w-4 text-ink-400" /> {first.bed}
-                  </li>
+                  {first.bed && (
+                    <li className="flex items-center gap-2">
+                      <BedDouble className="h-4 w-4 text-ink-400" /> {first.bed}
+                    </li>
+                  )}
                   {first.sizeSqft && (
                     <li className="flex items-center gap-2">
                       <Maximize2 className="h-4 w-4 text-ink-400" /> {first.sizeSqft} sq ft
@@ -51,7 +60,7 @@ export function RoomList({ rooms, hotelId, searchJson, nights, roomsCount, art }
                       </div>
                       <p className={cn("mt-1 flex items-center gap-1.5 text-sm font-medium", o.refundable ? "text-emerald-700" : "text-ink-500")}>
                         {o.refundable ? <BadgeCheck className="h-4 w-4" /> : <CircleX className="h-4 w-4" />}
-                        {o.refundable ? `Free cancellation${o.freeCancelUntil ? ` till ${fmtDate(o.freeCancelUntil, { day: "numeric", month: "short" })}` : ""}` : "Non-refundable"}
+                        {cancelText(o)}
                       </p>
                       <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-600">
                         {o.inclusions.map((inc) => (

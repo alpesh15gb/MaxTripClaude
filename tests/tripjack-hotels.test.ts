@@ -111,6 +111,8 @@ describe("TripJack hotels (API v3)", () => {
     const d = await tripjackHotels.detail("5001", q);
     expect(d!.rooms.map((r) => [r.id, r.total, r.refundable])).toEqual([["p-2", 7100, false], ["p-1", 9200, true]]);
     expect(d!.description).toMatch(/^Steps from the beach/);
+    // A plain day the site's date helpers can format (a text date here crashed the hotel page).
+    expect(d!.rooms.find((x) => x.id === "p-1")!.freeCancelUntil).toBe(day(15));
     const pricing = calls.find((c) => c.url.includes("/hotel/pricing"))!;
     expect(pricing.body).toMatchObject({ hid: "5001", correlationId: "corr-1" });
 
@@ -161,5 +163,27 @@ describe("TripJack hotels (API v3)", () => {
     vi.stubEnv("TRIPJACK_HOTEL_REGION_IDS", JSON.stringify({ GOA: ["777"] }));
     const { tripjackHotels } = await import("@/lib/providers/tripjack/hotels");
     await expect(tripjackHotels.search(q)).rejects.toMatchObject({ message: "Invalid apikey", code: "1008" });
+  });
+
+  it("shows the hotel with no rooms when TripJack has none for the dates", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) =>
+        new URL(url).pathname === "/hms/v3/hotel/pricing" ? reply({ status: { success: true, httpStatus: 200 }, options: [] }) : fakeTripJack(url, init),
+      ),
+    );
+    const { tripjackHotels } = await import("@/lib/providers/tripjack/hotels");
+    const d = await tripjackHotels.detail("5001", q);
+    expect(d!.rooms).toEqual([]);
+    expect(d!.name).toBe("Content 5001");
+  });
+});
+
+describe("date formatting", () => {
+  it("shows text that isn't a date as it is instead of throwing", async () => {
+    const { fmtDate, fmtDateTime } = await import("@/lib/format");
+    expect(fmtDate("20 Dec, 14:00 IST", { day: "numeric", month: "short" })).toBe("20 Dec, 14:00 IST");
+    expect(fmtDateTime("soon")).toBe("soon");
+    expect(fmtDate("2026-12-20", { day: "numeric", month: "short" })).toBe("20 Dec");
   });
 });

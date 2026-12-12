@@ -27,10 +27,17 @@ export function addDays(d: Date, n: number) {
   x.setDate(x.getDate() + n);
   return x;
 }
-export const fmtDate = (d: Date | string, opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }) =>
-  new Intl.DateTimeFormat("en-IN", opts).format(typeof d === "string" ? (d.length === 10 ? parseDay(d) : new Date(d)) : d);
-export const fmtDateTime = (d: Date | string) =>
-  new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(d));
+/** Formats a date; text that isn't a valid date is shown as it is instead of throwing. */
+export const fmtDate = (d: Date | string, opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }) => {
+  const x = typeof d === "string" ? (/^\d{4}-\d{2}-\d{2}$/.test(d) ? parseDay(d) : new Date(d)) : d;
+  if (!(x instanceof Date) || Number.isNaN(x.getTime())) return typeof d === "string" ? d : "";
+  return new Intl.DateTimeFormat("en-IN", opts).format(x);
+};
+export const fmtDateTime = (d: Date | string) => {
+  const x = new Date(d);
+  if (Number.isNaN(x.getTime())) return typeof d === "string" ? d : "";
+  return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(x);
+};
 export const fmtTime = (iso: string) => iso.slice(11, 16);
 
 export function nightsBetween(a: string, b: string) {
