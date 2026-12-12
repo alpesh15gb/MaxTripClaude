@@ -45,7 +45,7 @@ HTTPS you can browse and search there but not sign in.
   at cutover), so nothing is lost, but customers won't see their old bookings in the new app.
 - **Admin login.** `build` creates `admin@maxtravel.in` (change with `--admin-email`) with a long
   random password shown once on your screen. Copy it then; it isn't saved. No demo data is loaded.
-- **Settings reused from the old app** (names only are shown): the TripJack flight key, PayGlocal
+- **Settings reused from the old app** (names only are shown): the TripJack flight and hotel keys, PayGlocal
   merchant id, key ids and key files, SMTP settings (turned into one `SMTP_URL`) and `MAIL_FROM`.
   `APP_URL` is `https://maxtravel.in`. The new app gets a new sign-in secret.
 - **Which TripJack and PayGlocal servers.** The new app uses the same environment as the old keys.
@@ -53,6 +53,10 @@ HTTPS you can browse and search there but not sign in.
   settings don't say, it uses the test servers and tells you; add `--tripjack-url https://api.tripjack.com`
   or `--payglocal-url https://api.payglocal.in` for production. `cutover` asks again if anything
   would run on sample data or test payments.
+- **Hotels** use TripJack's Hotel API v3 on its own servers (test: `apitest-hms.tripjack.com` and
+  `apitest-hotel-booker.tripjack.com`), with the hotel key. The first hotel search after a start reads
+  TripJack's city list once, which can take up to a minute; until then the page says to try again shortly.
+  For production hotel servers, set `TRIPJACK_HOTEL_BASE_URL` and `TRIPJACK_HOTEL_BOOKER_URL` in the old app.
 - **Features.** The old app has things the new one doesn't (refund approvals, WhatsApp codes, CRM and
   Safar enquiry links, Max AI). Those stop for customers while maxtravel.in is on the new app.
 - **Disk and memory.** `build` needs about 3 GB on the Docker disk and stops below 6 GB free. The build

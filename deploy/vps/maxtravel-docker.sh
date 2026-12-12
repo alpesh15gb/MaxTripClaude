@@ -201,8 +201,10 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override):
 
     # --- TripJack
     setv("TRIPJACK_API_KEY", "TRIPJACK_FLIGHT_API_KEY") or setv("TRIPJACK_API_KEY", "TRIPJACK_API_KEY")
-    if has("TRIPJACK_HOTEL_API_KEY") and env.get("TRIPJACK_API_KEY") and old["TRIPJACK_HOTEL_API_KEY"].strip() != env["TRIPJACK_API_KEY"]:
-        out.append("WARN the old app has a separate TripJack hotel key; the new app uses one key (the flight key) for flights and hotels")
+    # Hotels use TripJack's Hotel API v3 with their own key (the old app's TRIPJACK_HOTEL_API_KEY).
+    setv("TRIPJACK_HOTEL_API_KEY", "TRIPJACK_HOTEL_API_KEY")
+    for k in ("TRIPJACK_HOTEL_BASE_URL", "TRIPJACK_HOTEL_BOOKER_URL", "TRIPJACK_HOTEL_REGION_IDS"):
+        setv(k, k)
     tj_base, tj_src = None, None
     if tj_override:
         tj_base, tj_src = tj_override, "--tripjack-url"
