@@ -6,7 +6,12 @@ import { HotelResults, type PricedHotel } from "@/components/hotels/hotel-result
 import { ProductHero, ResultsBar } from "@/components/booking/product-hero";
 import { Art } from "@/components/art";
 import { EmptyState, LinkButton, SectionTitle } from "@/components/ui";
-import { hotels, type HotelSummary } from "@/lib/providers";
+import type { HotelSearch, HotelSummary } from "@/lib/providers";
+import { searchHotels } from "@/lib/search/hotels";
+import { SearchProgress } from "@/components/search/search-progress";
+import { PriceFreshness } from "@/components/search/price-freshness";
+import { HotelResultsSkeleton } from "@/components/hotels/results-skeleton";
+import { Suspense } from "react";
 import { CITIES, CITY_BY_CODE } from "@/lib/providers/mock/data";
 import { hotelSearchQuery, parseHotelSearch } from "@/lib/search-params";
 import { priceList } from "@/lib/pricing";
@@ -23,16 +28,43 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
 }
 
 export default async function HotelsPage({ searchParams }: { searchParams: SP }) {
-  const q = parseHotelSearch(await searchParams);
+  const sp = await searchParams;
+  const q = parseHotelSearch(sp);
   if (!q) return <Landing />;
+  const fresh = sp.fresh === "1";
+  const cityName = CITY_BY_CODE[q.city]?.name ?? q.city;
 
+  return (
+    <div className="min-h-dvh bg-ink-50 pb-16">
+      <ResultsBar>
+        <HotelSearchForm initial={q} compact />
+      </ResultsBar>
+      <Suspense
+        key={hotelSearchQuery(q) + (fresh ? "#fresh" : "")}
+        fallback={
+          <div className="container-page py-6">
+            <SearchProgress steps={[`Finding stays in ${cityName}`, "Checking room availability", "Comparing prices and offers", "Sorting the best stays for you"]} expectMs={8000} />
+            <HotelResultsSkeleton />
+          </div>
+        }
+      >
+        <HotelResultsSection q={q} fresh={fresh} />
+      </Suspense>
+    </div>
+  );
+}
+
+async function HotelResultsSection({ q, fresh }: { q: HotelSearch; fresh: boolean }) {
   const cityName = CITY_BY_CODE[q.city]?.name ?? q.city;
   const nights = nightsBetween(q.checkIn, q.checkOut);
   const rooms = q.rooms.length;
   let list: HotelSummary[] = [];
+  let at = Date.now();
   let error: string | null = null;
   try {
-    list = await hotels().search(q);
+    const res = await searchHotels(q, { fresh });
+    list = res.value;
+    at = res.at;
   } catch (e) {
     error = (e as Error).message || "We couldn't load hotels right now.";
   }
@@ -53,24 +85,25 @@ export default async function HotelsPage({ searchParams }: { searchParams: SP })
     detail: `${items.length} results`,
   });
 
-  return (
-    <div className="min-h-dvh bg-ink-50 pb-16">
-      <ResultsBar>
-        <HotelSearchForm initial={q} compact />
-      </ResultsBar>
-      {error || items.length === 0 ? (
-        <div className="container-page py-10">
+  if (error || items.length === 0) {
+    return (
+      <div className="container-page py-10">
           <EmptyState
-            icon={<HotelIcon className="h-6 w-6" />}
-            title={error ? "We couldn't load stays" : `No stays found in ${cityName}`}
-            body={error ?? "Try different dates or remove the star filter."}
-            action={<LinkButton href={`/hotels?${hotelSearchQuery({ ...q, stars: undefined })}`} variant="secondary">Search again</LinkButton>}
-          />
-        </div>
-      ) : (
-        <HotelResults items={items} query={hotelSearchQuery(q)} nights={nights} rooms={rooms} cityName={cityName} />
-      )}
-    </div>
+          icon={<HotelIcon className="h-6 w-6" />}
+          title={error ? "We couldn't load stays" : `No stays found in ${cityName}`}
+          body={error ?? "Try different dates or remove the star filter."}
+          action={<LinkButton href={`/hotels?${hotelSearchQuery({ ...q, stars: undefined })}${error ? "&fresh=1" : ""}`} variant="secondary">Search again</LinkButton>}
+        />
+      </div>
+    );
+  }
+  return (
+    <>
+      <div className="container-page pt-4">
+        <PriceFreshness at={at} refreshHref={`/hotels?${hotelSearchQuery(q)}&fresh=1`} />
+      </div>
+      <HotelResults items={items} query={hotelSearchQuery(q)} nights={nights} rooms={rooms} cityName={cityName} />
+    </>
   );
 }
 

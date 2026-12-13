@@ -94,3 +94,29 @@
   scrollbar-width: thin;
   scrollbar-color: var(--color-ink-200) transparent;
 }
+
+/* Search progress (pure CSS so it moves before the page's JavaScript loads). */
+@keyframes search-bar {
+  0% { width: 2%; }
+  15% { width: 30%; }
+  40% { width: 58%; }
+  70% { width: 78%; }
+  100% { width: 92%; }
+}
+@keyframes search-step {
+  0% { opacity: 0; transform: translateY(4px); }
+  6%, 94% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+@keyframes search-step-last {
+  0% { opacity: 0; transform: translateY(4px); }
+  100% { opacity: 1; transform: none; }
+}
+.search-bar { animation: search-bar var(--search-ms, 7000ms) cubic-bezier(0.2, 0.7, 0.3, 1) forwards; }
+.search-step { opacity: 0; animation: search-step var(--step-ms) linear var(--step-delay) both; }
+.search-step-last { opacity: 0; animation: search-step-last 300ms ease-out var(--step-delay) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .search-bar { animation: none; width: 60%; }
+  .search-step { display: none; }
+  .search-step-last { animation: none; opacity: 1; }
+}

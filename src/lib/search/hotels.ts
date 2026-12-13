@@ -1,0 +1,27 @@
+import "server-only";
+// Cached hotel search and room pricing on top of the active supplier.
+import { cached, warm, type CachePolicy } from "@/lib/search-cache";
+import { hotels, supplierMode, type HotelSearch } from "@/lib/providers";
+
+const MIN = 60_000;
+const roomsKey = (q: HotelSearch) => q.rooms.map((r) => `${r.adults}-${r.children}${r.childAges?.length ? ":" + r.childAges.join(".") : ""}`).join(",");
+export const hotelKey = (q: HotelSearch) => ["H", supplierMode(), q.city, q.checkIn, q.checkOut, roomsKey(q), (q.stars ?? []).join(".")].join("|");
+const detailKey = (id: string, q: HotelSearch) => ["HD", supplierMode(), id, q.checkIn, q.checkOut, roomsKey(q)].join("|");
+
+// Listing prices are "from" prices; the room list and the review re-check them.
+const LIST: CachePolicy = { freshMs: (Number(process.env.HOTEL_CACHE_FRESH_MIN) || 10) * MIN, staleMs: (Number(process.env.HOTEL_CACHE_STALE_MIN) || 30) * MIN };
+// Room options carry the supplier's review token (kept 10 minutes), so never serve rooms older than 4 minutes.
+const ROOMS: CachePolicy = { freshMs: 4 * MIN, staleMs: 4 * MIN };
+
+async function supplierSearch(q: HotelSearch) {
+  const t0 = Date.now();
+  const res = await hotels().search(q);
+  if (supplierMode() === "TRIPJACK") console.info(`[search] hotels ${q.city} ${q.checkIn}..${q.checkOut} ${Date.now() - t0}ms ${res.length} hotels`);
+  return res;
+}
+
+export const searchHotels = (q: HotelSearch, opts: { fresh?: boolean } = {}) => cached(hotelKey(q), LIST, () => supplierSearch(q), { bypass: opts.fresh });
+export const warmHotels = (q: HotelSearch) => warm(hotelKey(q), LIST, () => supplierSearch(q));
+
+export const hotelDetail = (id: string, q: HotelSearch) => cached(detailKey(id, q), ROOMS, () => hotels().detail(id, q));
+export const warmHotelDetail = (id: string, q: HotelSearch) => warm(detailKey(id, q), ROOMS, () => hotels().detail(id, q));

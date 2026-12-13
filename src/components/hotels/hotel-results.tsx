@@ -8,6 +8,7 @@ import { Picture } from "@/components/art";
 import { Stars, RatingPill, EmptyState, Button, buttonClass } from "@/components/ui";
 import { cn, money } from "@/lib/format";
 import { AmenityIcon } from "./amenity-icon";
+import { prefetchSearch } from "@/lib/prefetch-client";
 
 export interface PricedHotel {
   h: HotelSummary;
@@ -267,8 +268,18 @@ function HotelCard({ x, query, nights }: { x: PricedHotel; query: string; nights
   const href = `/hotels/${encodeURIComponent(h.id)}?${query}`;
   const freeCancel = h.tags.includes("Free cancellation");
   const otherTags = h.tags.filter((t) => t !== "Free cancellation");
+  // Resting on a card for a moment fetches its room prices, so the hotel page opens without waiting.
+  let hover: ReturnType<typeof setTimeout> | undefined;
+  const warm = () => {
+    clearTimeout(hover);
+    hover = setTimeout(() => prefetchSearch("hotel-detail", query, h.id), 350);
+  };
   return (
-    <article className="group relative flex flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift sm:flex-row">
+    <article
+      onPointerEnter={warm}
+      onPointerLeave={() => clearTimeout(hover)}
+      onFocus={warm}
+      className="group relative flex flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift sm:flex-row">
       <Link href={href} className="relative block h-48 shrink-0 sm:h-auto sm:w-64 lg:w-72" tabIndex={-1} aria-hidden>
         <Picture src={h.image} variant={h.art} alt={h.name} className="h-full w-full transition duration-500 group-hover:scale-[1.03]" />
         <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-ink-800 shadow-sm backdrop-blur">{h.propertyType}</span>

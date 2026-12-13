@@ -483,10 +483,13 @@ export function CompactShell({ summary, children, className }: { summary: ReactN
   );
 }
 
-export function SearchButton({ pending, compact, className, children = "Search" }: { pending?: boolean; compact?: boolean; className?: string; children?: ReactNode }) {
+export function SearchButton({ pending, compact, className, children = "Search", onIntent }: { pending?: boolean; compact?: boolean; className?: string; children?: ReactNode; onIntent?: () => void }) {
   return (
     <button
       type="submit"
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
+      onTouchStart={onIntent}
       disabled={pending}
       aria-busy={pending}
       className={cn(

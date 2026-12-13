@@ -469,3 +469,22 @@ export const tripjackHotels: HotelProvider = {
     return { ok: true };
   },
 };
+
+/**
+ * Reads TripJack's city list and the hotel ids of the given cities ahead of time (ids only, no prices
+ * and no photos, to stay light on memory), so the first hotel search after a restart doesn't pay for it. Runs one call at a time.
+ */
+export async function warmHotelStatic(cityCodes: string[]) {
+  const t0 = Date.now();
+  let ok = 0;
+  for (const code of cityCodes) {
+    try {
+      if ((await hotelIdsFor(code)).length) ok++;
+    } catch (e) {
+      // Usually the city list itself failed (key, network): stop rather than retry it per city.
+      console.warn("[tripjack-hotel] warm-up stopped at", code, (e as Error).message);
+      break;
+    }
+  }
+  console.info(`[tripjack-hotel] warm-up: ${ok}/${cityCodes.length} cities ready in ${Math.round((Date.now() - t0) / 1000)}s`);
+}

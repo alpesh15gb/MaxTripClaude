@@ -10,9 +10,10 @@ import { activeRules, computeTotal, evaluatePromo, feeFor, markupFor, pickRule, 
 import { gateway, paymentMode, type CallbackResult } from "@/lib/payments";
 import { completeJourney } from "@/lib/funnel";
 import { sendBookingConfirmation } from "@/lib/email";
-import { fmtDate, nightsBetween, parseDay, safeJson } from "@/lib/format";
+import { fmtDate, money, nightsBetween, parseDay, safeJson } from "@/lib/format";
 import type { CheckoutInput, Itinerary, SelectedAddon, Traveller } from "./types";
 import { needsApproval, policyViolations } from "./policy";
+import { rematchPriceIds, shownNet } from "@/lib/search/flights";
 
 export interface Actor {
   userId?: string | null;
@@ -87,8 +88,62 @@ async function createDraft(actor: Actor, data: {
 
 /* ---------------- Drafts per product ---------------- */
 
-export async function createFlightDraft(actor: Actor, search: FlightSearch, priceIds: string[]) {
-  const r = await flights().review(priceIds, search);
+/**
+ * Re-prices the picked fare with the supplier. Search results may come from the short-lived search cache,
+ * so an expired price id is found again in a fresh search, and any difference from the price the shopper
+ * saw is shown as a price change before they pay.
+ */
+async function reviewFlight(search: FlightSearch, priceIds: string[]) {
+  const shown = priceIds.map(shownNet);
+  try {
+    const r = await flights().review(priceIds, search);
+    return { r, priceIds, shown };
+  } catch (e) {
+    if (!(e instanceof SupplierError) || e.code === "CONFIG") throw e;
+    const again = await rematchPriceIds(search, priceIds).catch(() => null);
+    if (!again) throw new SupplierError("This fare is no longer available. Please pick a flight again from the refreshed results.", "FARE_GONE");
+    const r = await flights().review(again, search);
+    return { r, priceIds: again, shown };
+  }
+}
+
+const sessionEnd = (seconds: number) => new Date(Date.now() + Math.min(3600, Math.max(60, seconds || 900)) * 1000).toISOString();
+
+/**
+ * The supplier holds a reviewed fare for a limited time. If the shopper took longer than that, check the
+ * fare again before taking any money: same price → carry on with the new hold; new price → update the
+ * booking and ask them to look at the new total first.
+ */
+async function renewFlightHold(b: Booking, it: Extract<Itinerary, { kind: "FLIGHT" }>) {
+  if (!it.sessionExpiresAt || Date.parse(it.sessionExpiresAt) > Date.now() + 30_000) return;
+  const { r, priceIds } = await reviewFlight(it.search, it.priceIds);
+  const next: Itinerary = { ...it, priceIds, option: r.option, fare: { ...r.fare, total: r.total }, sessionExpiresAt: sessionEnd(r.sessionSeconds) };
+  if (Math.abs(r.total - b.supplierFare) < 1) {
+    await db.booking.update({ where: { id: b.id }, data: { supplierRef: r.supplierRef, supplierItemId: priceIds.join(","), itinerary: JSON.stringify(next) } });
+    return;
+  }
+  const rule = b.markupRuleId ? await db.markupRule.findUnique({ where: { id: b.markupRuleId } }) : null;
+  const markup = rule ? markupFor(r.total, rule) : b.markup;
+  next.priceChanged = { from: b.supplierFare, to: r.total };
+  const totals = await recompute({ ...b, supplierFare: r.total, markup });
+  await db.booking.update({
+    where: { id: b.id },
+    data: { supplierRef: r.supplierRef, supplierItemId: priceIds.join(","), itinerary: JSON.stringify(next), supplierFare: r.total, markup, ...totals },
+  });
+  const diff = r.total - b.supplierFare;
+  throw new BookingError(
+    `The airline ${diff > 0 ? "raised" : "lowered"} this fare by ${money(Math.abs(diff))} since you picked it. Please check the new total and pay again.`,
+    "FARE_CHANGED",
+  );
+}
+
+export async function createFlightDraft(actor: Actor, search: FlightSearch, pickedIds: string[]) {
+  const { r: review, priceIds, shown } = await reviewFlight(search, pickedIds);
+  const shownTotal = shown.every((n) => n != null) ? shown.reduce<number>((a, n) => a + (n as number), 0) : undefined;
+  const r =
+    !review.priceChanged && shownTotal != null && Math.abs(review.total - shownTotal) >= 1
+      ? { ...review, priceChanged: true, oldTotal: shownTotal }
+      : review;
   const first = r.option.segments[0];
   const lastOnward = r.option.segments.filter((s) => s.id.startsWith("O") || !s.id.startsWith("R")).at(-1) ?? first;
   const it: Itinerary = {
@@ -100,6 +155,7 @@ export async function createFlightDraft(actor: Actor, search: FlightSearch, pric
     addons: r.addons,
     requires: r.requires,
     priceChanged: r.priceChanged && r.oldTotal ? { from: r.oldTotal, to: r.total } : undefined,
+    sessionExpiresAt: sessionEnd(r.sessionSeconds),
   };
   const pax = search.pax.adults + search.pax.children + search.pax.infants;
   return createDraft(actor, {
@@ -309,6 +365,7 @@ export async function startCheckout(bookingId: string, appUrl: string, opts: { p
   if (!["DRAFT", "PAYMENT_FAILED", "PENDING_PAYMENT"].includes(b.status)) throw new BookingError("This booking can't be paid right now.", "LOCKED");
   if (!b.contactEmail || b.travellers === "[]") throw new BookingError("Please add traveller details first.", "VALIDATION");
   const it = safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary);
+  if (it.kind === "FLIGHT") await renewFlightHold(b, it);
 
   if (b.channel === "CORPORATE" && b.company) {
     const violations = policyViolations(b.company.policy, it, b.supplierFare + b.markup + b.addonsTotal, b.travelDate);

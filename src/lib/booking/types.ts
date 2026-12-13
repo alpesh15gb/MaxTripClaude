@@ -23,6 +23,8 @@ export type Itinerary =
       addons: { baggage: AddonItem[]; meals: AddonItem[] };
       requires: { passport: boolean; dob: boolean; gst: boolean };
       priceChanged?: { from: number; to: number };
+      /** When the supplier's hold on this fare (TripJack review session) runs out. */
+      sessionExpiresAt?: string;
     }
   | { kind: "HOTEL"; search: HotelSearch; hotel: HotelSummary; room: RoomOption; cancellation: string; nights: number; priceChanged?: { from: number; to: number } }
   | { kind: "CAB"; search: CabSearch; cab: CabOption; notes?: CabNotes }

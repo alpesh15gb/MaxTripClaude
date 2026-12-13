@@ -1,10 +1,11 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { ArrowLeftRight, CalendarDays, History, PlaneLanding, PlaneTakeoff, Users } from "lucide-react";
 import { AIRPORT_BY_CODE, searchAirports } from "@/lib/providers/mock/data";
 import { CABIN_LABEL, type Cabin, type FlightSearch } from "@/lib/providers/types";
 import { flightSearchUrl } from "@/lib/search-params";
+import { prefetchSearch } from "@/lib/prefetch-client";
 import { addDays, cn, fmtDate, parseDay, toDay } from "@/lib/format";
 import { CompactShell, Counter, DateTile, PlacePicker, PopoverTile, SearchButton, Segmented, plural, type PlaceItem } from "./primitives";
 
@@ -70,6 +71,25 @@ export function FlightSearchForm({ initial, compact }: { initial?: Partial<Fligh
   useEffect(() => {
     if (!compact) setRecent(readRecent());
   }, [compact]);
+
+  // Start the supplier search while the shopper is still deciding: once they have changed something
+  // and the form has been still for a moment, or the moment they reach for the Search button. The
+  // results page then joins that call (or finds it cached) instead of starting from zero.
+  const touched = useRef(false);
+  const current = (): FlightSearch | null =>
+    from && to && from !== to && (!round || ret) ? { from, to, date, returnDate: round && ret ? (ret < date ? date : ret) : undefined, pax, cabin, directOnly: direct || undefined } : null;
+  const prefetch = (q: FlightSearch | null = current()) => {
+    if (q) prefetchSearch("flight", flightSearchUrl(q).split("?")[1]);
+  };
+  useEffect(() => {
+    if (!touched.current) {
+      touched.current = true; // first run is the initial render, not the shopper
+      return;
+    }
+    const t = setTimeout(() => prefetch(), 1200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [from, to, date, ret, round, pax, cabin, direct]);
 
   const A = AIRPORT_BY_CODE[from];
   const B = AIRPORT_BY_CODE[to];
@@ -216,7 +236,7 @@ export function FlightSearchForm({ initial, compact }: { initial?: Partial<Fligh
           </div>
         </div>
       </PopoverTile>
-      {compact && <SearchButton pending={pending} compact className="col-span-2 md:col-span-1">Update</SearchButton>}
+      {compact && <SearchButton pending={pending} compact className="col-span-2 md:col-span-1" onIntent={() => prefetch()}>Update</SearchButton>}
     </div>
   );
 
@@ -282,6 +302,7 @@ export function FlightSearchForm({ initial, compact }: { initial?: Partial<Fligh
                     key={`${r.from}${r.to}${r.date}${r.returnDate ?? ""}`}
                     type="button"
                     onClick={() => go({ ...r, date: d, returnDate: rr })}
+                    onPointerEnter={() => prefetch({ ...r, date: d, returnDate: rr })}
                     className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 text-xs font-semibold text-ink-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
                   >
                     {r.from} {rr ? "⇄" : "→"} {r.to}
@@ -292,7 +313,7 @@ export function FlightSearchForm({ initial, compact }: { initial?: Partial<Fligh
             </>
           )}
         </div>
-        <SearchButton pending={pending} className="w-full sm:w-auto sm:min-w-48">
+        <SearchButton pending={pending} className="w-full sm:w-auto sm:min-w-48" onIntent={() => prefetch()}>
           Search flights
         </SearchButton>
       </div>

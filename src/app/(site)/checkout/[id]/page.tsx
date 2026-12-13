@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { FareHold } from "@/components/checkout/fare-hold";
 import { notFound, redirect } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import { getBooking, visiblePromos } from "@/lib/booking/service";
@@ -120,6 +121,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
             </div>
           </div>
         )}
+        {it.kind === "FLIGHT" && it.sessionExpiresAt && ["DRAFT", "PAYMENT_FAILED"].includes(b.status) && <FareHold until={it.sessionExpiresAt} />}
         <div>
           <CheckoutForm
             summary={<ItinerarySummary it={it} />}

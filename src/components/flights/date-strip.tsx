@@ -3,41 +3,48 @@ import { ScrollToActive } from "./scroll-to-active";
 import { currentActor } from "@/app/actions/booking";
 import { addDays, cn, fmtDate, money, parseDay, toDay } from "@/lib/format";
 import { priceList } from "@/lib/pricing";
-import { flights, supplierMode, type FlightSearch } from "@/lib/providers";
+import { supplierMode, type FlightSearch } from "@/lib/providers";
+import { cachedCalendar, daysAround, searchFlights } from "@/lib/search/flights";
 import { isDomestic } from "@/lib/providers/mock/data";
 import { flightSearchUrl } from "@/lib/search-params";
 
 const shift = (d: string, n: number) => toDay(addDays(parseDay(d), n));
 
-/** 7 days around the chosen date with the cheapest fare for each (streams in after the results). */
+/**
+ * 7 days around the chosen date with the cheapest fare for each (streams in after the results).
+ * Prices come from searches already in the cache (anyone's recent search of the same route), so this
+ * costs no extra supplier calls in live mode; the sandbox fills the gaps by searching.
+ */
 export async function DateStrip({ q, currentMin }: { q: FlightSearch; currentMin: number | null }) {
-  const today = toDay(new Date());
-  let start = shift(q.date, -3);
-  if (start < today) start = today;
-  const days = Array.from({ length: 7 }, (_, i) => shift(start, i));
-
-  const prices = new Map<string, number | null>([[q.date, currentMin]]);
-  if (supplierMode() === "MOCK") {
-    const actor = await currentActor();
+  const days = daysAround(q.date);
+  const actor = await currentActor();
+  const nets = cachedCalendar(q, days);
+  if (supplierMode() === "MOCK" && !q.returnDate) {
     await Promise.all(
       days
-        .filter((d) => d !== q.date)
+        .filter((d) => d !== q.date && !nets.get(d))
         .map(async (d) => {
           try {
-            const res = await flights().search({ ...q, date: d, returnDate: undefined });
-            const cheapest = res.onward.map((o) => ({ o, net: o.fares[0].total }));
-            const sell = await priceList(
-              cheapest,
-              (x) => x.net,
-              (x) => ({ product: "FLIGHT", channel: actor.channel, companyId: actor.companyId, airline: x.o.segments[0]?.airline, origin: q.from, destination: q.to, cabin: q.cabin, domestic: isDomestic(q.from, q.to) }),
-            );
-            prices.set(d, sell.length ? Math.min(...sell) : null);
+            const { value } = await searchFlights({ ...q, date: d, returnDate: undefined });
+            const c = value.onward.reduce<(typeof value.onward)[number] | null>((a, o) => (!a || o.fares[0].total < a.fares[0].total ? o : a), null);
+            nets.set(d, c ? { net: c.fares[0].total, option: c } : null);
           } catch {
-            prices.set(d, null);
+            nets.set(d, null);
           }
         }),
     );
   }
+  const others = days.filter((d) => d !== q.date && nets.get(d));
+  const sell = await priceList(
+    others,
+    (d) => nets.get(d)!.net,
+    (d) => ({ product: "FLIGHT", channel: actor.channel, companyId: actor.companyId, airline: nets.get(d)!.option.segments[0]?.airline, origin: q.from, destination: q.to, cabin: q.cabin, domestic: isDomestic(q.from, q.to) }),
+  );
+  // On a round trip the strip shows one-way fares for other days, which aren't comparable with the
+  // searched round-trip total; keep only the searched day's price then.
+  const prices = new Map<string, number | null>(days.map((d) => [d, null]));
+  if (!q.returnDate) others.forEach((d, i) => prices.set(d, sell[i]));
+  prices.set(q.date, currentMin);
   const known = [...prices.values()].filter((v): v is number => v != null);
   const low = known.length ? Math.min(...known) : null;
   const delta = (d: string) => Math.round((parseDay(d).getTime() - parseDay(q.date).getTime()) / 86400000);
@@ -58,7 +65,7 @@ export async function DateStrip({ q, currentMin }: { q: FlightSearch; currentMin
               >
                 <span className={cn("text-xs font-semibold", active ? "text-brand-700" : "text-ink-600")}>{fmtDate(d, { weekday: "short", day: "numeric", month: "short" })}</span>
                 <span className={cn("mt-0.5 text-sm font-extrabold tabular", p != null && p === low ? "text-emerald-600" : active ? "text-brand-800" : "text-ink-900")}>
-                  {p != null ? money(p) : supplierMode() === "MOCK" ? "—" : "View"}
+                  {p != null ? money(p) : supplierMode() === "MOCK" && !q.returnDate ? "—" : "View"}
                 </span>
                 {active && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-brand-600" />}
               </Link>

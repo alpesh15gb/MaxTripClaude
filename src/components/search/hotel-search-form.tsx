@@ -1,10 +1,11 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { BedDouble, CalendarDays, MapPin, Plus, Trash2 } from "lucide-react";
 import { CITY_BY_CODE, searchCities } from "@/lib/providers/mock/data";
 import type { HotelSearch } from "@/lib/providers/types";
-import { hotelSearchUrl } from "@/lib/search-params";
+import { hotelSearchQuery, hotelSearchUrl } from "@/lib/search-params";
+import { prefetchSearch } from "@/lib/prefetch-client";
 import { addDays, cn, fmtDate, nightsBetween, parseDay, toDay } from "@/lib/format";
 import { CompactShell, Counter, DateTile, PlacePicker, PopoverTile, SearchButton, plural, type PlaceItem } from "./primitives";
 
@@ -26,6 +27,21 @@ export function HotelSearchForm({ initial, compact }: { initial?: Partial<HotelS
   const c = CITY_BY_CODE[city];
   const guests = rooms.reduce((a, r) => a + r.adults + r.children, 0);
   const nights = nightsBetween(checkIn, checkOut);
+
+  // Start the hotel search once the shopper has changed something and paused, or reaches for Search.
+  const touched = useRef(false);
+  const prefetch = () => {
+    if (city && checkOut > checkIn) prefetchSearch("hotel", hotelSearchQuery({ city, checkIn, checkOut, rooms, stars: initial?.stars }));
+  };
+  useEffect(() => {
+    if (!touched.current) {
+      touched.current = true;
+      return;
+    }
+    const t = setTimeout(prefetch, 1200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [city, checkIn, checkOut, rooms]);
 
   const setRoom = (i: number, patch: Partial<Room>) => setRooms((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
@@ -120,7 +136,7 @@ export function HotelSearchForm({ initial, compact }: { initial?: Partial<HotelS
           )}
         </div>
       </PopoverTile>
-      {compact && <SearchButton pending={pending} compact className="col-span-2 md:col-span-1">Update</SearchButton>}
+      {compact && <SearchButton pending={pending} compact className="col-span-2 md:col-span-1" onIntent={prefetch}>Update</SearchButton>}
     </div>
   );
 
@@ -150,7 +166,7 @@ export function HotelSearchForm({ initial, compact }: { initial?: Partial<HotelS
       {tiles}
       {error && <p role="alert" className="mt-3 text-sm font-medium text-rose-600">{error}</p>}
       <div className="mt-4 flex justify-end">
-        <SearchButton pending={pending} className="w-full sm:w-auto sm:min-w-48">
+        <SearchButton pending={pending} className="w-full sm:w-auto sm:min-w-48" onIntent={prefetch}>
           Search hotels
         </SearchButton>
       </div>

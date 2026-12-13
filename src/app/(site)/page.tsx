@@ -19,7 +19,9 @@ import { CopyCode } from "@/components/site/copy-code";
 import { SectionTitle } from "@/components/ui";
 import { db } from "@/lib/db";
 import { addDays, money, toDay } from "@/lib/format";
-import { flights, supplierMode } from "@/lib/providers";
+import { supplierMode } from "@/lib/providers";
+import { cachedCalendar, searchFlights } from "@/lib/search/flights";
+import { SearchLink } from "@/components/search/prefetch-link";
 import { AIRPORT_BY_CODE, CITIES, isDomestic } from "@/lib/providers/mock/data";
 import { priceList } from "@/lib/pricing";
 import { flightSearchUrl, hotelSearchUrl } from "@/lib/search-params";
@@ -40,18 +42,19 @@ const ROUTES: [string, string][] = [
 
 async function routeFares() {
   const date = toDay(addDays(new Date(), 7));
-  const base = ROUTES.map(([from, to]) => ({ from, to, date }));
-  // Live supplier calls are too slow to fan out on the home page; the sandbox answers instantly.
-  if (supplierMode() !== "MOCK") return base.map((r) => ({ ...r, price: null as number | null, airline: null as string | null }));
+  const pax = { adults: 1, children: 0, infants: 0 };
   const actor = await currentActor();
+  const live = supplierMode() !== "MOCK";
   const rows = await Promise.all(
-    base.map(async (r) => {
+    ROUTES.map(async ([from, to]) => {
+      const q = { from, to, date, pax, cabin: "ECONOMY" as const };
       try {
-        const res = await flights().search({ from: r.from, to: r.to, date, pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" });
-        const best = res.onward[0];
-        return best ? { ...r, net: best.fares[0].total, airline: best.segments[0].airline } : { ...r, net: null, airline: null };
+        // Live: only fares already in the search cache (recent searches or the optional warm-up), so the
+        // home page never waits on the supplier. Sandbox: search, it answers instantly.
+        const best = live ? cachedCalendar(q, [date]).get(date)?.option : (await searchFlights(q)).value.onward[0];
+        return best ? { from, to, date, net: best.fares[0].total, airline: best.segments[0].airline } : { from, to, date, net: null, airline: null };
       } catch {
-        return { ...r, net: null, airline: null };
+        return { from, to, date, net: null, airline: null };
       }
     }),
   );
@@ -171,7 +174,8 @@ export default async function Home() {
             const B = AIRPORT_BY_CODE[r.to];
             return (
               <li key={r.from + r.to}>
-                <Link
+                <SearchLink
+                  kind="flight"
                   href={flightSearchUrl({ from: r.from, to: r.to, date: r.date, pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" })}
                   className="group flex items-center gap-4 rounded-2xl border border-ink-100 bg-white p-4 shadow-soft transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lift"
                 >
@@ -196,7 +200,7 @@ export default async function Home() {
                       <ArrowRight className="h-4 w-4 text-ink-400 group-hover:text-brand-600" />
                     )}
                   </span>
-                </Link>
+                </SearchLink>
               </li>
             );
           })}

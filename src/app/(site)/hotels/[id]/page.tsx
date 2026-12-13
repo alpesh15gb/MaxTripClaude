@@ -7,7 +7,7 @@ import { Picture } from "@/components/art";
 import { RatingPill, Stars } from "@/components/ui";
 import { AmenityIcon } from "@/components/hotels/amenity-icon";
 import { RoomList, type PricedRoom } from "@/components/hotels/room-list";
-import { hotels } from "@/lib/providers";
+import { hotelDetail } from "@/lib/search/hotels";
 import { SupplierError, type HotelSearch } from "@/lib/providers/types";
 import { CITY_BY_CODE } from "@/lib/providers/mock/data";
 import { hotelSearchUrl, parseHotelSearch } from "@/lib/search-params";
@@ -20,11 +20,12 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<str
 // Our own friendly SupplierError messages; anything else (TripJack's raw text, timeouts) gets a plain sentence.
 const FRIENDLY = new Set(["WARMING", "NO_REVIEW_HASH", "ROOM_EXPIRED"]);
 
-// Cached per request, so the page and its metadata share one TripJack pricing call.
+// Cached per request (page + metadata) and for a few minutes across requests (search-cache), so going
+// back and forth between hotels doesn't re-price every time.
 const getDetail = cache(async (id: string, qKey: string) => {
   const q = JSON.parse(qKey) as HotelSearch;
   try {
-    const h = await hotels().detail(id, q);
+    const { value: h } = await hotelDetail(id, q);
     return h ? { h } : { missing: true as const };
   } catch (e) {
     const err = e as Partial<SupplierError> & Error;

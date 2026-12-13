@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { SearchLink } from "@/components/search/prefetch-link";
 import { ArrowRight } from "lucide-react";
 import { addDays, toDay } from "@/lib/format";
 import { AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
@@ -17,7 +17,8 @@ export function PopularRoutes() {
       <ul className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
         {ROUTES.map(([from, to]) => (
           <li key={from + to}>
-            <Link
+            <SearchLink
+              kind="flight"
               href={flightSearchUrl({ from, to, date, pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" })}
               className="group flex items-center justify-between gap-3 rounded-xl border border-ink-100 bg-white px-4 py-3 shadow-soft transition hover:border-brand-200"
             >
@@ -26,7 +27,7 @@ export function PopularRoutes() {
                 <span className="block text-xs text-ink-500">{from} – {to}</span>
               </span>
               <ArrowRight className="h-4 w-4 shrink-0 text-ink-400 transition group-hover:translate-x-0.5 group-hover:text-brand-600" aria-hidden />
-            </Link>
+            </SearchLink>
           </li>
         ))}
       </ul>

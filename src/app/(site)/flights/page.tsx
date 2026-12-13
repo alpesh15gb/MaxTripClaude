@@ -11,9 +11,13 @@ import { currentActor } from "@/app/actions/booking";
 import { fmtDate } from "@/lib/format";
 import { track } from "@/lib/funnel";
 import { priceList } from "@/lib/pricing";
-import { flights, SupplierError, type FareOption, type FlightOption } from "@/lib/providers";
+import { SupplierError, type FareOption, type FlightOption, type FlightSearch } from "@/lib/providers";
+import { searchFlights } from "@/lib/search/flights";
+import { SearchProgress } from "@/components/search/search-progress";
+import { PriceFreshness } from "@/components/search/price-freshness";
+import { ResultsSkeleton } from "@/components/flights/results-skeleton";
 import { AIRPORT_BY_CODE, isDomestic } from "@/lib/providers/mock/data";
-import { parseFlightSearch } from "@/lib/search-params";
+import { flightSearchUrl, parseFlightSearch } from "@/lib/search-params";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 
@@ -24,18 +28,50 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
 }
 
 export default async function FlightsPage({ searchParams }: { searchParams: SP }) {
-  const q = parseFlightSearch(await searchParams);
+  const sp = await searchParams;
+  const q = parseFlightSearch(sp);
   if (!q) return <FlightsLanding />;
+  const fresh = sp.fresh === "1";
 
   const A = AIRPORT_BY_CODE[q.from];
   const B = AIRPORT_BY_CODE[q.to];
-  const label = `${q.from} → ${q.to}${q.returnDate ? ` → ${q.from}` : ""} · ${fmtDate(q.date, { day: "numeric", month: "short" })}${q.returnDate ? ` – ${fmtDate(q.returnDate, { day: "numeric", month: "short" })}` : ""}`;
+  const pax = q.pax.adults + q.pax.children + q.pax.infants;
 
+  // The page shell (search bar, title) goes out at once; results stream in when the supplier answers,
+  // which is instant when the search is cached or was prefetched while the shopper filled the form.
+  return (
+    <div>
+      <div className="border-b border-ink-100 bg-white">
+        <div className="container-page py-3">
+          <FlightSearchForm initial={q} compact />
+        </div>
+      </div>
+
+      <div className="container-page pt-5">
+        <h1 className="text-xl font-extrabold tracking-tight text-ink-900 sm:text-2xl">
+          {A?.city ?? q.from} <span className="text-ink-400">{q.returnDate ? "⇄" : "→"}</span> {B?.city ?? q.to}
+        </h1>
+        <p className="mt-0.5 text-sm text-ink-500">
+          {fmtDate(q.date)}
+          {q.returnDate ? ` – ${fmtDate(q.returnDate)}` : ""} · {pax} traveller{pax > 1 ? "s" : ""}
+        </p>
+        <Suspense key={flightSearchUrl(q) + (fresh ? "#fresh" : "")} fallback={<FlightSearchProgress q={q} />}>
+          <FlightResultsSection q={q} fresh={fresh} />
+        </Suspense>
+      </div>
+    </div>
+  );
+}
+
+async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: boolean }) {
+  const label = `${q.from} → ${q.to}${q.returnDate ? ` → ${q.from}` : ""} · ${fmtDate(q.date, { day: "numeric", month: "short" })}${q.returnDate ? ` – ${fmtDate(q.returnDate, { day: "numeric", month: "short" })}` : ""}`;
   let error: string | null = null;
   let onward: VFlight[] = [];
   let ret: VFlight[] = [];
+  let at = Date.now();
   try {
-    const [res, actor] = await Promise.all([flights().search(q), currentActor()]);
+    const [res, actor] = await Promise.all([searchFlights(q, { fresh }), currentActor()]);
+    at = res.at;
     const price = async (list: FlightOption[], from: string, to: string) => {
       const fares = list.flatMap((o) => o.fares.map((f) => ({ o, f })));
       const sell = await priceList(
@@ -55,7 +91,7 @@ export default async function FlightsPage({ searchParams }: { searchParams: SP }
       const map = new Map<FareOption, number>(fares.map((x, i) => [x.f, sell[i]]));
       return list.map((o) => toView(o, (f) => map.get(f) ?? f.total));
     };
-    [onward, ret] = await Promise.all([price(res.onward, q.from, q.to), price(res.return, q.to, q.from)]);
+    [onward, ret] = await Promise.all([price(res.value.onward, q.from, q.to), price(res.value.return, q.to, q.from)]);
     await track({ product: "FLIGHT", stage: "SEARCH", search: q, searchLabel: label, userId: actor.userId });
     await track({ product: "FLIGHT", stage: "RESULTS", search: q, searchLabel: label, detail: `${onward.length} flights` });
   } catch (e) {
@@ -63,59 +99,58 @@ export default async function FlightsPage({ searchParams }: { searchParams: SP }
     if (!(e instanceof SupplierError)) console.error(e);
   }
 
-  const pax = q.pax.adults + q.pax.children + q.pax.infants;
   const cheapest = onward.length ? Math.min(...onward.map((o) => o.price)) : null;
+  const refreshHref = `${flightSearchUrl(q)}&fresh=1`;
+
+  if (error) {
+    return (
+      <div className="mt-6">
+        <EmptyState
+          icon={<Plane className="h-6 w-6" />}
+          title="No flights to show"
+          body={error}
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <LinkButton href={refreshHref}>Try again</LinkButton>
+              <LinkButton href="/flights" variant="outline">New search</LinkButton>
+            </div>
+          }
+        />
+      </div>
+    );
+  }
 
   return (
-    <div>
-      <div className="border-b border-ink-100 bg-white">
-        <div className="container-page py-3">
-          <FlightSearchForm initial={q} compact />
+    <>
+      <PriceFreshness at={at} count={onward.length + ret.length} refreshHref={refreshHref} />
+      <Suspense fallback={<DateStripSkeleton />}>
+        <DateStrip q={q} currentMin={cheapest} />
+      </Suspense>
+      {onward.length === 0 || (q.returnDate && ret.length === 0) ? (
+        <div className="mt-6 space-y-4">
+          {q.directOnly && <Alert tone="info" title="No direct flights on this date">Try including connecting flights or pick another date above.</Alert>}
+          <EmptyState
+            icon={<Plane className="h-6 w-6" />}
+            title="No flights on this route for your dates"
+            body="Try a nearby date from the strip above, or change your airports."
+          />
         </div>
-      </div>
+      ) : (
+        <FlightResults q={q} onward={onward} ret={ret} />
+      )}
+    </>
+  );
+}
 
-      <div className="container-page pt-5">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h1 className="text-xl font-extrabold tracking-tight text-ink-900 sm:text-2xl">
-              {A?.city ?? q.from} <span className="text-ink-400">{q.returnDate ? "⇄" : "→"}</span> {B?.city ?? q.to}
-            </h1>
-            <p className="mt-0.5 text-sm text-ink-500">
-              {fmtDate(q.date)}
-              {q.returnDate ? ` – ${fmtDate(q.returnDate)}` : ""} · {pax} traveller{pax > 1 ? "s" : ""}
-              {!error && ` · ${onward.length + ret.length} flights found`}
-            </p>
-          </div>
-        </div>
-
-        {!error && (
-          <Suspense fallback={<DateStripSkeleton />}>
-            <DateStrip q={q} currentMin={cheapest} />
-          </Suspense>
-        )}
-
-        {error ? (
-          <div className="mt-6">
-            <EmptyState
-              icon={<Plane className="h-6 w-6" />}
-              title="No flights to show"
-              body={error}
-              action={<LinkButton href="/flights" variant="outline">Start a new search</LinkButton>}
-            />
-          </div>
-        ) : onward.length === 0 || (q.returnDate && ret.length === 0) ? (
-          <div className="mt-6 space-y-4">
-            {q.directOnly && <Alert tone="info" title="No direct flights on this date">Try including connecting flights or pick another date above.</Alert>}
-            <EmptyState
-              icon={<Plane className="h-6 w-6" />}
-              title="No flights on this route for your dates"
-              body="Try a nearby date from the strip above, or change your airports."
-            />
-          </div>
-        ) : (
-          <FlightResults q={q} onward={onward} ret={ret} />
-        )}
-      </div>
+function FlightSearchProgress({ q }: { q: FlightSearch }) {
+  const A = AIRPORT_BY_CODE[q.from]?.city ?? q.from;
+  const B = AIRPORT_BY_CODE[q.to]?.city ?? q.to;
+  return (
+    <div className="mt-4">
+      <SearchProgress
+        steps={[`Searching flights from ${A} to ${B}`, "Checking IndiGo, Air India, Akasa Air and more", "Comparing fares and baggage", "Sorting the best options for you"]}
+      />
+      <ResultsSkeleton />
     </div>
   );
 }
