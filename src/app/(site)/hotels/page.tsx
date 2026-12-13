@@ -14,7 +14,7 @@ import { HotelResultsSkeleton } from "@/components/hotels/results-skeleton";
 import { Suspense } from "react";
 import { CITIES, CITY_BY_CODE } from "@/lib/providers/mock/data";
 import { hotelSearchQuery, parseHotelSearch } from "@/lib/search-params";
-import { priceList } from "@/lib/pricing";
+import { feeNote, priceList } from "@/lib/pricing";
 import { currentActor } from "@/app/actions/booking";
 import { track } from "@/lib/funnel";
 import { fmtDate, nightsBetween } from "@/lib/format";
@@ -100,7 +100,7 @@ async function HotelResultsSection({ q, fresh }: { q: HotelSearch; fresh: boolea
   return (
     <>
       <div className="container-page pt-4">
-        <PriceFreshness at={at} refreshHref={`/hotels?${hotelSearchQuery(q)}&fresh=1`} />
+        <PriceFreshness at={at} refreshHref={`/hotels?${hotelSearchQuery(q)}&fresh=1`} feeNote={await feeNote("HOTEL", actor.channel)} />
       </div>
       <HotelResults items={items} query={hotelSearchQuery(q)} nights={nights} rooms={rooms} cityName={cityName} />
     </>

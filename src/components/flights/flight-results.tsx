@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { useSessionState } from "@/lib/use-session-state";
 import { ArrowRight, Clock3, IndianRupee, SlidersHorizontal, Sparkles, Sunrise } from "lucide-react";
 import { startBookingAction } from "@/app/actions/booking";
 import { Alert, AirlineLogo, EmptyState, Spinner } from "@/components/ui";
@@ -33,8 +34,9 @@ export function FlightResults({ q, onward, ret }: { q: FlightSearch; onward: VFl
   const searchJson = useMemo(() => JSON.stringify(q), [q]);
   const all = useMemo(() => [...onward, ...ret], [onward, ret]);
 
-  const [sort, setSort] = useState<SortKey>(roundTrip ? "cheapest" : "best");
-  const [filters, setFilters] = useState<FlightFilters>(() => ({ ...EMPTY_FILTERS, stops: q.directOnly ? [0] : [] }));
+  const keepKey = `mt:fr:${searchJson}`;
+  const [sort, setSort] = useSessionState<SortKey>(`${keepKey}:sort`, roundTrip ? "cheapest" : "best");
+  const [filters, setFilters] = useSessionState<FlightFilters>(`${keepKey}:filters`, { ...EMPTY_FILTERS, stops: q.directOnly ? [0] : [] });
   const [sheet, setSheet] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [detail, setDetail] = useState<VFlight | null>(null);

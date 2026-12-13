@@ -2,7 +2,8 @@
 // Hotel results with client-side filters + sort (the full list for a city is small, so filtering is instant).
 import Link from "next/link";
 import { useMemo, useState, useEffect } from "react";
-import { Check, ChevronRight, MapPin, SlidersHorizontal, X, Coffee, BadgeCheck, Hotel as HotelIcon } from "lucide-react";
+import { Check, ChevronRight, MapPin, SlidersHorizontal, X, Coffee, BadgeCheck, Search, Hotel as HotelIcon } from "lucide-react";
+import { useSessionState } from "@/lib/use-session-state";
 import type { HotelSummary } from "@/lib/providers/types";
 import { Picture } from "@/components/art";
 import { Stars, RatingPill, EmptyState, Button, buttonClass } from "@/components/ui";
@@ -30,6 +31,8 @@ interface Filters {
   stars: number[];
   minRating: number;
   freeCancel: boolean;
+  payAtHotel: boolean;
+  name: string;
   breakfast: boolean;
   types: string[];
   amenities: string[];
@@ -38,9 +41,10 @@ interface Filters {
 export function HotelResults({ items, query, nights, rooms, cityName }: { items: PricedHotel[]; query: string; nights: number; rooms: number; cityName: string }) {
   const priceCeil = useMemo(() => Math.max(1000, Math.ceil(Math.max(0, ...items.map((i) => i.perNight)) / 500) * 500), [items]);
   const priceFloor = useMemo(() => Math.floor(Math.min(...items.map((i) => i.perNight), priceCeil) / 500) * 500, [items, priceCeil]);
-  const empty: Filters = { maxPrice: priceCeil, stars: [], minRating: 0, freeCancel: false, breakfast: false, types: [], amenities: [] };
-  const [f, setF] = useState<Filters>(empty);
-  const [sort, setSort] = useState<Sort>("popular");
+  const empty: Filters = { maxPrice: priceCeil, stars: [], minRating: 0, freeCancel: false, payAtHotel: false, name: "", breakfast: false, types: [], amenities: [] };
+  const [f, setF] = useSessionState<Filters>(`mt:hr:${query}:filters`, empty);
+  const [sort, setSort] = useSessionState<Sort>(`mt:hr:${query}:sort`, "popular");
+  const needle = f.name.trim().toLowerCase();
   const [sheet, setSheet] = useState(false);
 
   useEffect(() => {
@@ -60,6 +64,8 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
       if (f.stars.length && !f.stars.includes(h.stars)) return false;
       if (h.rating < f.minRating) return false;
       if (f.freeCancel && !h.tags.includes("Free cancellation")) return false;
+      if (f.payAtHotel && !h.tags.includes("Pay at hotel")) return false;
+      if (needle && !`${h.name} ${h.area}`.toLowerCase().includes(needle)) return false;
       if (f.breakfast && !h.tags.includes("Breakfast included")) return false;
       if (f.types.length && !f.types.includes(h.propertyType)) return false;
       if (f.amenities.length && !f.amenities.every((a) => h.amenities.includes(a))) return false;
@@ -72,12 +78,25 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
   }, [items, f, sort]);
 
   const activeCount =
-    (f.maxPrice < priceCeil ? 1 : 0) + f.stars.length + (f.minRating ? 1 : 0) + (f.freeCancel ? 1 : 0) + (f.breakfast ? 1 : 0) + f.types.length + f.amenities.length;
+    (f.maxPrice < priceCeil ? 1 : 0) + f.stars.length + (f.minRating ? 1 : 0) + (f.freeCancel ? 1 : 0) + (f.payAtHotel ? 1 : 0) + (needle ? 1 : 0) + (f.breakfast ? 1 : 0) + f.types.length + f.amenities.length;
   const toggle = <K extends "stars" | "types" | "amenities">(k: K, v: Filters[K][number]) =>
     setF((p) => ({ ...p, [k]: (p[k] as (typeof v)[]).includes(v) ? (p[k] as (typeof v)[]).filter((x) => x !== v) : [...(p[k] as (typeof v)[]), v] }));
 
   const panel = (
     <div className="space-y-6">
+      <FilterGroup title="Hotel name or area">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden />
+          <input
+            type="search"
+            value={f.name}
+            onChange={(e) => setF((p) => ({ ...p, name: e.target.value }))}
+            placeholder="e.g. Taj, Calangute"
+            aria-label="Search by hotel name or area"
+            className="block h-11 w-full rounded-xl border border-ink-200 bg-white pl-9 pr-3 text-sm text-ink-900 placeholder:text-ink-400 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15"
+          />
+        </div>
+      </FilterGroup>
       <FilterGroup title="Price per night">
         <div className="flex items-center justify-between text-sm">
           <span className="text-ink-500">Up to</span>
@@ -137,6 +156,9 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
       </FilterGroup>
       <FilterGroup title="Popular">
         <CheckRow checked={f.freeCancel} onChange={(v) => setF((p) => ({ ...p, freeCancel: v }))} label="Free cancellation" count={items.filter((i) => i.h.tags.includes("Free cancellation")).length} />
+        {items.some((i) => i.h.tags.includes("Pay at hotel")) && (
+          <CheckRow checked={f.payAtHotel} onChange={(v) => setF((p) => ({ ...p, payAtHotel: v }))} label="Pay at hotel" count={items.filter((i) => i.h.tags.includes("Pay at hotel")).length} />
+        )}
         <CheckRow checked={f.breakfast} onChange={(v) => setF((p) => ({ ...p, breakfast: v }))} label="Breakfast included" count={items.filter((i) => i.h.tags.includes("Breakfast included")).length} />
       </FilterGroup>
       <FilterGroup title="Property type">

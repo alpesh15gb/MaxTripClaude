@@ -48,3 +48,9 @@ export async function feeFor(product: string, channel: "B2C" | "CORPORATE") {
   const fee = Number(channel === "CORPORATE" ? s[`fee.corporate.${product}`] ?? s[`fee.${product}`] : s[`fee.${product}`]) || 0;
   return { fee, gstRate: Number(s["gst.rate"]) || 18 };
 }
+
+/** One line for results pages so the convenience fee is never a surprise at checkout. */
+export async function feeNote(product: string, channel: "B2C" | "CORPORATE") {
+  const { fee } = await feeFor(product, channel);
+  return fee > 0 ? `Includes taxes · ₹${fee.toLocaleString("en-IN")} + GST booking fee at checkout` : "Includes taxes · No convenience fee";
+}

@@ -3,7 +3,10 @@ import Link from "next/link";
 import { ChevronRight, Luggage, Plus } from "lucide-react";
 import { ProductIcon } from "@/components/site/product-icon";
 import { Badge, EmptyState, LinkButton } from "@/components/ui";
-import { requireCustomer } from "@/lib/auth";
+import { currentUser } from "@/lib/auth";
+import { grantedBookingIds } from "@/lib/booking/guest-access";
+import { visitorId } from "@/lib/funnel";
+import { FindBookingForm } from "@/components/booking/find-booking-form";
 import { STATUS_LABEL, STATUS_TONE } from "@/lib/booking/types";
 import { db } from "@/lib/db";
 import { cn, fmtDate, money } from "@/lib/format";
@@ -26,12 +29,18 @@ const PRODUCT_TONE: Record<string, string> = {
 };
 
 export default async function TripsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  const user = await requireCustomer("/trips");
+  const user = await currentUser();
   const sp = await searchParams;
   const tab: Tab = TABS.some((t) => t.key === sp.tab) ? (sp.tab as Tab) : "upcoming";
 
-  const all = await db.booking.findMany({
-    where: { OR: [{ userId: user.id }, { travellerUserId: user.id }] },
+  // Guests see bookings made on this device or found with "Find a booking"; members see all of theirs.
+  const guestIds = user ? [] : await grantedBookingIds();
+  const sid = user ? null : await visitorId();
+  const where = user
+    ? { OR: [{ userId: user.id }, { travellerUserId: user.id }] }
+    : { OR: [...(guestIds.length ? [{ id: { in: guestIds } }] : []), ...(sid ? [{ sessionId: sid, userId: null }] : [])] };
+  const all = !user && !where.OR.length ? [] : await db.booking.findMany({
+    where,
     orderBy: [{ travelDate: "asc" }, { createdAt: "desc" }],
     take: 200,
   });
@@ -54,12 +63,29 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-ink-900 sm:text-3xl">My trips</h1>
-          <p className="mt-1 text-sm text-ink-500">Tickets, vouchers and booking status for {user.name.split(" ")[0]}.</p>
+          <p className="mt-1 text-sm text-ink-500">
+            {user ? <>Tickets, vouchers and booking status for {user.name.split(" ")[0]}.</> : <>Bookings made on this device, and any you look up below.</>}
+          </p>
         </div>
         <LinkButton href="/" variant="secondary" size="sm">
           <Plus className="h-4 w-4" /> Plan a new trip
         </LinkButton>
       </div>
+
+      {!user && (
+        <section className="mt-6 rounded-2xl border border-ink-100 bg-white p-4 shadow-soft sm:p-5">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-base font-bold text-ink-900">Find a booking</h2>
+            <p className="text-sm text-ink-500">
+              Have an account?{" "}
+              <Link href="/login?next=%2Ftrips" className="font-bold text-brand-700 hover:underline">
+                Log in to see all your trips
+              </Link>
+            </p>
+          </div>
+          <FindBookingForm compact />
+        </section>
+      )}
 
       <nav aria-label="Trip status" className="mt-6 flex gap-1 overflow-x-auto rounded-2xl border border-ink-100 bg-white p-1 shadow-soft scrollbar-none sm:inline-flex">
         {TABS.map((t) => (

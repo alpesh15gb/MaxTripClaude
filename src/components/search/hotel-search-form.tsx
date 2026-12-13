@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { BedDouble, CalendarDays, MapPin, Plus, Trash2 } from "lucide-react";
+import { BedDouble, CalendarDays, History, MapPin, Plus, Trash2 } from "lucide-react";
 import { CITY_BY_CODE, searchCities } from "@/lib/providers/mock/data";
 import type { HotelSearch } from "@/lib/providers/types";
 import { hotelSearchQuery, hotelSearchUrl } from "@/lib/search-params";
@@ -10,6 +10,24 @@ import { addDays, cn, fmtDate, nightsBetween, parseDay, toDay } from "@/lib/form
 import { CompactShell, Counter, DateTile, PlacePicker, PopoverTile, SearchButton, plural, type PlaceItem } from "./primitives";
 
 type Room = { adults: number; children: number };
+
+const RECENT_KEY = "mt:recent-hotels";
+function readRecent(): HotelSearch[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => x && typeof x.city === "string" && CITY_BY_CODE[x.city]).slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+function saveRecent(q: HotelSearch) {
+  try {
+    const key = (s: HotelSearch) => `${s.city}-${s.checkIn}-${s.checkOut}`;
+    localStorage.setItem(RECENT_KEY, JSON.stringify([q, ...readRecent().filter((s) => key(s) !== key(q))].slice(0, 5)));
+  } catch {
+    /* storage may be unavailable (private mode) */
+  }
+}
 
 const cityItems = (q: string): PlaceItem[] =>
   searchCities(q, 12).map((c) => ({ key: c.code, title: c.name, subtitle: `${c.state === c.name ? "" : `${c.state}, `}${c.country} · ${c.tagline}`, badge: c.country === "India" ? undefined : c.country }));
@@ -23,6 +41,8 @@ export function HotelSearchForm({ initial, compact }: { initial?: Partial<HotelS
   const [checkOut, setCheckOut] = useState(initial?.checkOut && initial.checkOut > (initial.checkIn ?? today) ? initial.checkOut : toDay(addDays(parseDay(checkIn), 2)));
   const [rooms, setRooms] = useState<Room[]>(initial?.rooms?.length ? initial.rooms.map((r) => ({ adults: r.adults, children: r.children })) : [{ adults: 2, children: 0 }]);
   const [error, setError] = useState<string | null>(null);
+  const [recent, setRecent] = useState<HotelSearch[]>([]);
+  useEffect(() => setRecent(readRecent()), []);
 
   const c = CITY_BY_CODE[city];
   const guests = rooms.reduce((a, r) => a + r.adults + r.children, 0);
@@ -51,6 +71,19 @@ export function HotelSearchForm({ initial, compact }: { initial?: Partial<HotelS
     if (checkOut <= checkIn) return setError("Check-out must be after check-in.");
     setError(null);
     const q: HotelSearch = { city, checkIn, checkOut, rooms, stars: initial?.stars };
+    saveRecent(q);
+    startTransition(() => router.push(hotelSearchUrl(q)));
+  };
+  // A recent search with past dates moves to the same length of stay from next week.
+  const revive = (r: HotelSearch): HotelSearch => {
+    if (r.checkIn >= today) return r;
+    const n = Math.max(1, nightsBetween(r.checkIn, r.checkOut));
+    const ci = toDay(addDays(new Date(), 7));
+    return { ...r, checkIn: ci, checkOut: toDay(addDays(parseDay(ci), n)) };
+  };
+  const goRecent = (r: HotelSearch) => {
+    const q = revive(r);
+    saveRecent(q);
     startTransition(() => router.push(hotelSearchUrl(q)));
   };
 
@@ -165,7 +198,34 @@ export function HotelSearchForm({ initial, compact }: { initial?: Partial<HotelS
       <p className="mb-4 text-sm font-medium text-ink-500">Hotels, resorts and homestays with free cancellation on most stays.</p>
       {tiles}
       {error && <p role="alert" className="mt-3 text-sm font-medium text-rose-600">{error}</p>}
-      <div className="mt-4 flex justify-end">
+      <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
+          {recent.length > 0 && (
+            <>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-500">
+                <History className="h-3.5 w-3.5" aria-hidden />
+                Recent
+              </span>
+              {recent.slice(0, 4).map((r) => {
+                const v = revive(r);
+                return (
+                  <button
+                    key={`${r.city}${r.checkIn}${r.checkOut}`}
+                    type="button"
+                    onClick={() => goRecent(r)}
+                    onPointerEnter={() => prefetchSearch("hotel", hotelSearchQuery(v))}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 text-xs font-semibold text-ink-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
+                  >
+                    {CITY_BY_CODE[r.city]?.name ?? r.city}
+                    <span className="font-medium text-ink-400">
+                      · {fmtDate(v.checkIn, { day: "numeric", month: "short" })} – {fmtDate(v.checkOut, { day: "numeric", month: "short" })}
+                    </span>
+                  </button>
+                );
+              })}
+            </>
+          )}
+        </div>
         <SearchButton pending={pending} className="w-full sm:w-auto sm:min-w-48" onIntent={prefetch}>
           Search hotels
         </SearchButton>

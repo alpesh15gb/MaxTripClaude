@@ -10,7 +10,7 @@ import { Alert, EmptyState, LinkButton } from "@/components/ui";
 import { currentActor } from "@/app/actions/booking";
 import { fmtDate } from "@/lib/format";
 import { track } from "@/lib/funnel";
-import { priceList } from "@/lib/pricing";
+import { feeNote, priceList } from "@/lib/pricing";
 import { SupplierError, type FareOption, type FlightOption, type FlightSearch } from "@/lib/providers";
 import { searchFlights } from "@/lib/search/flights";
 import { SearchProgress } from "@/components/search/search-progress";
@@ -69,9 +69,11 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
   let onward: VFlight[] = [];
   let ret: VFlight[] = [];
   let at = Date.now();
+  let fees: string | undefined;
   try {
     const [res, actor] = await Promise.all([searchFlights(q, { fresh }), currentActor()]);
     at = res.at;
+    fees = await feeNote("FLIGHT", actor.channel);
     const price = async (list: FlightOption[], from: string, to: string) => {
       const fares = list.flatMap((o) => o.fares.map((f) => ({ o, f })));
       const sell = await priceList(
@@ -122,7 +124,7 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
 
   return (
     <>
-      <PriceFreshness at={at} count={onward.length + ret.length} refreshHref={refreshHref} />
+      <PriceFreshness at={at} count={onward.length + ret.length} refreshHref={refreshHref} feeNote={fees} />
       <Suspense fallback={<DateStripSkeleton />}>
         <DateStrip q={q} currentMin={cheapest} />
       </Suspense>

@@ -20,6 +20,7 @@ import {
   type Actor,
 } from "@/lib/booking/service";
 import type { CheckoutInput } from "@/lib/booking/types";
+import { allowLookup, findGuestBooking, grantGuestAccess, hasGuestAccess, lookupClient } from "@/lib/booking/guest-access";
 import { SupplierError } from "@/lib/providers/types";
 
 export type ActionState = { error?: string; ok?: boolean; message?: string } | undefined;
@@ -42,14 +43,15 @@ export async function currentActor(): Promise<Actor> {
 }
 
 /** A shopper can only see/act on bookings they created (same browser, same account, or same company). */
-export async function canAccessBooking(b: Pick<Booking, "sessionId" | "userId" | "companyId" | "travellerUserId">) {
+export async function canAccessBooking(b: Pick<Booking, "id" | "sessionId" | "userId" | "companyId" | "travellerUserId">) {
   const user = await currentUser();
   if (user?.role === "ADMIN") return true;
   const sid = await visitorId();
   if (b.sessionId && sid && b.sessionId === sid) return true;
   if (user && (b.userId === user.id || b.travellerUserId === user.id)) return true;
   if (user && b.companyId && user.companyId === b.companyId && ["CORP_ADMIN", "CORP_APPROVER"].includes(user.role)) return true;
-  return false;
+  // Found through "Find a booking" with its reference and contact email or mobile.
+  return hasGuestAccess(b.id);
 }
 
 function friendly(e: unknown) {
@@ -144,4 +146,18 @@ export async function retryPaymentAction(fd: FormData) {
   if (!b || !(await canAccessBooking(b))) redirect("/");
   const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1" });
   redirect(out.kind === "redirect" ? out.url : `/booking/${bookingId}`);
+}
+
+/** "Find a booking": booking reference + the email or mobile it was booked with. */
+export type FindBookingState = { error?: string; fields?: { ref: string; contact: string } } | undefined;
+export async function findBookingAction(_prev: FindBookingState, fd: FormData): Promise<FindBookingState> {
+  const ref = String(fd.get("ref") ?? "").slice(0, 40);
+  const contact = String(fd.get("contact") ?? "").slice(0, 120);
+  const fields = { ref, contact };
+  if (!ref.trim() || !contact.trim()) return { error: "Enter your booking reference and the email or mobile you booked with.", fields };
+  if (!allowLookup(await lookupClient())) return { error: "Too many tries. Please wait a few minutes and try again.", fields };
+  const b = await findGuestBooking(ref, contact);
+  if (!b) return { error: "We couldn't find a booking with those details. Check the reference on your confirmation email or ticket.", fields };
+  await grantGuestAccess(b.id);
+  redirect(b.status === "PAYMENT_FAILED" ? `/checkout/${b.id}` : `/booking/${b.id}`);
 }

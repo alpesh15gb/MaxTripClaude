@@ -8,7 +8,7 @@ import { RefreshCw } from "lucide-react";
  * a few minutes old (or the tab sat open) the shopper gets a one-tap refresh. Prices are re-checked with
  * the airline or hotel before payment either way.
  */
-export function PriceFreshness({ at, count, noun = "flight", refreshHref }: { at: number; count?: number; noun?: string; refreshHref: string }) {
+export function PriceFreshness({ at, count, noun = "flight", refreshHref, feeNote }: { at: number; count?: number; noun?: string; refreshHref: string; feeNote?: string }) {
   const [now, setNow] = useState(at);
   useEffect(() => {
     setNow(Date.now());
@@ -29,6 +29,12 @@ export function PriceFreshness({ at, count, noun = "flight", refreshHref }: { at
         </>
       )}
       <span>{mins < 1 ? "Prices updated just now" : `Prices updated ${mins} min ago`}</span>
+      {feeNote && (
+        <>
+          <span aria-hidden className="text-ink-300">·</span>
+          <span>{feeNote}</span>
+        </>
+      )}
       {mins >= 2 && (
         <Link
           href={refreshHref}
