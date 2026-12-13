@@ -119,7 +119,7 @@ export default async function Home() {
             { icon: <Zap className="h-4 w-4" />, t: "Instant confirmation", s: "E-tickets in seconds" },
             { icon: <ReceiptText className="h-4 w-4" />, t: "No hidden charges", s: "Taxes & fees shown upfront" },
             { icon: <Lock className="h-4 w-4" />, t: "Secure payments", s: "Powered by PayGlocal" },
-            { icon: <Headset className="h-4 w-4" />, t: "24x7 support", s: "Real people, real fast" },
+            { icon: <Headset className="h-4 w-4" />, t: "Real travel desk", s: "Secunderabad, 9 AM–9 PM" },
           ].map((x) => (
             <li key={x.t} className="flex items-center gap-3 rounded-2xl bg-white/70 px-3 py-3 ring-1 ring-ink-100">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">{x.icon}</span>
@@ -244,7 +244,7 @@ export default async function Home() {
             { icon: <ReceiptText className="h-5 w-5" />, t: "The price you see is the price you pay", s: "Every tax and fee is shown before you pay. No surprises at the last step." },
             { icon: <Zap className="h-5 w-5" />, t: "Fast, live inventory", s: "Fares and rooms come straight from airlines and hotels, so what you book is really available." },
             { icon: <BadgeCheck className="h-5 w-5" />, t: "Easy changes & refunds", s: "Cancel or change from My trips. Refunds go back to your original payment method." },
-            { icon: <Headset className="h-5 w-5" />, t: "Humans on call, 24x7", s: "Stuck at the airport at 2 AM? Our travel experts pick up, every time." },
+            { icon: <Headset className="h-5 w-5" />, t: "People you can call or visit", s: "Our desk in Ramgopalpet, Secunderabad picks up from 9 AM to 9 PM, all 7 days." },
           ].map((x) => (
             <li key={x.t} className="rounded-2xl border border-ink-100 bg-white p-6 shadow-soft">
               <span className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-glow">{x.icon}</span>
@@ -296,11 +296,11 @@ export default async function Home() {
       <section className="container-page mt-16" aria-label="MaxTravel in numbers">
         <ul className="grid grid-cols-2 divide-ink-100 rounded-3xl border border-ink-100 bg-white shadow-soft sm:grid-cols-4 sm:divide-x">
           {[
-            // Factual product promises. Swap in real figures (ratings, traveller count) once MaxTravel has them.
+            // Factual product promises. The rating is Max Travel's Google listing as of Dec 2026; update it as reviews grow.
             { v: "4-in-1", s: "Flights, hotels, cabs & insurance" },
             { v: "₹0", s: "Hidden charges at checkout" },
             { v: "GST", s: "Invoices for every booking" },
-            { v: "24x7", s: "Support on call & chat" },
+            { v: "5.0★", s: "Google rating for our Secunderabad desk" },
           ].map((x) => (
             <li key={x.s} className="px-5 py-6 text-center">
               <p className="inline-flex items-center gap-1.5 text-2xl font-extrabold tracking-tight text-ink-900 sm:text-3xl">

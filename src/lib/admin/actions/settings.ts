@@ -6,7 +6,7 @@ import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 export type FormState = { ok?: boolean; message?: string; errors?: Record<string, string> } | null;
 
 const Schema = z.object({
-  phone: z.string().trim().regex(/^\+?[0-9][0-9\s-]{8,17}$/, "Enter a phone number, e.g. +91 80 4718 2200"),
+  phone: z.string().trim().regex(/^\+?[0-9][0-9\s-]{8,17}$/, "Enter a phone number, e.g. +91 70950 18018"),
   email: z.string().trim().toLowerCase().email("Enter a valid email address"),
 });
 

@@ -156,7 +156,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
 
           <section className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
             <h2 className="font-bold text-ink-900">Manage booking</h2>
-            <p className="mt-1 text-sm text-ink-500">Need to change dates, cancel or add something? Our travel experts are available 24x7.</p>
+            <p className="mt-1 text-sm text-ink-500">Need to change dates, cancel or add something? Call or write to our Secunderabad desk, open 9 AM to 9 PM every day.</p>
             <div className="mt-4 grid gap-2">
               <a href={`tel:${settings["brand.supportPhone"].replace(/\s/g, "")}`} className="flex min-h-11 items-center gap-3 rounded-xl bg-ink-50 px-3 text-sm font-semibold text-ink-800 transition hover:bg-ink-100">
                 <Headset className="h-4 w-4 text-brand-600" /> {settings["brand.supportPhone"]}

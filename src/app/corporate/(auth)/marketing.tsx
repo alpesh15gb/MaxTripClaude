@@ -31,7 +31,7 @@ export function MarketingPanel() {
         </ul>
       </div>
       <p className="relative flex items-center gap-2 text-sm text-white/60">
-        <BadgeCheck className="h-4 w-4 text-emerald-300" /> Dedicated account manager · 24x7 travel desk
+        <BadgeCheck className="h-4 w-4 text-emerald-300" /> Dedicated account manager · Travel desk 9 AM–9 PM daily
       </p>
     </div>
   );

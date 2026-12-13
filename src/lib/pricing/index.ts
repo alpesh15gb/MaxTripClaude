@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { db } from "@/lib/db";
 import { markupFor, pickRule, type PricingContext } from "./engine";
+import { BRAND, LEGACY_PLACEHOLDERS } from "@/lib/brand";
 
 export * from "./engine";
 
@@ -13,14 +14,15 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   "fee.corporate.FLIGHT": "99",
   "fee.corporate.HOTEL": "99",
   "gst.rate": "18",
-  "brand.supportPhone": "+91 80 4718 2200",
-  "brand.supportEmail": "care@maxtravel.in",
+  "brand.supportPhone": BRAND.phone,
+  "brand.supportEmail": BRAND.email,
 };
 
 export async function getSettings() {
   const rows = await db.setting.findMany();
   const map = { ...SETTING_DEFAULTS };
-  for (const r of rows) map[r.key] = r.value;
+  // Skip demo contact details saved before the real ones were known, so the defaults show through.
+  for (const r of rows) if (!LEGACY_PLACEHOLDERS.has(r.value)) map[r.key] = r.value;
   return map;
 }
 

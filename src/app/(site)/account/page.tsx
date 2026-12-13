@@ -75,7 +75,7 @@ export default async function AccountPage() {
         <Row href="/trips" icon={<Luggage className="h-5 w-5" />} title="My trips" sub="Tickets, vouchers, cancellations and refunds" />
         {corporate && <Row href="/corporate" icon={<Briefcase className="h-5 w-5" />} title="Corporate portal" sub="Company bookings, approvals and billing" />}
         {user.role === "ADMIN" && <Row href="/admin" icon={<LayoutDashboard className="h-5 w-5" />} title="Admin panel" sub="Bookings, funnel, promo codes and margins" />}
-        <Row href={`tel:${(settings["brand.supportPhone"] ?? "").replace(/\s/g, "")}`} icon={<Headset className="h-5 w-5" />} title="24x7 support" sub={settings["brand.supportPhone"]} />
+        <Row href={`tel:${(settings["brand.supportPhone"] ?? "").replace(/\s/g, "")}`} icon={<Headset className="h-5 w-5" />} title="Call support · 9 AM–9 PM" sub={settings["brand.supportPhone"]} />
         <div className="flex items-center gap-4 p-5 text-sm text-ink-500">
           <ShieldCheck className="h-5 w-5 text-emerald-600" aria-hidden />
           Payments are processed securely by PayGlocal. MaxTravel never stores your card details.

@@ -21,7 +21,7 @@ export function ProductHero({ eyebrow, title, sub, children, icon }: { eyebrow: 
           <li className="flex items-center gap-2"><BadgeCheck className="h-4 w-4 text-accent-300" /> No hidden charges</li>
           <li className="flex items-center gap-2"><Zap className="h-4 w-4 text-accent-300" /> Instant confirmation</li>
           <li className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-accent-300" /> Secure payments</li>
-          <li className="flex items-center gap-2"><Headset className="h-4 w-4 text-accent-300" /> 24x7 support</li>
+          <li className="flex items-center gap-2"><Headset className="h-4 w-4 text-accent-300" /> Support 9 AM–9 PM daily</li>
         </ul>
       </div>
     </section>

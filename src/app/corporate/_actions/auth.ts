@@ -21,9 +21,9 @@ export async function corporateLoginAction(_: LoginState, fd: FormData): Promise
     return { error: "This account isn't linked to a company. Use the MaxTravel customer login instead, or ask your travel admin to add you.", email };
   }
   const company = await db.company.findUnique({ where: { id: user.companyId } });
-  if (!company) return { error: "We couldn't find your company account. Please contact business@maxtravel.in.", email };
+  if (!company) return { error: "We couldn't find your company account. Please contact max@maxtravel.us.", email };
   if (company.status === "PENDING") return { error: "Your company is being verified by MaxTravel. We'll email you once it's approved.", email };
-  if (company.status !== "ACTIVE") return { error: "Your company's account is suspended. Please contact business@maxtravel.in to restore access.", email };
+  if (company.status !== "ACTIVE") return { error: "Your company's account is suspended. Please contact max@maxtravel.us to restore access.", email };
   await createSession({ uid: user.id, role: user.role as Role, cid: user.companyId });
   redirect("/corporate");
 }

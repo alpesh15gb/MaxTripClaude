@@ -10,18 +10,23 @@ import { PrintButton } from "@/components/booking/print-button";
 import { amountInWords } from "@/components/booking/amount-in-words";
 import { EmptyState, LinkButton } from "@/components/ui";
 import { fmtDate, money2, round2, safeJson } from "@/lib/format";
+import { BRAND } from "@/lib/brand";
+import { getSettings } from "@/lib/pricing";
 
 export const metadata: Metadata = { title: "Tax invoice", robots: { index: false } };
 
-// NOTE: SAMPLE legal details for the demo. Replace with MaxTravel's registered name, GSTIN, PAN, CIN and address before go-live.
+// Seller details come from Max Travel's public listing (see src/lib/brand.ts). GSTIN, PAN and the
+// registered legal name aren't public, so they print only once set in the environment; until then
+// this is issued as a plain invoice rather than a GST tax invoice.
 const SELLER = {
-  name: "MaxTravel Holidays Pvt Ltd",
-  gstin: "29AAMCM0000A1Z1", // sample placeholder, not a real GSTIN
-  pan: "AAMCM0000A", // sample placeholder
-  address: ["Registered office address (placeholder)", "MG Road, Bengaluru, Karnataka 560001"],
-  state: "Karnataka",
-  stateCode: "29",
-  email: "accounts@maxtravel.in",
+  name: process.env.SELLER_LEGAL_NAME?.trim() || BRAND.name,
+  tradeName: BRAND.name,
+  gstin: process.env.SELLER_GSTIN?.trim().toUpperCase() || undefined,
+  pan: process.env.SELLER_PAN?.trim().toUpperCase() || undefined,
+  address: [...BRAND.address],
+  state: BRAND.state,
+  stateCode: process.env.SELLER_GSTIN?.trim().slice(0, 2) || BRAND.stateCode,
+  phone: BRAND.phone,
 };
 
 const STATE_BY_CODE: Record<string, string> = {
@@ -42,10 +47,13 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const b = await getBooking(id);
   if (!b || !(await canAccessBooking(b))) notFound();
+  const settings = await getSettings();
+  const supportPhone = settings["brand.supportPhone"];
+  const supportEmail = settings["brand.supportEmail"];
   if (!b.invoiceNo) {
     return (
       <div className="container-page py-16">
-        <EmptyState icon={<FileText className="h-6 w-6" />} title="Invoice not available yet" body="Your GST invoice is generated as soon as the booking is confirmed." action={<LinkButton href={`/booking/${b.id}`} variant="secondary">Back to booking</LinkButton>} />
+        <EmptyState icon={<FileText className="h-6 w-6" />} title="Invoice not available yet" body="Your invoice is generated as soon as the booking is confirmed." action={<LinkButton href={`/booking/${b.id}`} variant="secondary">Back to booking</LinkButton>} />
       </div>
     );
   }
@@ -104,19 +112,25 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               <LogoImage tagline className="mb-3 h-11" />
               <div>
                 <p className="text-lg font-extrabold text-ink-900">{SELLER.name}</p>
+                {SELLER.name !== SELLER.tradeName && <p className="text-ink-600">Trading as {SELLER.tradeName}</p>}
                 {SELLER.address.map((l) => (
                   <p key={l} className="text-ink-600">
                     {l}
                   </p>
                 ))}
+                {SELLER.gstin && (
+                  <p className="text-ink-600">
+                    GSTIN <span className="font-mono font-semibold text-ink-900">{SELLER.gstin}</span>
+                    {SELLER.pan && <> · PAN {SELLER.pan}</>}
+                  </p>
+                )}
                 <p className="text-ink-600">
-                  GSTIN <span className="font-mono font-semibold text-ink-900">{SELLER.gstin}</span> · PAN {SELLER.pan}
+                  {supportPhone} · {supportEmail}
                 </p>
-                <p className="text-ink-600">{SELLER.email}</p>
               </div>
             </div>
             <div className="sm:text-right">
-              <p className="text-2xl font-extrabold tracking-tight text-ink-900">TAX INVOICE</p>
+              <p className="text-2xl font-extrabold tracking-tight text-ink-900">{SELLER.gstin ? "TAX INVOICE" : "INVOICE"}</p>
               <p className="text-xs font-semibold uppercase tracking-wider text-ink-500">Original for recipient</p>
               <dl className="mt-3 grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 sm:justify-end">
                 <dt className="text-ink-500">Invoice no.</dt>
@@ -282,7 +296,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
 
           <div className="mt-8 border-t border-dashed border-ink-200 pt-4 text-[11px] text-ink-500">
             <p>Whether tax is payable on reverse charge: No. GST on the travel component is charged by the airline / hotel / partner on their own invoice where applicable.</p>
-            <p className="mt-1">This is a computer-generated invoice and does not require a signature. For queries write to {SELLER.email} quoting {b.invoiceNo}.</p>
+            <p className="mt-1">This is a computer-generated invoice and does not require a signature. For queries call {supportPhone} or write to {supportEmail} quoting {b.invoiceNo}.</p>
           </div>
         </article>
       </div>

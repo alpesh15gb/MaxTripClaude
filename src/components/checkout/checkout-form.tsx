@@ -558,7 +558,7 @@ export function CheckoutForm(props: {
             <Zap className="h-5 w-5 text-accent-500" /> Instant confirmation
           </li>
           <li className="flex flex-col items-center gap-1.5 rounded-xl bg-white p-3 ring-1 ring-ink-100">
-            <Headset className="h-5 w-5 text-brand-600" /> 24x7 support
+            <Headset className="h-5 w-5 text-brand-600" /> Help 9 AM–9 PM
           </li>
         </ul>
       </aside>
