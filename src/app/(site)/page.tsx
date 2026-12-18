@@ -138,7 +138,7 @@ export default async function Home() {
       {promos.length > 0 && (
         <section className="container-page mt-16" aria-labelledby="offers">
           <SectionTitle eyebrow="Offers for you" title={<span id="offers">Save more on every trip</span>} sub="Copy a code and apply it at checkout." />
-          <ul className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-px-4 px-4 pb-3 scrollbar-none sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:-mx-8 lg:scroll-px-8 lg:px-8">
+          <ul className="relative -mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-px-4 px-4 pb-3 scrollbar-none sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:-mx-8 lg:scroll-px-8 lg:px-8">
             {promos.map((p, i) => (
               <li key={p.id} className="w-[78%] max-w-72 shrink-0 snap-start sm:w-64">
                 <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft">

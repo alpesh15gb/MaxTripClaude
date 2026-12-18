@@ -15,6 +15,7 @@ import type { CheckoutInput, Itinerary, SelectedAddon, Traveller } from "./types
 import { needsApproval, policyViolations } from "./policy";
 import { rematchPriceIds, shownNet } from "@/lib/search/flights";
 import { coverSearchFor, defaultAges, priceCover, type FlightCover } from "./flight-cover";
+import { checkSeats, SeatError, seatMapsFor, seatsByTraveller } from "./seats";
 
 export interface Actor {
   userId?: string | null;
@@ -118,24 +119,63 @@ const sessionEnd = (seconds: number) => new Date(Date.now() + Math.min(3600, Mat
 async function renewFlightHold(b: Booking, it: Extract<Itinerary, { kind: "FLIGHT" }>) {
   if (!it.sessionExpiresAt || Date.parse(it.sessionExpiresAt) > Date.now() + 30_000) return;
   const { r, priceIds } = await reviewFlight(it.search, it.priceIds);
-  const next: Itinerary = { ...it, priceIds, option: r.option, fare: { ...r.fare, total: r.total }, sessionExpiresAt: sessionEnd(r.sessionSeconds) };
+  const next: Itinerary = { ...it, priceIds, option: r.option, fare: { ...r.fare, total: r.total }, seatSelection: r.seatSelection, sessionExpiresAt: sessionEnd(r.sessionSeconds) };
+  // Picked seats are held against the old review: check them again on the new one.
+  const seats = await recheckSeats(b, r.supplierRef, next);
+  const seatPatch = seats ? { addons: JSON.stringify(seats.addons), travellers: JSON.stringify(seats.travellers) } : {};
+  const seatNote = seats?.dropped.length
+    ? ` ${seats.dropped.length > 1 ? `Seats ${seats.dropped.join(", ")} were` : `Seat ${seats.dropped[0]} was`} taken in the meantime, so we removed ${seats.dropped.length > 1 ? "them" : "it"}. You can pick another seat or carry on without one.`
+    : "";
   if (Math.abs(r.total - b.supplierFare) < 1) {
-    await db.booking.update({ where: { id: b.id }, data: { supplierRef: r.supplierRef, supplierItemId: priceIds.join(","), itinerary: JSON.stringify(next) } });
+    const seatsMoved = !!seats && Math.abs(seats.addonsTotal - b.addonsTotal) >= 1;
+    const totals = seatsMoved ? await recompute(b, { addonsTotal: seats!.addonsTotal }) : {};
+    await db.booking.update({ where: { id: b.id }, data: { supplierRef: r.supplierRef, supplierItemId: priceIds.join(","), itinerary: JSON.stringify(next), ...seatPatch, ...totals } });
+    if (seatNote) throw new BookingError(seatNote.trim(), "SEAT");
+    if (seatsMoved) throw new BookingError("The airline changed the price of the seats you picked. Please check the new total and pay again.", "FARE_CHANGED");
     return;
   }
   const rule = b.markupRuleId ? await db.markupRule.findUnique({ where: { id: b.markupRuleId } }) : null;
   const markup = rule ? markupFor(r.total, rule) : b.markup;
   next.priceChanged = { from: b.supplierFare, to: r.total };
-  const totals = await recompute({ ...b, supplierFare: r.total, markup });
+  const totals = await recompute({ ...b, supplierFare: r.total, markup }, seats ? { addonsTotal: seats.addonsTotal } : {});
   await db.booking.update({
     where: { id: b.id },
-    data: { supplierRef: r.supplierRef, supplierItemId: priceIds.join(","), itinerary: JSON.stringify(next), supplierFare: r.total, markup, ...totals },
+    data: { supplierRef: r.supplierRef, supplierItemId: priceIds.join(","), itinerary: JSON.stringify(next), supplierFare: r.total, markup, ...seatPatch, ...totals },
   });
   const diff = r.total - b.supplierFare;
   throw new BookingError(
-    `The airline ${diff > 0 ? "raised" : "lowered"} this fare by ${money(Math.abs(diff))} since you picked it. Please check the new total and pay again.`,
+    `The airline ${diff > 0 ? "raised" : "lowered"} this fare by ${money(Math.abs(diff))} since you picked it. Please check the new total and pay again.${seatNote}`,
     "FARE_CHANGED",
   );
+}
+
+/**
+ * After a new review, keeps the seats that are still free on the new seat map and drops the rest.
+ * Returns null when no seats were picked. If the seat map can't be read, all seats are dropped so the
+ * airline booking can't fail on a seat (the traveller still gets a free seat at check-in).
+ */
+async function recheckSeats(b: Booking, supplierRef: string, it: Extract<Itinerary, { kind: "FLIGHT" }>) {
+  const addons = safeJson<SelectedAddon[]>(b.addons, []);
+  const picked = addons.filter((a) => a.type === "seat");
+  if (!picked.length) return null;
+  const travellers = safeJson<Traveller[]>(b.travellers, []);
+  const maps = it.seatSelection ? await seatMapsFor(supplierRef, it.option, { fresh: true }).catch(() => []) : [];
+  const kept: SelectedAddon[] = [];
+  const dropped: string[] = [];
+  for (const p of picked) {
+    try {
+      kept.push(...checkSeats(travellers, [...kept, p], maps).slice(-1));
+    } catch {
+      dropped.push(p.code);
+    }
+  }
+  const next = [...addons.filter((a) => a.type !== "seat"), ...kept];
+  return {
+    addons: next,
+    travellers: travellers.map((t, i) => ({ ...t, seats: seatsByTraveller(next, i) })),
+    addonsTotal: next.reduce((a, x) => a + x.amount, 0),
+    dropped,
+  };
 }
 
 export async function createFlightDraft(actor: Actor, search: FlightSearch, pickedIds: string[]) {
@@ -155,6 +195,7 @@ export async function createFlightDraft(actor: Actor, search: FlightSearch, pick
     priceIds,
     addons: r.addons,
     requires: r.requires,
+    seatSelection: r.seatSelection,
     priceChanged: r.priceChanged && r.oldTotal ? { from: r.oldTotal, to: r.total } : undefined,
     sessionExpiresAt: sessionEnd(r.sessionSeconds),
   };
@@ -293,9 +334,21 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
     addons = input.addons
       .map((a) => {
         const o = offered.find((x) => x.code === a.code && x.type === a.type);
-        return o ? { traveller: a.traveller, type: o.type, code: o.code, label: o.label, amount: o.amount } : null;
+        return o ? ({ traveller: a.traveller, type: o.type, code: o.code, label: o.label, amount: o.amount } as SelectedAddon) : null;
       })
       .filter((x): x is SelectedAddon => !!x);
+    // Seats: checked against the airline's seat map, at the airline's price.
+    const seatPicks = input.addons.filter((a) => a.type === "seat");
+    if (seatPicks.length) {
+      if (!it.seatSelection) throw new BookingError("Seat selection isn't available on this fare. You'll get a seat at check-in.", "SEAT");
+      try {
+        const maps = await seatMapsFor(b.supplierRef ?? "", it.option);
+        addons.push(...checkSeats(input.travellers, seatPicks, maps));
+      } catch (e) {
+        if (e instanceof SeatError) throw new BookingError(e.message, "SEAT");
+        throw new BookingError("We couldn't check the seats with the airline just now. Please try again, or continue without seats.", "SEAT");
+      }
+    }
   }
   const travellers: Traveller[] = input.travellers.map((t, i) => ({
     ...t,
@@ -303,6 +356,7 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
     lastName: t.lastName.trim(),
     baggage: addons.find((a) => a.traveller === i && a.type === "baggage")?.code,
     meal: addons.find((a) => a.traveller === i && a.type === "meal")?.code,
+    seats: seatsByTraveller(addons, i),
   }));
   const addonsTotal = addons.reduce((a, x) => a + x.amount, 0);
   // Travel insurance with the flight: priced again for the real travellers' ages.

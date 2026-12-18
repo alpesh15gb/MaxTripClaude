@@ -177,7 +177,7 @@ export function FareOptions({
   return (
     <div>
       <p className="mb-2.5 px-1 text-xs font-bold uppercase tracking-wider text-ink-500">Choose your fare</p>
-      <ul className="-mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-1 scrollbar-none sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
+      <ul className="relative -mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-1 scrollbar-none sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
         {f.fares.map((fare, i) => (
           <li key={fare.id} className="w-[78%] shrink-0 snap-start sm:w-auto">
             <div className={cn("flex h-full flex-col rounded-xl border bg-white p-4", i === 0 ? "border-ink-200" : "border-ink-100")}>

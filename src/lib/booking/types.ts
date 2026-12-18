@@ -22,6 +22,8 @@ export type Itinerary =
       priceIds: string[];
       addons: { baggage: AddonItem[]; meals: AddonItem[] };
       requires: { passport: boolean; dob: boolean; gst: boolean };
+      /** The airline lets travellers pick seats on this fare. */
+      seatSelection?: boolean;
       priceChanged?: { from: number; to: number };
       /** When the supplier's hold on this fare (TripJack review session) runs out. */
       sessionExpiresAt?: string;
@@ -38,10 +40,12 @@ export interface CabNotes {
 
 export interface SelectedAddon {
   traveller: number;
-  type: "baggage" | "meal";
+  type: "baggage" | "meal" | "seat";
   code: string;
   label: string;
   amount: number;
+  /** Seats only: the flight segment the seat is on. */
+  segmentId?: string;
 }
 
 export type Traveller = BookTraveller & { employeeId?: string };

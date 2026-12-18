@@ -6,6 +6,7 @@ import { addDays, parseDay, toDay } from "@/lib/format";
 import { flights, supplierMode, type FlightOption, type FlightSearch, type FlightSearchResult } from "@/lib/providers";
 import { enqueue } from "./background";
 import { useSearchStore } from "./store";
+import { recordFareDay } from "./fare-calendar";
 
 useSearchStore();
 
@@ -62,6 +63,7 @@ async function supplierSearch(q: FlightSearch) {
   const t0 = Date.now();
   const res = await flights().search(q);
   remember(res);
+  void recordFareDay(q, res);
   const ms = Date.now() - t0;
   if (supplierMode() === "TRIPJACK") console.info(`[search] flights ${q.from}-${q.to} ${q.date}${q.returnDate ? "/" + q.returnDate : ""} ${ms}ms ${res.onward.length + res.return.length} options`);
   return res;

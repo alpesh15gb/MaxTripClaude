@@ -11,6 +11,8 @@ import type {
   FlightReview,
   FlightSearch,
   FlightSegment,
+  Seat,
+  SegmentSeatMap,
 } from "../types";
 import { SupplierError } from "../types";
 
@@ -55,6 +57,58 @@ const FARE_LABEL: Record<string, string> = {
   STUDENT: "Student",
   SENIOR_CITIZEN: "Senior Citizen",
 };
+
+interface TjSeatMap {
+  sData?: { row?: number; column?: number };
+  sInfo?: {
+    seatNo?: string;
+    code?: string;
+    amount?: number;
+    isBooked?: boolean;
+    isLegroom?: boolean;
+    isAisle?: boolean;
+    seatPosition?: { row?: number; column?: number };
+  }[];
+}
+
+/** Seat "12C" → row 12, letter C (the 3rd letter, skipping I as airlines do). */
+const LETTERS = "ABCDEFGHJKLMNOPQRSTUVWXYZ";
+function seatParts(no: string) {
+  const m = /^(\d+)\s*([A-Z])$/i.exec(no.trim());
+  return m ? { row: Number(m[1]), col: LETTERS.indexOf(m[2].toUpperCase()) + 1 } : null;
+}
+
+export function mapSeatMap(s: FlightSegment, m: TjSeatMap): SegmentSeatMap {
+  const seats: Seat[] = (m.sInfo ?? [])
+    .map((x) => {
+      const seatNo = String(x.seatNo ?? x.code ?? "").trim();
+      const parts = seatParts(seatNo);
+      const row = x.seatPosition?.row ?? parts?.row;
+      const col = x.seatPosition?.column ?? parts?.col;
+      if (!seatNo || !row || !col) return null;
+      return {
+        code: String(x.code ?? seatNo),
+        seatNo,
+        row,
+        col,
+        amount: Math.max(0, Math.round(Number(x.amount) || 0)),
+        booked: !!x.isBooked,
+        legroom: !!x.isLegroom,
+        aisle: !!x.isAisle,
+      } satisfies Seat;
+    })
+    .filter((x): x is Seat => !!x);
+  return {
+    segmentId: s.id,
+    flightNo: s.flightNo,
+    from: s.from,
+    to: s.to,
+    aircraft: s.aircraft,
+    rows: Math.max(m.sData?.row ?? 0, ...seats.map((x) => x.row)),
+    cols: Math.max(m.sData?.column ?? 0, ...seats.map((x) => x.col)),
+    seats,
+  };
+}
 
 function mapSeg(s: TjSeg): FlightSegment {
   return {
@@ -144,7 +198,7 @@ export const tripjackFlights: FlightProvider = {
       tripInfos: TjTrip[];
       totalPriceInfo: { totalFareDetail: { fC: { TF: number; BF: number; TAF: number } } };
       alerts?: { type: string; oldFare?: number; newFare?: number }[];
-      conditions?: { st?: number; pcs?: { pm?: boolean }; dob?: { adobr?: boolean }; gst?: { gstappl?: boolean; igm?: boolean } };
+      conditions?: { st?: number; isa?: boolean; pcs?: { pm?: boolean }; dob?: { adobr?: boolean }; gst?: { gstappl?: boolean; igm?: boolean } };
     }>("/fms/v1/review", { priceIds });
     const segs = res.tripInfos.flatMap((t) => t.sI);
     const fq: FlightSearch = q ?? { from: segs[0].da.code, to: segs[segs.length - 1].aa.code, date: segs[0].dt.slice(0, 10), pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" };
@@ -169,6 +223,7 @@ export const tripjackFlights: FlightProvider = {
         dob: !!res.conditions?.dob?.adobr,
         gst: !!res.conditions?.gst?.igm,
       },
+      seatSelection: !!res.conditions?.isa,
     };
     return review;
   },
@@ -188,6 +243,7 @@ export const tripjackFlights: FlightProvider = {
         pNat: t.nationality,
         ssrBaggageInfos: t.baggage ? [{ key: (r.extra?.firstSegmentId as string) ?? "", code: t.baggage }] : undefined,
         ssrMealInfos: t.meal ? [{ key: (r.extra?.firstSegmentId as string) ?? "", code: t.meal }] : undefined,
+        ssrSeatInfos: t.seats?.length ? t.seats.map((x) => ({ key: x.segmentId, code: x.code })) : undefined,
       })),
       gstInfo: r.gst ? { gstNumber: r.gst.number, registeredName: r.gst.name, email: r.gst.email, mobile: r.gst.phone, address: r.gst.address } : undefined,
       deliveryInfo: { emails: [r.contact.email], contacts: [r.contact.phone] },
@@ -207,6 +263,15 @@ export const tripjackFlights: FlightProvider = {
       await new Promise((res) => setTimeout(res, 2500));
     }
     return { ok: true, supplierRef: r.supplierRef, status: "PENDING", message: "Ticketing in progress" };
+  },
+
+  async seatMap(supplierRef, option) {
+    const res = await tj<{ tripSeatMap?: { tripSeat?: Record<string, TjSeatMap> } }>("/fms/v1/seat", { bookingId: supplierRef });
+    const bySeg = res.tripSeatMap?.tripSeat ?? {};
+    return option.segments.flatMap((s) => {
+      const m = bySeg[s.id];
+      return m?.sInfo?.length ? [mapSeatMap(s, m)] : [];
+    });
   },
 
   async cancel(supplierRef) {

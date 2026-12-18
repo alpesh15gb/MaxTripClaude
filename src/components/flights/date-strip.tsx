@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ScrollToActive } from "./scroll-to-active";
+import { CalendarJump } from "./calendar-jump";
 import { currentActor } from "@/app/actions/booking";
 import { addDays, cn, fmtDate, money, parseDay, toDay } from "@/lib/format";
 import { priceList } from "@/lib/pricing";
@@ -50,7 +51,8 @@ export async function DateStrip({ q, currentMin }: { q: FlightSearch; currentMin
   const delta = (d: string) => Math.round((parseDay(d).getTime() - parseDay(q.date).getTime()) / 86400000);
 
   return (
-    <nav aria-label="Fares on nearby dates" className="mt-4 overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft">
+    <div className="mt-4 flex items-stretch gap-2">
+    <nav aria-label="Fares on nearby dates" className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft">
       <ScrollToActive className="relative flex overflow-x-auto scrollbar-none">
         {days.map((d) => {
           const p = prices.get(d);
@@ -74,6 +76,8 @@ export async function DateStrip({ q, currentMin }: { q: FlightSearch; currentMin
         })}
       </ScrollToActive>
     </nav>
+    <CalendarJump q={q} />
+    </div>
   );
 }
 

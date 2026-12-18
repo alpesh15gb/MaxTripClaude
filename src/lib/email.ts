@@ -35,6 +35,10 @@ export async function sendBookingConfirmation(bookingId: string) {
     ["Booking ref", b.ref],
     ...(b.pnr ? ([[b.product === "FLIGHT" ? "PNR" : "Confirmation no.", b.pnr]] as [string, string][]) : []),
     ["Trip", `${b.title}${b.travelDate ? ` · ${fmtDate(b.travelDate)}` : ""}`],
+    ...(() => {
+      const seats = (JSON.parse(b.addons || "[]") as { type: string; label: string }[]).filter((a) => a.type === "seat").map((a) => a.label.replace(/^Seat /, ""));
+      return seats.length ? ([["Seats", seats.join(", ")]] as [string, string][]) : [];
+    })(),
     ...(b.insuranceTotal > 0 && b.insurance
       ? ([[
           "Travel insurance",

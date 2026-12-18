@@ -391,7 +391,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 }
                 v={money2(b.markup)}
               />
-              {b.addonsTotal > 0 && <Row k="Add-ons (baggage, meals)" v={money2(b.addonsTotal)} />}
+              {b.addonsTotal > 0 && <Row k="Add-ons (baggage, meals, seats)" v={money2(b.addonsTotal)} />}
               {b.insuranceTotal > 0 && (
                 <Row
                   k={(() => {

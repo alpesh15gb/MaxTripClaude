@@ -109,7 +109,7 @@ export async function submitCheckoutAction(_prev: ActionState, fd: FormData): Pr
       dest = `/booking/${bookingId}`;
     }
   } catch (e) {
-    if (e instanceof BookingError && e.code === "FARE_CHANGED") revalidatePath(`/checkout/${bookingId}`);
+    if (e instanceof BookingError && (e.code === "FARE_CHANGED" || e.code === "SEAT")) revalidatePath(`/checkout/${bookingId}`);
     return { error: friendly(e) };
   }
   redirect(dest);

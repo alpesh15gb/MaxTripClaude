@@ -271,6 +271,21 @@ model SearchRoute {
   @@index([lastAt])
 }
 
+// Cheapest one-way fare seen per route and day, from shoppers' searches and the background queue.
+// Feeds the fare calendar (TripJack has no low-fare calendar API, so we build our own, like Cleartrip).
+model FareDay {
+  id       String   @id // FROM-TO-CABIN-YYYY-MM-DD
+  origin   String
+  dest     String
+  cabin    String
+  date     String // YYYY-MM-DD
+  perAdult Float // net fare for one adult, taxes included
+  airline  String
+  at       DateTime
+
+  @@index([origin, dest, cabin, date])
+}
+
 // Tour package and visa enquiries from the website's contact forms.
 model Enquiry {
   id        String   @id @default(cuid())

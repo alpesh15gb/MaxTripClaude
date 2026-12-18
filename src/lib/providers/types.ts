@@ -99,6 +99,37 @@ export interface FlightReview {
     meals: AddonItem[];
   };
   requires: { passport: boolean; dob: boolean; gst: boolean };
+  /** The airline lets travellers pick seats on this fare (TripJack review `conditions.isa`). */
+  seatSelection?: boolean;
+}
+
+/** One seat on a segment's seat map. Rows and columns are the seat's place on the cabin grid. */
+export interface Seat {
+  /** Code the supplier books with (TripJack `code`). */
+  code: string;
+  /** What the traveller sees, e.g. "12A". */
+  seatNo: string;
+  /** Grid position, 1-based: row from the front, column from the left. */
+  row: number;
+  col: number;
+  /** Net price; 0 means free. */
+  amount: number;
+  booked: boolean;
+  legroom: boolean;
+  aisle: boolean;
+}
+
+/** Seat map for one flight segment. */
+export interface SegmentSeatMap {
+  segmentId: string;
+  flightNo: string;
+  from: string;
+  to: string;
+  aircraft?: string;
+  /** Grid size: rows front to back, columns left to right. */
+  rows: number;
+  cols: number;
+  seats: Seat[];
 }
 
 export interface AddonItem {
@@ -272,6 +303,8 @@ export interface BookTraveller {
   nationality?: string;
   baggage?: string;
   meal?: string;
+  /** Seats picked for this traveller, one per segment at most. */
+  seats?: { segmentId: string; code: string }[];
 }
 
 export interface BookRequest {
@@ -299,6 +332,8 @@ export interface FlightProvider {
   review(priceIds: string[], q?: FlightSearch): Promise<FlightReview>;
   book(r: BookRequest): Promise<BookResult>;
   cancel?(supplierRef: string): Promise<{ ok: boolean; charges?: number; message?: string }>;
+  /** Seat maps for a reviewed itinerary (keyed by the review's supplierRef). Empty when the airline offers none. */
+  seatMap?(supplierRef: string, option: FlightOption): Promise<SegmentSeatMap[]>;
 }
 export interface HotelProvider {
   name: string;

@@ -19,7 +19,7 @@ export function PriceBreakdown({ b, it, addons, paid }: { b: Booking; it: Itiner
     <dl className="space-y-2.5 text-sm">
       <Row label={base} value={money(b.supplierFare + b.markup)} />
       {addons.map((a, i) => (
-        <Row key={i} label={`${a.label} · traveller ${a.traveller + 1}`} value={money(a.amount)} sub />
+        <Row key={i} label={`${a.label} · traveller ${a.traveller + 1}`} value={a.amount ? money(a.amount) : "Free"} sub />
       ))}
       {cover && b.insuranceTotal > 0 && <Row label={`Travel insurance · ${cover.plan.name}`} value={money(b.insuranceTotal)} />}
       {cover && b.insuranceTotal > 0 && <Row label={coverStatus(cover)} value="" sub />}

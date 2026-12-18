@@ -1,0 +1,33 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { currentActor } from "@/app/actions/booking";
+import { AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
+import { CABIN_LABEL, supplierMode, type Cabin, type FlightSearch } from "@/lib/providers";
+import { fareCalendar, recordFareDay } from "@/lib/search/fare-calendar";
+import { searchFlights, warmFlights } from "@/lib/search/flights";
+
+// Fare calendar for the date pickers and the results page. Reads saved fares; live mode may queue a few
+// background searches for blank days (inside the daily budget), so this never makes the shopper wait
+// on TripJack.
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  const sp = req.nextUrl.searchParams;
+  const from = String(sp.get("from") ?? "").toUpperCase();
+  const to = String(sp.get("to") ?? "").toUpperCase();
+  const cabin = (String(sp.get("cabin") ?? "ECONOMY").toUpperCase() as Cabin) || "ECONOMY";
+  const start = String(sp.get("start") ?? "");
+  const days = Number(sp.get("days")) || 31;
+  if (!AIRPORT_BY_CODE[from] || !AIRPORT_BY_CODE[to] || from === to || !(cabin in CABIN_LABEL) || !/^\d{4}-\d{2}-\d{2}$/.test(start)) {
+    return NextResponse.json({ error: "Bad request" }, { status: 400 });
+  }
+  const actor = await currentActor();
+  const fill =
+    supplierMode() === "MOCK"
+      ? async (q: FlightSearch) => {
+          const { value } = await searchFlights(q);
+          await recordFareDay(q, value);
+        }
+      : (q: FlightSearch) => warmFlights(q);
+  const out = await fareCalendar({ from, to, cabin }, start, days, { channel: actor.channel, companyId: actor.companyId, fill });
+  return NextResponse.json({ days: out }, { headers: { "cache-control": "private, max-age=60" } });
+}

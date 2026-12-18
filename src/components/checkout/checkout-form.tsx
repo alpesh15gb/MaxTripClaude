@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn, money } from "@/lib/format";
 import { PromoBox, type PromoChip } from "./promo-box";
 import { TripCover, type CoverProps } from "./trip-cover";
+import { SeatPicker } from "./seat-picker";
 
 export interface CheckoutPrices {
   supplierFare: number;
@@ -118,9 +119,10 @@ export function CheckoutForm(props: {
   );
   const [addons, setAddons] = useState<Record<number, { baggage?: string; meal?: string }>>(() => {
     const m: Record<number, { baggage?: string; meal?: string }> = {};
-    for (const a of props.initialAddons) m[a.traveller] = { ...m[a.traveller], [a.type]: a.code };
+    for (const a of props.initialAddons) if (a.type !== "seat") m[a.traveller] = { ...m[a.traveller], [a.type]: a.code };
     return m;
   });
+  const [seats, setSeats] = useState<SelectedAddon[]>(() => props.initialAddons.filter((a) => a.type === "seat"));
   const [contact, setContact] = useState(props.initialContact);
   const [gstOn, setGstOn] = useState(!!props.initialGst?.number);
   const [gst, setGst] = useState<GstForm>(props.initialGst ?? { number: "", name: "", email: "", phone: "", address: "" });
@@ -162,8 +164,8 @@ export function CheckoutForm(props: {
       if (b) out.push({ traveller: ti, type: "baggage", code: b.code, label: b.label, amount: b.amount });
       if (m) out.push({ traveller: ti, type: "meal", code: m.code, label: m.label, amount: m.amount });
     }
-    return out;
-  }, [addons, it]);
+    return [...out, ...seats];
+  }, [addons, it, seats]);
   const addonsTotal = selectedAddons.reduce((a, x) => a + x.amount, 0);
   const coverTotal = coverPick?.price ?? 0;
   const total = Math.round(prices.total - prices.addonsTotal + addonsTotal - prices.insuranceTotal + coverTotal);
@@ -260,7 +262,17 @@ export function CheckoutForm(props: {
   const fareRows = (
     <dl className="space-y-2.5 text-sm">
       <Row label={baseLabel} value={money(prices.supplierFare + prices.markup)} />
-      {isFlight && <Row label={`Add-ons${selectedAddons.length ? ` (${selectedAddons.length})` : ""}`} value={addonsTotal ? money(addonsTotal) : "₹0"} muted={!addonsTotal} />}
+      {isFlight && (() => {
+        const extras = selectedAddons.filter((a) => a.type !== "seat");
+        const extrasTotal = extras.reduce((a, x) => a + x.amount, 0);
+        const seatTotal = addonsTotal - extrasTotal;
+        return (
+          <>
+            <Row label={`Add-ons${extras.length ? ` (${extras.length})` : ""}`} value={extrasTotal ? money(extrasTotal) : "₹0"} muted={!extrasTotal} />
+            {seats.length > 0 && <Row label={`Seats (${seats.map((x) => x.code).join(", ")})`} value={seatTotal ? money(seatTotal) : "Free"} muted={!seatTotal} />}
+          </>
+        );
+      })()}
       {coverPick && <Row label="Travel insurance (TripSafe)" value={money(coverTotal)} />}
       <Row label="Convenience fee" value={money(prices.convenienceFee)} />
       <Row label="GST on fees" value={money(prices.gstOnFee)} />
@@ -432,6 +444,16 @@ export function CheckoutForm(props: {
             })}
           </div>
         </Section>
+
+        {it.kind === "FLIGHT" && it.seatSelection && (
+          <SeatPicker
+            bookingId={bookingId}
+            travellers={travellers.map((t, i) => ({ index: i, label: slots[i]?.label ?? `Traveller ${i + 1}`, name: `${t.firstName} ${t.lastName}`.trim(), type: t.type }))}
+            initial={props.initialAddons}
+            onChange={setSeats}
+            reloadKey={state?.error}
+          />
+        )}
 
         {cover && cover.offers.length > 0 && <TripCover {...cover} value={coverId} onChange={setCoverId} pax={travellers.length} />}
 

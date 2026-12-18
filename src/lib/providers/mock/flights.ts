@@ -11,6 +11,8 @@ import type {
   FlightSearch,
   FlightSearchResult,
   FlightSegment,
+  Seat,
+  SegmentSeatMap,
 } from "../types";
 import { SupplierError } from "../types";
 
@@ -167,6 +169,48 @@ export function findFare(priceId: string) {
   return { q, option, fare };
 }
 
+/**
+ * Sandbox seat map shaped like the real cabins: ATR 2-2, narrow-body 3-3 (A–C | D–F), wide-body 3-3-3.
+ * Row 13 is skipped as many airlines do, exit rows have extra legroom, the front costs more and some
+ * back-row middle seats are free. Seeded by the flight, so the same seats stay taken for a booking.
+ */
+export function mockSeatMap(s: FlightSegment): SegmentSeatMap {
+  const craft = (s.aircraft ?? "A320").toUpperCase();
+  const atr = craft.includes("ATR");
+  const wide = /787|350|777|330|380/.test(craft);
+  const letters = atr ? ["A", "C", "D", "F"] : wide ? ["A", "B", "C", "D", "E", "F", "G", "H", "K"] : ["A", "B", "C", "D", "E", "F"];
+  const aisleAfter = atr ? [2] : wide ? [3, 6] : [3];
+  const labels = Array.from({ length: atr ? 18 : craft.includes("321") ? 39 : wide ? 34 : 31 }, (_, i) => i + 1).filter((n) => n !== 13);
+  const exitRows = atr ? [1] : craft.includes("321") ? [1, 12, 25] : wide ? [1, 16] : [1, 12, 14];
+  const r = rng(`${s.flightNo}|${s.depart}|${s.from}${s.to}`);
+  const seats: Seat[] = [];
+  labels.forEach((label, ri) => {
+    letters.forEach((letter, ci) => {
+      const col = ci + 1;
+      const window = ci === 0 || ci === letters.length - 1;
+      const aisle = aisleAfter.includes(col) || aisleAfter.includes(col - 1);
+      const middle = !window && !aisle;
+      const legroom = exitRows.includes(label);
+      const back = ri >= labels.length - 4;
+      const amount = legroom
+        ? label === 1
+          ? 1500
+          : 1250
+        : label <= 5
+          ? middle ? 450 : 650
+          : label <= 11
+            ? middle ? 250 : 350
+            : back || (middle && ri > labels.length / 2)
+              ? 0
+              : middle ? 150 : 250;
+      // Front and window seats go first.
+      const takenChance = 0.22 + (label <= 5 ? 0.25 : 0) + (window ? 0.12 : 0) - (amount === 0 ? 0.05 : 0);
+      seats.push({ code: `${label}${letter}`, seatNo: `${label}${letter}`, row: ri + 1, col, amount, booked: r() < takenChance, legroom, aisle });
+    });
+  });
+  return { segmentId: s.id, flightNo: s.flightNo, from: s.from, to: s.to, aircraft: s.aircraft, rows: labels.length, cols: letters.length, seats };
+}
+
 export const mockFlights: FlightProvider = {
   name: "MOCK",
   async search(q) {
@@ -217,8 +261,12 @@ export const mockFlights: FlightProvider = {
         ],
       },
       requires: { passport: intl, dob: intl, gst: false },
+      seatSelection: true,
     };
     return review;
+  },
+  async seatMap(_ref, option) {
+    return option.segments.map(mockSeatMap);
   },
   async book(req: BookRequest): Promise<BookResult> {
     const r = rng(req.supplierRef);

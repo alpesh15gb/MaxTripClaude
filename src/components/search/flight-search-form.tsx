@@ -7,7 +7,8 @@ import { CABIN_LABEL, type Cabin, type FlightSearch } from "@/lib/providers/type
 import { flightSearchUrl } from "@/lib/search-params";
 import { prefetchSearch } from "@/lib/prefetch-client";
 import { addDays, cn, fmtDate, parseDay, toDay } from "@/lib/format";
-import { CompactShell, Counter, DateTile, PlacePicker, PopoverTile, SearchButton, Segmented, plural, type PlaceItem } from "./primitives";
+import { FareDateTile } from "./fare-calendar";
+import { CompactShell, Counter, PlacePicker, PopoverTile, SearchButton, Segmented, plural, type PlaceItem } from "./primitives";
 
 const RECENT_KEY = "mt:recent-flights";
 const CABINS: Cabin[] = ["ECONOMY", "PREMIUM_ECONOMY", "BUSINESS", "FIRST"];
@@ -182,12 +183,23 @@ export function FlightSearchForm({ initial, compact }: { initial?: Partial<Fligh
         </button>
       </div>
 
-      <DateTile label="Departure" icon={<CalendarDays className="h-3.5 w-3.5" aria-hidden />} value={date} min={today} onChange={onDepart} compact={compact} />
-      <DateTile
+      <FareDateTile
+        label="Departure"
+        icon={<CalendarDays className="h-3.5 w-3.5" aria-hidden />}
+        value={date}
+        min={today}
+        route={from && to && from !== to ? { from, to, cabin } : null}
+        onChange={onDepart}
+        compact={compact}
+      />
+      <FareDateTile
         label="Return"
+        align="right"
         icon={<CalendarDays className="h-3.5 w-3.5" aria-hidden />}
         value={round ? ret : undefined}
         min={date}
+        rangeStart={date}
+        route={from && to && from !== to ? { from: to, to: from, cabin } : null}
         placeholder={compact ? "Add return" : "Add return"}
         onActivate={() => setRound(true)}
         onChange={(d) => {

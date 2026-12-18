@@ -120,7 +120,7 @@ export default async function HotelDetailPage(p: Props) {
         </Link>
 
         {/* Gallery: swipeable strip on mobile, mosaic on desktop (one set of SVGs so gradient ids stay visible) */}
-        <div className="-mx-4 mt-3 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 scrollbar-none md:mx-0 md:grid md:h-[420px] md:grid-cols-4 md:grid-rows-2 md:overflow-hidden md:rounded-3xl md:px-0">
+        <div className="relative -mx-4 mt-3 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 scrollbar-none md:mx-0 md:grid md:h-[420px] md:grid-cols-4 md:grid-rows-2 md:overflow-hidden md:rounded-3xl md:px-0">
           {gallery.slice(0, 5).map((v, i) => (
             <Picture
               key={i}

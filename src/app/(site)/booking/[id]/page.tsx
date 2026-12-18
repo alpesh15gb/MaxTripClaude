@@ -2,7 +2,7 @@ import { emailEnabled } from "@/lib/email";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { AlertTriangle, CheckCircle2, CircleX, CreditCard, Download, Headset, Hourglass, Mail, Phone, RefreshCw, Ban, Luggage, Utensils, Building2, Wallet, ArrowRight, Loader2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleX, CreditCard, Download, Headset, Hourglass, Mail, Phone, RefreshCw, Ban, Armchair, Luggage, Utensils, Building2, Wallet, ArrowRight, Loader2 } from "lucide-react";
 import type { Payment } from "@prisma/client";
 import { getBooking } from "@/lib/booking/service";
 import { canAccessBooking, retryPaymentAction } from "@/app/actions/booking";
@@ -103,8 +103,8 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
                       </div>
                       <div className="flex flex-wrap gap-1.5 sm:justify-end">
                         {mine.map((a) => (
-                          <span key={a.code} className="inline-flex items-center gap-1 rounded-full bg-ink-100 px-2.5 py-1 text-xs font-medium text-ink-700">
-                            {a.type === "baggage" ? <Luggage className="h-3 w-3" /> : <Utensils className="h-3 w-3" />} {a.label}
+                          <span key={`${a.type}${a.segmentId ?? ""}${a.code}`} className="inline-flex items-center gap-1 rounded-full bg-ink-100 px-2.5 py-1 text-xs font-medium text-ink-700">
+                            {a.type === "baggage" ? <Luggage className="h-3 w-3" /> : a.type === "seat" ? <Armchair className="h-3 w-3" /> : <Utensils className="h-3 w-3" />} {a.label}
                           </span>
                         ))}
                         {ticket && <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-700">Ticket {ticket}</span>}
