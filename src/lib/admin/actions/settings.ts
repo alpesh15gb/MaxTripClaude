@@ -1,7 +1,10 @@
 "use server";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { revalidatePath } from "next/cache";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
+import { checkLegal } from "@/lib/legal/validate";
+import { LEGAL_KEYS } from "@/lib/legal/seller";
 
 export type FormState = { ok?: boolean; message?: string; errors?: Record<string, string> } | null;
 
@@ -27,5 +30,49 @@ export async function saveBrandAction(_p: FormState, fd: FormData): Promise<Form
     return { ok: true, message: "Support contact saved. It shows on the site, emails and recovery messages." };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
+  }
+}
+
+export async function saveLegalAction(_p: FormState, fd: FormData): Promise<FormState> {
+  try {
+    await assertAdmin();
+    const r = checkLegal(Object.fromEntries(fd.entries()));
+    if (!r.ok) return { ok: false, errors: r.errors };
+    const d = r.data;
+    const values: Record<string, string> = {
+      [LEGAL_KEYS.legalName]: d.legalName,
+      [LEGAL_KEYS.gstin]: d.gstin,
+      [LEGAL_KEYS.pan]: d.pan,
+      [LEGAL_KEYS.cin]: d.cin,
+      [LEGAL_KEYS.grievanceName]: d.grievanceName,
+      [LEGAL_KEYS.grievanceEmail]: d.grievanceEmail,
+      [LEGAL_KEYS.approved]: d.approved ? "yes" : "",
+    };
+    // An empty field removes the saved value, so the extra.env value (if any) shows through again.
+    await db.$transaction(
+      Object.entries(values).map(([key, value]) =>
+        value ? db.setting.upsert({ where: { key }, create: { key, value }, update: { value } }) : db.setting.deleteMany({ where: { key } }),
+      ),
+    );
+    refreshAdmin("/admin/settings");
+    revalidatePath("/", "layout");
+    return { ok: true, message: "Company details saved. They show on invoices, the footer and the policy pages." };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}
+
+/** Sends one test email to the signed-in admin, so they can see that SMTP works. */
+export async function sendTestEmailAction(_p: FormState, _fd: FormData): Promise<FormState> {
+  try {
+    const u = await assertAdmin();
+    if (!u.email) return { ok: false, message: "Your admin account has no email address." };
+    const { sendMail, mailLayout, emailEnabled } = await import("@/lib/email");
+    if (!emailEnabled()) return { ok: false, message: "Email is off: SMTP_URL isn't set on the server yet." };
+    const { html, text } = mailLayout("Test email", ["This is a test from MaxTravel admin Settings. If you can read it, booking emails will reach customers too."]);
+    const r = await sendMail(u.email, "MaxTravel test email", html, text);
+    return r.sent ? { ok: true, message: `Test email sent to ${u.email}. Check the inbox and spam folder.` } : { ok: false, message: r.reason };
+  } catch (e) {
+    return { ok: false, message: `The mail server refused it: ${errMsg(e)}` };
   }
 }

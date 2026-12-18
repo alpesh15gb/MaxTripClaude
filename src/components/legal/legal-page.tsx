@@ -8,13 +8,14 @@ export interface LegalSection {
 }
 
 /** Shared layout for the policy pages: title, a contents list, numbered sections and links to the others. */
-export function LegalPage({ path, title, intro, sections }: { path: string; title: string; intro: React.ReactNode; sections: LegalSection[] }) {
+export async function LegalPage({ path, title, intro, sections }: { path: string; title: string; intro: React.ReactNode; sections: LegalSection[] }) {
+  const approved = await legalApproved();
   return (
     <div className="container-page max-w-3xl py-10 sm:py-14">
       <p className="text-xs font-bold uppercase tracking-[0.14em] text-brand-600">Policies</p>
       <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink-900 sm:text-4xl">{title}</h1>
       <p className="mt-2 text-sm text-ink-500">Last updated {LEGAL_UPDATED}</p>
-      {!legalApproved() && (
+      {!approved && (
         <p className="mt-5 flex gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <FileWarning className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           Draft for review. This page has not been approved yet and may change before launch.
@@ -56,7 +57,7 @@ export function LegalPage({ path, title, intro, sections }: { path: string; titl
 }
 
 /** The contact block every policy ends with. */
-export function ContactBlock({ s }: { s: { legalName: string; address: string; phone: string; email: string; hours: string; gstin: string | null; cin: string | null } }) {
+export function ContactBlock({ s }: { s: { legalName: string; address: string; phone: string; email: string; hours: string; gstin: string | null; pan?: string | null; cin: string | null } }) {
   return (
     <address className="not-italic">
       <span className="block font-semibold text-ink-900">{s.legalName}</span>
@@ -64,6 +65,7 @@ export function ContactBlock({ s }: { s: { legalName: string; address: string; p
       <span className="block">Phone: {s.phone} ({s.hours})</span>
       <span className="block">Email: <a href={`mailto:${s.email}`}>{s.email}</a></span>
       {s.gstin && <span className="block">GSTIN: {s.gstin}</span>}
+      {s.pan && <span className="block">PAN: {s.pan}</span>}
       {s.cin && <span className="block">CIN: {s.cin}</span>}
     </address>
   );

@@ -12,22 +12,26 @@ import { EmptyState, LinkButton } from "@/components/ui";
 import { fmtDate, money2, round2, safeJson } from "@/lib/format";
 import { BRAND } from "@/lib/brand";
 import { getSettings } from "@/lib/pricing";
+import { legalFrom } from "@/lib/legal/seller";
 
 export const metadata: Metadata = { title: "Tax invoice", robots: { index: false } };
 
 // Seller details come from Max Travel's public listing (see src/lib/brand.ts). GSTIN, PAN and the
-// registered legal name aren't public, so they print only once set in the environment; until then
-// this is issued as a plain invoice rather than a GST tax invoice.
-const SELLER = {
-  name: process.env.SELLER_LEGAL_NAME?.trim() || BRAND.name,
-  tradeName: BRAND.name,
-  gstin: process.env.SELLER_GSTIN?.trim().toUpperCase() || undefined,
-  pan: process.env.SELLER_PAN?.trim().toUpperCase() || undefined,
-  address: [...BRAND.address],
-  state: BRAND.state,
-  stateCode: process.env.SELLER_GSTIN?.trim().slice(0, 2) || BRAND.stateCode,
-  phone: BRAND.phone,
-};
+// registered legal name are entered in admin Settings > Company and legal details (or extra.env); until
+// then this is issued as a plain invoice rather than a GST tax invoice.
+function sellerFrom(settings: Record<string, string>) {
+  const l = legalFrom(settings);
+  return {
+    name: l.legalName || BRAND.name,
+    tradeName: BRAND.name,
+    gstin: l.gstin || undefined,
+    pan: l.pan || undefined,
+    cin: l.cin || undefined,
+    address: [...BRAND.address],
+    state: BRAND.state,
+    stateCode: l.gstin?.slice(0, 2) || BRAND.stateCode,
+  };
+}
 
 const STATE_BY_CODE: Record<string, string> = {
   "01": "Jammu & Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh",
@@ -48,6 +52,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const b = await getBooking(id);
   if (!b || !(await canAccessBooking(b))) notFound();
   const settings = await getSettings();
+  const SELLER = sellerFrom(settings);
   const supportPhone = settings["brand.supportPhone"];
   const supportEmail = settings["brand.supportEmail"];
   if (!b.invoiceNo) {
@@ -125,6 +130,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                     {SELLER.pan && <> · PAN {SELLER.pan}</>}
                   </p>
                 )}
+                {SELLER.cin && <p className="text-ink-600">CIN <span className="font-mono">{SELLER.cin}</span></p>}
                 <p className="text-ink-600">
                   {supportPhone} · {supportEmail}
                 </p>

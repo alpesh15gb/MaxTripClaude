@@ -1,4 +1,4 @@
-import { Car, Check, CircleAlert, CreditCard, Plane, Webhook, X } from "lucide-react";
+import { Car, Check, CircleAlert, CreditCard, Mail, Plane, Webhook, X } from "lucide-react";
 import { supplierMode } from "@/lib/providers";
 import { paymentMode } from "@/lib/payments";
 import { razorpayTestMode } from "@/lib/payments/razorpay";
@@ -8,6 +8,9 @@ import { appUrl } from "@/lib/admin/recovery";
 import { cn } from "@/lib/format";
 import { CopyButton } from "@/components/admin/client";
 import { BrandForm } from "@/components/admin/brand-form";
+import { LegalForm } from "@/components/admin/legal-form";
+import { TestEmailButton } from "@/components/admin/test-email-button";
+import { LEGAL_KEYS } from "@/lib/legal/seller";
 import { PageHeader, Panel } from "@/components/admin/ui";
 import { Badge } from "@/components/ui";
 
@@ -29,6 +32,26 @@ export default async function SettingsPage() {
   const sqlite = (process.env[dbKey] ?? "file:").startsWith("file:");
   const cabsTest = /apitest|uat|sandbox/i.test(process.env.TRIPJACK_CABS_BASE_URL || "apitest");
   const payUser = !!tripjackPayUserId();
+  const smtp = set("SMTP_URL");
+  const legalEnv = {
+    legalName: process.env.SELLER_LEGAL_NAME?.trim(),
+    gstin: process.env.SELLER_GSTIN?.trim(),
+    pan: process.env.SELLER_PAN?.trim(),
+    cin: process.env.SELLER_CIN?.trim(),
+    grievanceName: process.env.GRIEVANCE_OFFICER?.trim(),
+    grievanceEmail: process.env.GRIEVANCE_EMAIL?.trim(),
+  };
+  const saved = (k: keyof typeof LEGAL_KEYS) => settings[LEGAL_KEYS[k]] ?? "";
+  const legalValues = {
+    legalName: saved("legalName"),
+    gstin: saved("gstin"),
+    pan: saved("pan"),
+    cin: saved("cin"),
+    grievanceName: saved("grievanceName"),
+    grievanceEmail: saved("grievanceEmail"),
+    approved: saved("approved") === "yes" || process.env.LEGAL_PAGES_APPROVED === "yes",
+  };
+  const hasGstin = !!(legalValues.gstin || legalEnv.gstin);
 
   const groups: { title: string; icon: React.ReactNode; vars: { k: string; ok: boolean; note?: string }[] }[] = [
     {
@@ -69,6 +92,15 @@ export default async function SettingsPage() {
         { k: "RAZORPAY_WEBHOOK_SECRET", ok: set("RAZORPAY_WEBHOOK_SECRET"), note: "Lets Razorpay confirm payments if the shopper closes the page" },
       ],
     },
+    {
+      title: "Email",
+      icon: <Mail className="h-4 w-4" />,
+      vars: [
+        { k: "SMTP_URL", ok: smtp, note: smtp ? "Booking and password emails are on" : "No emails are sent until this is set" },
+        { k: "MAIL_FROM", ok: set("MAIL_FROM"), note: set("MAIL_FROM") ? undefined : "Sends as no-reply@maxtravel.in" },
+        { k: "ALERT_EMAIL", ok: set("ALERT_EMAIL"), note: set("ALERT_EMAIL") ? undefined : "Alerts go to the support email" },
+      ],
+    },
   ];
 
   const checklist = [
@@ -84,6 +116,10 @@ export default async function SettingsPage() {
     { t: "Production database (PostgreSQL) instead of local SQLite", ok: !sqlite },
     { t: "Seeded demo accounts removed or passwords changed", ok: null },
     { t: "Support phone & email set below", ok: !!settings["brand.supportPhone"] && !!settings["brand.supportEmail"] },
+    { t: "Email (SMTP_URL) set so customers get tickets and receipts", ok: smtp },
+    { t: "Company name and GSTIN added below, so invoices print as GST tax invoices", ok: hasGstin && !!(legalValues.legalName || legalEnv.legalName) },
+    { t: "Grievance officer named below", ok: !!(legalValues.grievanceName || legalEnv.grievanceName) },
+    { t: "Policy pages reviewed and marked approved below", ok: legalValues.approved },
   ];
   const done = checklist.filter((c) => c.ok).length;
 
@@ -160,6 +196,14 @@ export default async function SettingsPage() {
 
           <Panel title="Support contact" sub="Shown to customers on the site, invoices and abandoned-cart messages.">
             <BrandForm phone={settings["brand.supportPhone"]} email={settings["brand.supportEmail"]} />
+          </Panel>
+
+          <Panel title="Company and legal details" sub="Printed on invoices, the site footer and the policy pages. Anything left empty falls back to extra.env on the server.">
+            <LegalForm values={legalValues} fromEnv={legalEnv} />
+          </Panel>
+
+          <Panel title="Test email" sub={smtp ? "Sends one email to your admin address through the mail server in SMTP_URL." : "SMTP_URL isn't set on the server, so the site can't send emails yet."}>
+            <TestEmailButton disabled={!smtp} />
           </Panel>
         </div>
 
