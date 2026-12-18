@@ -1,6 +1,8 @@
 "use server";
 import { db } from "@/lib/db";
-import { cancelBooking, fulfill, markIssued, recheckSupplier } from "@/lib/booking/service";
+import { fulfill, markIssued, recheckSupplier, refundAndClose } from "@/lib/booking/service";
+import { cancelBooking, quoteCancellation } from "@/lib/booking/cancellation";
+import { money } from "@/lib/format";
 import { fmtDateTime } from "@/lib/format";
 import { sendBookingConfirmation } from "@/lib/email";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
@@ -8,17 +10,52 @@ import { REFUND_MARK } from "../constants";
 
 type R = { ok: boolean; message?: string } | null;
 
+export async function quoteCancellationAction(_p: R, fd: FormData): Promise<R> {
+  try {
+    await assertAdmin();
+    const id = String(fd.get("id"));
+    const q = await quoteCancellation(id);
+    refreshAdmin(`/admin/bookings/${id}`);
+    return { ok: true, message: `Supplier keeps ${money(q.supplierCharges)}. The customer would get ${money(q.refund)} back.` };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}
+
 export async function cancelBookingAction(_p: R, fd: FormData): Promise<R> {
   try {
     const admin = await assertAdmin();
     const id = String(fd.get("id"));
     const reason = String(fd.get("reason") ?? "").trim();
+    const raw = String(fd.get("refund") ?? "").replace(/[₹,\s]/g, "");
     const b = await db.booking.findUnique({ where: { id } });
     if (!b) return { ok: false, message: "Booking not found." };
-    if (["CANCELLED", "REJECTED", "FAILED"].includes(b.status)) return { ok: false, message: "This booking is already closed." };
-    await cancelBooking(id, `Cancelled by admin (${admin.name})${reason ? `: ${reason}` : ""}`);
+    if (["CANCELLED", "REJECTED", "FAILED", "CANCELLING"].includes(b.status)) return { ok: false, message: "This booking is already closed or being cancelled." };
+    let refundOverride: number | undefined;
+    if (raw !== "") {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0) return { ok: false, message: "Enter the refund as a number of rupees, or leave it as quoted." };
+      refundOverride = n;
+    }
+    const after = await cancelBooking(id, { reason: `Cancelled by admin (${admin.name})${reason ? `: ${reason}` : ""}`, by: "ADMIN", refundOverride });
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings");
-    return { ok: true, message: b.status === "CONFIRMED" ? `${b.ref} cancelled. A refund was started to the original payment method.` : `${b.ref} cancelled.` };
+    if (after.status === "CANCELLING") return { ok: true, message: `${b.ref} cancellation sent to the supplier. The refund goes out once they confirm.` };
+    return { ok: true, message: `${b.ref} cancelled.` };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}
+
+export async function refundAndCloseAction(_p: R, fd: FormData): Promise<R> {
+  try {
+    const admin = await assertAdmin();
+    const id = String(fd.get("id"));
+    const reason = String(fd.get("reason") ?? "").trim();
+    const out = await refundAndClose(id, `Refunded and closed by admin (${admin.name})${reason ? `: ${reason}` : ""}`);
+    refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
+    return out.failed > 0
+      ? { ok: false, message: `The booking is closed, but the refund of ${money(out.failed)} failed: ${out.errors.join("; ")}. Refund it from the gateway dashboard, then mark it done.` }
+      : { ok: true, message: `Refunded ${money(out.refunded)} and closed.` };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
@@ -50,7 +87,7 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
     if (!b) return { ok: false, message: "Booking not found." };
     if (!["FAILED", "CANCELLED"].includes(b.status)) return { ok: false, message: "Only failed or cancelled bookings have refunds to verify." };
     await db.$transaction([
-      db.payment.updateMany({ where: { bookingId: id, status: "SUCCESS" }, data: { status: "REFUNDED" } }),
+      ...b.payments.filter((p) => p.status === "SUCCESS").map((p) => db.payment.update({ where: { id: p.id }, data: { status: "REFUNDED", refunded: p.amount, refundError: null } })),
       db.booking.update({
         where: { id },
         data: { failureReason: `${b.failureReason ? b.failureReason + " · " : ""}${REFUND_MARK} ${admin.name} on ${fmtDateTime(new Date())}${note ? ` (${note})` : ""}` },
@@ -94,7 +131,9 @@ export async function recheckSupplierAction(_p: R, fd: FormData): Promise<R> {
     const id = String(fd.get("id"));
     const status = await recheckSupplier(id);
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
-    return status === "CONFIRMED" ? { ok: true, message: "The supplier has confirmed it. The customer has been sent the confirmation." } : { ok: false, message: "The supplier still shows it as pending. Try again in a few minutes." };
+    if (status === "CONFIRMED") return { ok: true, message: "The supplier has confirmed it. The customer has been sent the confirmation." };
+    if (status === "FAILED") return { ok: true, message: "The supplier says it failed, so the booking is closed and the customer refunded." };
+    return { ok: false, message: "The supplier still shows it as pending. Try again in a few minutes." };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }

@@ -22,7 +22,7 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
   today.setHours(0, 0, 0, 0);
   const mine: Prisma.BookingWhereInput = { companyId: user.companyId!, status: { not: "DRAFT" }, OR: [{ travellerUserId: user.id }, { userId: user.id }] };
   const where: Record<string, Prisma.BookingWhereInput> = {
-    upcoming: { AND: [mine, { status: { in: ["CONFIRMED", "PENDING_APPROVAL", "PENDING_PAYMENT"] } }, { OR: [{ travelDate: { gte: today } }, { travelDate: null }] }] },
+    upcoming: { AND: [mine, { status: { in: ["CONFIRMED", "PENDING_APPROVAL", "PENDING_PAYMENT", "CANCELLING"] } }, { OR: [{ travelDate: { gte: today } }, { travelDate: null }] }] },
     past: { AND: [mine, { status: "CONFIRMED" }, { travelDate: { lt: today } }] },
     other: { AND: [mine, { status: { in: ["CANCELLED", "REJECTED", "FAILED", "PAYMENT_FAILED"] } }] },
   };

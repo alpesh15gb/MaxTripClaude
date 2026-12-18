@@ -14,6 +14,8 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   "fee.corporate.FLIGHT": "99",
   "fee.corporate.HOTEL": "99",
   "gst.rate": "18",
+  /** MaxTravel's own charge for cancelling a booking, on top of what the airline, hotel or operator keeps. */
+  "fee.cancellation": "0",
   "brand.supportPhone": BRAND.phone,
   "brand.supportEmail": BRAND.email,
 };

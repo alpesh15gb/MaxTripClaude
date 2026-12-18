@@ -340,18 +340,24 @@ export const tripjackCabs: CabProvider = {
     }
   },
   status: details,
-  async cancel(supplierRef) {
+  async cancelQuote(supplierRef, ctx) {
     const q = await tjCabs<{ amendment?: { refundAmount?: number; amountPaid?: number; description?: string } }>(
       "GET",
       `/cabs/v1/amendment?bookingId=${encodeURIComponent(supplierRef)}&type=CANCELLATION`,
     );
+    const paid = num(q?.amendment?.amountPaid, ctx.paid);
+    const refund = Math.min(ctx.paid, num(q?.amendment?.refundAmount));
+    return { refund, charges: Math.max(0, paid - refund), message: q?.amendment?.description };
+  },
+  async cancel(supplierRef) {
     const r = await tjCabs<{ amendStatus?: string; refundAmount?: number; amountPaid?: number; description?: string }>("POST", "/cabs/v1/amendment", {
       bookingId: supplierRef,
       amendmentType: "CANCELLATION",
     });
-    const paid = num(r?.amountPaid, num(q?.amendment?.amountPaid));
-    const refund = num(r?.refundAmount, num(q?.amendment?.refundAmount));
-    const ok = !r?.amendStatus || r.amendStatus === "SUCCESS";
-    return { ok, refund, charges: Math.max(0, paid - refund), message: r?.description ?? q?.amendment?.description };
+    const st = (r?.amendStatus || "SUCCESS").toUpperCase();
+    if (/REJECT|FAIL/.test(st)) return { ok: false, message: r?.description || "The operator rejected the cancellation" };
+    const refund = num(r?.refundAmount);
+    const paid = num(r?.amountPaid);
+    return { ok: true, pending: st !== "SUCCESS", refund, charges: paid ? Math.max(0, paid - refund) : undefined, message: r?.description };
   },
 };

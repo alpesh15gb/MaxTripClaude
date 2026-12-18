@@ -28,7 +28,11 @@ model User {
   approver      User?     @relation("Approver", fields: [approverId], references: [id])
   reports       User[]    @relation("Approver")
   active        Boolean   @default(true)
+  // Admin sign-in second step: base32 TOTP secret, and when it was confirmed (null = not set up yet).
+  totpSecret    String?
+  totpEnabledAt DateTime?
   createdAt     DateTime  @default(now())
+  savedTravellers SavedTraveller[]
   bookings      Booking[] @relation("BookedBy")
   travelling    Booking[] @relation("Traveller")
   approvals     Booking[] @relation("ApprovedBy")
@@ -94,7 +98,7 @@ model Booking {
   ref              String    @unique
   // FLIGHT | HOTEL | CAB | INSURANCE
   product          String
-  // DRAFT | PENDING_APPROVAL | PENDING_PAYMENT | PAYMENT_FAILED | CONFIRMED | FAILED | CANCELLED | REJECTED
+  // DRAFT | PENDING_APPROVAL | PENDING_PAYMENT | PAYMENT_FAILED | CONFIRMED | CANCELLING | FAILED | CANCELLED | REJECTED
   status           String    @default("DRAFT")
   channel          String    @default("B2C") // B2C | CORPORATE
   userId           String?
@@ -140,9 +144,12 @@ model Booking {
   ticketNumbers    String?
   invoiceNo        String?
   failureReason    String?
+  // Cancellation in progress or done: JSON {state, at, by, quote, amendmentId, supplierRefund, refund, ...}
+  cancellation     String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   payments         Payment[]
+  changeRequests   ChangeRequest[]
 }
 
 model Payment {
@@ -155,8 +162,11 @@ model Payment {
   gid           String?
   amount        Float
   currency      String   @default("INR")
-  // INITIATED | SUCCESS | FAILED | REFUNDED
+  // INITIATED | SUCCESS | FAILED | REFUNDED (fully refunded; a partial refund keeps SUCCESS)
   status        String   @default("INITIATED")
+  // Money sent back so far, and the last refund error the gateway gave (cleared when a refund succeeds).
+  refunded      Float    @default(0)
+  refundError   String?
   method        String?
   redirectUrl   String?
   statusUrl     String?
@@ -307,4 +317,81 @@ model Enquiry {
   updatedAt DateTime @updatedAt
 
   @@index([kind, status, createdAt])
+}
+
+// Failed sign-in attempts per email and per IP, so repeated wrong passwords lock the door for a while.
+model AuthThrottle {
+  key         String    @id
+  count       Int       @default(0)
+  firstAt     DateTime  @default(now())
+  lockedUntil DateTime?
+}
+
+// Password reset links (only a hash of the token is stored).
+model PasswordReset {
+  tokenHash String    @id
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// One-time codes sent by SMS for mobile sign-in (only a hash of the code is stored).
+model OtpCode {
+  id        String   @id @default(cuid())
+  phone     String
+  codeHash  String
+  purpose   String   @default("LOGIN")
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([phone, createdAt])
+}
+
+// Travellers a customer saved for next time.
+model SavedTraveller {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title          String
+  firstName      String
+  lastName       String
+  type           String   @default("ADULT")
+  dob            String?
+  gender         String?
+  nationality    String?
+  passportNo     String?
+  passportExpiry String?
+  updatedAt      DateTime @updatedAt
+  createdAt      DateTime @default(now())
+
+  @@index([userId])
+}
+
+// A customer's request to change a booking (date change, name fix, other), handled by the travel desk.
+model ChangeRequest {
+  id        String   @id @default(cuid())
+  bookingId String
+  booking   Booking  @relation(fields: [bookingId], references: [id])
+  // DATE_CHANGE | NAME_CORRECTION | OTHER
+  kind      String
+  details   String   @default("{}")
+  // OPEN | DONE | DECLINED
+  status    String   @default("OPEN")
+  staffNote String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+// Alerts sent to the desk, so the same problem isn't emailed again and again.
+model AlertLog {
+  key    String   @id
+  at     DateTime
+  count  Int      @default(1)
+  last   String?
 }

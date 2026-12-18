@@ -69,7 +69,17 @@ export const mockCabs: CabProvider = {
   async status(ref) {
     return { ok: true, supplierRef: ref, status: "CONFIRMED", confirmationNo: ref };
   },
+  async cancelQuote(_ref, ctx) {
+    // Sandbox: the cab's own cancellation rules, by hours left before pickup.
+    const rules = ((ctx.itinerary as { cab?: { cancellation?: { minHours: number; refundPercentage: number }[] } } | undefined)?.cab?.cancellation ?? [])
+      .slice()
+      .sort((a, b) => b.minHours - a.minHours);
+    const hours = ctx.travelDate ? (ctx.travelDate.getTime() - Date.now()) / 3600_000 : Infinity;
+    const rule = rules.find((r) => hours >= r.minHours);
+    const refund = Math.round((ctx.paid * (rule ? rule.refundPercentage : rules.length ? 0 : 100)) / 100);
+    return { refund, charges: ctx.paid - refund };
+  },
   async cancel() {
-    return { ok: true, charges: 0 };
+    return { ok: true };
   },
 };

@@ -1,0 +1,8 @@
+// Node-only start-up work, loaded from instrumentation.ts (kept apart so the edge build never sees it).
+export async function startNodeTasks() {
+  const { startJobs } = await import("./lib/jobs");
+  startJobs();
+  if (process.env.SUPPLIER_MODE !== "tripjack" || !process.env.TRIPJACK_API_KEY || process.env.SEARCH_WARMUP === "off") return;
+  const { startWarmup } = await import("./lib/search/warmup");
+  startWarmup();
+}

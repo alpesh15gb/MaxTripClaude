@@ -202,6 +202,14 @@ export interface HotelReview {
   priceChanged: boolean;
   oldTotal?: number;
   cancellation: string;
+  /** Cancellation charge slabs, as epoch ms windows (amount = what is kept if cancelled in that window). */
+  penalties?: HotelPenalty[];
+}
+
+export interface HotelPenalty {
+  from?: number;
+  to?: number;
+  amount: number;
 }
 
 /* ---------------- Cabs ---------------- */
@@ -326,36 +334,71 @@ export interface BookResult {
   message?: string;
 }
 
-export interface FlightProvider {
+/** What cancelling would cost, before anything is submitted. Amounts are of the money paid to the supplier. */
+export interface CancelQuote {
+  /** Kept by the airline, hotel or operator (and the supplier). */
+  charges: number;
+  /** Returned by the supplier. */
+  refund: number;
+  message?: string;
+}
+/** Outcome of submitting a cancellation. pending: the supplier finishes it later (see cancelStatus). */
+export interface CancelResult {
+  ok: boolean;
+  pending?: boolean;
+  amendmentId?: string;
+  charges?: number;
+  refund?: number;
+  message?: string;
+}
+export interface CancelStatus {
+  state: "PENDING" | "DONE" | "REJECTED";
+  charges?: number;
+  refund?: number;
+  message?: string;
+}
+/** What a provider may need to price a cancellation: the amount paid to it and the booking snapshot. */
+export interface CancelContext {
+  paid: number;
+  itinerary?: unknown;
+  travelDate?: Date | null;
+}
+
+/** Optional cancellation and status calls, shared by flights, hotels and cabs. */
+export interface Amendable {
+  cancelQuote?(supplierRef: string, ctx: CancelContext): Promise<CancelQuote>;
+  cancel?(supplierRef: string, ctx?: CancelContext): Promise<CancelResult>;
+  /** Progress of a cancellation that was accepted but not finished. */
+  cancelStatus?(supplierRef: string, amendmentId?: string): Promise<CancelStatus>;
+  /** Re-reads a booking from the supplier (used when confirmation was still pending or a reply was lost). */
+  status?(supplierRef: string): Promise<BookResult>;
+}
+
+export interface FlightProvider extends Amendable {
   name: string;
   search(q: FlightSearch): Promise<FlightSearchResult>;
   review(priceIds: string[], q?: FlightSearch): Promise<FlightReview>;
   book(r: BookRequest): Promise<BookResult>;
-  cancel?(supplierRef: string): Promise<{ ok: boolean; charges?: number; message?: string }>;
   /** Seat maps for a reviewed itinerary (keyed by the review's supplierRef). Empty when the airline offers none. */
   seatMap?(supplierRef: string, option: FlightOption): Promise<SegmentSeatMap[]>;
 }
-export interface HotelProvider {
+export interface HotelProvider extends Amendable {
   name: string;
   search(q: HotelSearch): Promise<HotelSummary[]>;
   detail(id: string, q: HotelSearch): Promise<HotelDetail | null>;
   review(hotelId: string, optionId: string, q: HotelSearch): Promise<HotelReview>;
   book(r: BookRequest): Promise<BookResult>;
-  cancel?(supplierRef: string): Promise<{ ok: boolean; charges?: number; message?: string }>;
 }
 export interface PlaceSuggestion {
   id: string;
   label: string;
 }
-export interface CabProvider {
+export interface CabProvider extends Amendable {
   name: string;
   search(q: CabSearch): Promise<CabOption[]>;
   book(r: BookRequest): Promise<BookResult>;
   /** Address autocomplete for pickup and drop. */
   places?(query: string): Promise<PlaceSuggestion[]>;
-  cancel?(supplierRef: string): Promise<{ ok: boolean; charges?: number; refund?: number; message?: string }>;
-  /** Re-reads a booking from the supplier (used when confirmation was still pending). */
-  status?(supplierRef: string): Promise<BookResult>;
 }
 export interface InsuranceProvider {
   name: string;
@@ -367,4 +410,14 @@ export class SupplierError extends Error {
   constructor(message: string, public code = "SUPPLIER_ERROR", public details?: unknown) {
     super(message);
   }
+}
+
+/**
+ * True when a supplier call failed in a way that says nothing about the booking itself (a timeout,
+ * a dropped connection or a server error). The booking may well have gone through, so the caller
+ * should ask the supplier for its status instead of treating it as failed.
+ */
+export function isUncertain(e: unknown) {
+  if (!(e instanceof SupplierError)) return false;
+  return e.code === "TIMEOUT" || e.code === "NETWORK" || /^HTTP_5\d\d$/.test(e.code);
 }

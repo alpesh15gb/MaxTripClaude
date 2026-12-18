@@ -68,6 +68,7 @@ export const FEE_KEYS = [
   { key: "fee.INSURANCE", label: "Insurance", channel: "B2C" },
   { key: "fee.corporate.FLIGHT", label: "Flights", channel: "CORPORATE" },
   { key: "fee.corporate.HOTEL", label: "Hotels", channel: "CORPORATE" },
+  { key: "fee.cancellation", label: "Cancellation", channel: "ALL" },
 ] as const;
 
 export function pct(n: number, digits = 1) {

@@ -119,7 +119,10 @@ export function ConfirmAction({
   size = "sm",
   className,
   disabled,
+  input,
 }: {
+  /** One extra typed field shown above the reason, e.g. a refund amount or a code. */
+  input?: { name: string; label: string; defaultValue?: string; inputMode?: "numeric" | "decimal" | "text"; hint?: string; required?: boolean; autoComplete?: string };
   action: (prev: ActionResult, fd: FormData) => Promise<ActionResult>;
   fields?: Record<string, string>;
   title: string;
@@ -163,6 +166,23 @@ export function ConfirmAction({
               {body && <div className="mt-1 text-sm leading-relaxed text-ink-600">{body}</div>}
             </div>
           </div>
+          {input && (
+            <div className="mt-4">
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-500" htmlFor={`input-${title}`}>
+                {input.label}
+              </label>
+              <input
+                id={`input-${title}`}
+                name={input.name}
+                defaultValue={input.defaultValue}
+                inputMode={input.inputMode}
+                required={input.required}
+                autoComplete={input.autoComplete ?? "off"}
+                className="block w-full rounded-xl border border-ink-200 px-3.5 py-2.5 text-sm tabular focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15"
+              />
+              {input.hint && <p className="mt-1 text-xs text-ink-500">{input.hint}</p>}
+            </div>
+          )}
           {reason && (
             <div className="mt-4">
               <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-500" htmlFor={`reason-${title}`}>

@@ -2,7 +2,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { mockFlights } from "@/lib/providers/mock/flights";
 import { mockGateway, signSandboxToken } from "@/lib/payments/mock";
-import { cancelBooking, createFlightDraft, handlePaymentResult, saveDetails, startCheckout } from "@/lib/booking/service";
+import { createFlightDraft, handlePaymentResult, saveDetails, startCheckout } from "@/lib/booking/service";
+import { cancelBooking, progressCancellations } from "@/lib/booking/cancellation";
 import { coverOffers, coverSearchFor, defaultAges } from "@/lib/booking/flight-cover";
 import { tripsafe } from "@/lib/providers/tripsafe";
 import { clearSearchCache } from "@/lib/search-cache";
@@ -108,8 +109,13 @@ describe("TripSafe cover with a flight", () => {
     // Cancelling the flight later refunds the flight part only.
     refund.mockClear();
     await cancelBooking(b.id);
-    const amt = refund.mock.calls[0]?.[1] as number;
+    await progressCancellations();
+    const closed = await db.booking.findUniqueOrThrow({ where: { id: b.id } });
+    expect(closed.status).toBe("CANCELLED");
+    const amt = (refund.mock.calls[0]?.[1] as number | undefined) ?? 0;
     expect(amt).toBeLessThanOrEqual(b.total - b.insuranceTotal - b.convenienceFee - b.gstOnFee);
+    // The insurance refunded earlier isn't counted as kept, and isn't refunded twice.
+    expect(JSON.parse(closed.cancellation!).quote.insuranceKept).toBe(0);
   });
 
   it("charges nothing extra when cover isn't picked", async () => {

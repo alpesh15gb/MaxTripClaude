@@ -32,7 +32,8 @@ import { marginOf, PRODUCT_SINGULAR, REFUND_MARK, signed, STAGE_LABEL } from "@/
 import { Badge, buttonClass } from "@/components/ui";
 import { ConfirmAction } from "@/components/admin/client";
 import { Dl, PageHeader, Panel, ProductIcon, StageDots, StatusBadge } from "@/components/admin/ui";
-import { cancelBookingAction, markIssuedAction, markRefundDoneAction, recheckSupplierAction, resendConfirmationAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
+import { cancelBookingAction, markIssuedAction, markRefundDoneAction, quoteCancellationAction, recheckSupplierAction, refundAndCloseAction, resendConfirmationAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
+import { cancellationOf } from "@/lib/booking/cancellation";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -67,8 +68,11 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
   const margin = marginOf(b);
   const heldPayment = b.payments.some((p) => p.status === "SUCCESS");
   const refundVerified = (b.failureReason ?? "").includes(REFUND_MARK);
-  const canCancel = !["CANCELLED", "REJECTED", "FAILED"].includes(b.status);
   const awaitingSupplier = b.status === "PENDING_PAYMENT" && !!b.invoiceNo && heldPayment;
+  const canCancel = !["CANCELLED", "REJECTED", "FAILED", "CANCELLING"].includes(b.status) && !awaitingSupplier;
+  const cancelRec = cancellationOf(b);
+  const quote = cancelRec?.state === "QUOTED" && cancelRec.quote && Date.now() - Date.parse(cancelRec.quote.at) < 30 * 60_000 ? cancelRec.quote : null;
+  const refundIssues = b.payments.filter((p) => p.refundError && p.status === "SUCCESS");
 
   // Status timeline
   const events: Ev[] = [{ at: b.createdAt, title: "Booking created", sub: `${b.channel === "CORPORATE" ? "Corporate" : "B2C"} · ${PRODUCT_SINGULAR[b.product]}`, tone: "brand", icon: <CircleDot className="h-3.5 w-3.5" /> }];
@@ -127,12 +131,12 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 <Mail className="h-4 w-4" /> Resend confirmation
               </ConfirmAction>
             )}
-            {awaitingSupplier && b.product === "CAB" && (
+            {awaitingSupplier && b.product !== "INSURANCE" && (
               <ConfirmAction
                 action={recheckSupplierAction}
                 fields={{ id: b.id }}
                 title="Check with the supplier again?"
-                body={`We'll ask TripJack for the latest status of ${b.supplierRef ?? "this booking"}. If it's confirmed, the customer gets their confirmation email.`}
+                body={`We'll ask TripJack for the latest status of ${b.supplierRef ?? "this booking"}. If it's confirmed, the customer gets their confirmation email. If TripJack says it failed, the customer is refunded. The app also checks this by itself every few minutes.`}
                 confirmLabel="Check now"
               >
                 <RefreshCw className="h-4 w-4" /> Check status
@@ -178,7 +182,35 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 <Undo2 className="h-4 w-4" /> Mark refund done
               </ConfirmAction>
             )}
-            {canCancel && (
+            {awaitingSupplier && (
+              <ConfirmAction
+                action={refundAndCloseAction}
+                fields={{ id: b.id }}
+                tone="danger"
+                variant="outline"
+                className="border-rose-200 text-rose-600 hover:border-rose-300 hover:bg-rose-50"
+                title={`Refund and close ${b.ref}?`}
+                body="Use this only when the supplier won't confirm it. Check TripJack first that no ticket or booking exists, because the customer gets all their money back and the booking is closed."
+                confirmLabel="Refund and close"
+                reason={{ label: "Reason", placeholder: "e.g. TripJack confirmed the booking failed" }}
+              >
+                <Undo2 className="h-4 w-4" /> Refund and close
+              </ConfirmAction>
+            )}
+            {canCancel && b.status === "CONFIRMED" && !quote && (
+              <ConfirmAction
+                action={quoteCancellationAction}
+                fields={{ id: b.id }}
+                variant="outline"
+                className="border-rose-200 text-rose-600 hover:border-rose-300 hover:bg-rose-50"
+                title="Get the cancellation charges?"
+                body={`We'll ask ${b.supplier} what they keep if ${b.title} is cancelled now. Nothing is cancelled yet; you'll see the refund before you confirm.`}
+                confirmLabel="Get charges"
+              >
+                <Ban className="h-4 w-4" /> Cancel booking
+              </ConfirmAction>
+            )}
+            {canCancel && b.status === "CONFIRMED" && quote && (
               <ConfirmAction
                 action={cancelBookingAction}
                 fields={{ id: b.id }}
@@ -187,10 +219,30 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 className="border-rose-200 text-rose-600 hover:border-rose-300 hover:bg-rose-50"
                 title={`Cancel ${b.ref}?`}
                 body={
-                  b.status === "CONFIRMED"
-                    ? `This cancels the booking with the supplier and refunds ${money(Math.max(0, b.total - b.convenienceFee - b.gstOnFee))} (total less convenience fee & GST, minus any supplier charges) to the original payment method. This can't be undone.`
-                    : "This booking hasn't been paid for, so nothing will be refunded. This can't be undone."
+                  <>
+                    {b.supplier} keeps {money(quote.supplierCharges)}. The booking fee of {money(quote.bookingFee)}
+                    {quote.insuranceKept ? `, the issued insurance of ${money(quote.insuranceKept)}` : ""}
+                    {quote.ourFee ? ` and our cancellation fee of ${money(quote.ourFee)}` : ""} aren't refunded, so the customer gets <b>{money(quote.refund)}</b> back.
+                    {quote.estimate ? " The airline confirms the final figure; the refund follows the airline's figure unless you change it below." : ""}
+                    {quote.message ? <span className="mt-1 block text-xs text-amber-700">{quote.message}</span> : null} This can&apos;t be undone.
+                  </>
                 }
+                confirmLabel="Cancel booking"
+                input={{ name: "refund", label: "Refund to customer (₹)", defaultValue: "", inputMode: "numeric", hint: `Leave empty to refund ${quote.estimate ? "what the airline settles" : money(quote.refund)}. Most you can refund: ${money(quote.held)}.` }}
+                reason={{ label: "Reason", placeholder: "e.g. Customer requested by phone" }}
+              >
+                <Ban className="h-4 w-4" /> Cancel · refund {money(quote.refund)}
+              </ConfirmAction>
+            )}
+            {canCancel && b.status !== "CONFIRMED" && (
+              <ConfirmAction
+                action={cancelBookingAction}
+                fields={{ id: b.id }}
+                tone="danger"
+                variant="outline"
+                className="border-rose-200 text-rose-600 hover:border-rose-300 hover:bg-rose-50"
+                title={`Cancel ${b.ref}?`}
+                body="This booking hasn't been paid for, so nothing will be refunded. This can't be undone."
                 confirmLabel="Cancel booking"
                 reason={{ label: "Reason", placeholder: "e.g. Customer requested by phone" }}
               >
@@ -201,6 +253,25 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
         }
       />
 
+      {refundIssues.length > 0 && (
+        <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+          <span className="font-semibold">A refund didn&apos;t go through: </span>
+          {refundIssues.map((p) => p.refundError).join(" · ")}
+          <span className="mt-1 block text-xs opacity-80">Refund it from the gateway dashboard, then use Mark refund done.</span>
+        </div>
+      )}
+      {cancelRec && cancelRec.state !== "QUOTED" && cancelRec.quote && (
+        <div className="mb-5 rounded-2xl border border-ink-200 bg-white px-4 py-3 text-sm text-ink-700">
+          <span className="font-semibold">
+            {cancelRec.state === "SUBMITTED" ? "Cancellation with the supplier: " : cancelRec.state === "REJECTED" ? "Cancellation rejected: " : "Cancellation settled: "}
+          </span>
+          {cancelRec.state === "SUBMITTED"
+            ? `sent ${cancelRec.submittedAt ? fmtDateTime(new Date(cancelRec.submittedAt)) : ""}${cancelRec.amendmentId ? ` (amendment ${cancelRec.amendmentId})` : ""}. Expected refund ${money(cancelRec.refundOverride ?? cancelRec.quote.refund)}; it goes out when the supplier settles.`
+            : cancelRec.state === "REJECTED"
+              ? cancelRec.message || "The supplier didn't accept it. The booking is still confirmed."
+              : `supplier kept ${money(cancelRec.quote.supplierCharges)}, customer refunded ${money(cancelRec.refunded ?? 0)}${cancelRec.refundFailed ? `, ${money(cancelRec.refundFailed)} still to refund by hand` : ""}.`}
+        </div>
+      )}
       {b.failureReason && b.status !== "CONFIRMED" && (
         <div className={cn("mb-5 rounded-2xl border px-4 py-3 text-sm", b.status === "CANCELLED" ? "border-ink-200 bg-white text-ink-700" : "border-rose-200 bg-rose-50 text-rose-900")}>
           <span className="font-semibold">{b.status === "CANCELLED" ? "Cancellation note: " : "What went wrong: "}</span>

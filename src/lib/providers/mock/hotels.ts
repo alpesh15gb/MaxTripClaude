@@ -1,6 +1,7 @@
 import { AMENITIES, CITY_BY_CODE, HOTEL_BRAND_WORDS } from "./data";
 import { between, pick, rng } from "./rng";
-import type { BookResult, HotelDetail, HotelProvider, HotelSearch, HotelSummary, RoomOption } from "../types";
+import type { BookResult, HotelDetail, HotelPenalty, HotelProvider, HotelSearch, HotelSummary, RoomOption } from "../types";
+import { hotelPenaltyAt } from "../penalties";
 import { SupplierError } from "../types";
 import { nightsBetween } from "@/lib/format";
 
@@ -153,13 +154,32 @@ export const mockHotels: HotelProvider = {
       cancellation: room.refundable
         ? `Free cancellation until 24 hours before check-in. After that, the first night is charged.`
         : "Non-refundable. No refund on cancellation or no-show.",
+      penalties: mockPenalties(room.refundable, q.checkIn, room.perNight, room.total),
     };
   },
   async book(req): Promise<BookResult> {
     const r = rng(req.supplierRef);
     return { ok: true, supplierRef: req.supplierRef, status: "CONFIRMED", confirmationNo: `HC${Math.floor(r() * 9e7 + 1e7)}` };
   },
+  async cancelQuote(_ref, ctx) {
+    const pen = (ctx.itinerary as { penalties?: HotelPenalty[] } | undefined)?.penalties;
+    const charges = hotelPenaltyAt(pen, ctx.paid) ?? ctx.paid;
+    return { charges, refund: Math.max(0, ctx.paid - charges) };
+  },
   async cancel() {
-    return { ok: true, charges: 0, message: "Cancelled in sandbox" };
+    return { ok: true, message: "Cancelled in sandbox" };
+  },
+  async status(ref) {
+    return { ok: true, supplierRef: ref, status: "CONFIRMED", confirmationNo: ref };
   },
 };
+
+/** Sandbox rules: free until 24 hours before check-in (14:00 IST), then the first night; non-refundable keeps all. */
+function mockPenalties(refundable: boolean, checkIn: string, perNight: number, total: number): HotelPenalty[] {
+  if (!refundable) return [{ amount: total }];
+  const cutoff = Date.parse(`${checkIn}T14:00:00+05:30`) - 24 * 3600_000;
+  return [
+    { to: cutoff, amount: 0 },
+    { from: cutoff, amount: perNight },
+  ];
+}

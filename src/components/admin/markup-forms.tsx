@@ -464,6 +464,11 @@ export function FeesForm({ values }: { values: Record<string, string> }) {
         {corp.map((f) => box(f.key, f.label))}
         <p className="col-span-2 self-end pb-3 text-xs text-ink-500">Cabs & insurance for corporates use the B2C fee.</p>
       </div>
+      <p className="mb-2 mt-5 text-sm font-semibold text-ink-800">MaxTravel cancellation fee per booking</p>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {box("fee.cancellation", "Cancellation")}
+        <p className="col-span-2 self-end pb-3 text-xs text-ink-500">Kept on top of the airline, hotel or operator charges. 0 keeps only their charges and the booking fee.</p>
+      </div>
       <div className="mt-5 flex flex-wrap items-end justify-between gap-4 border-t border-ink-100 pt-5">
         <Field label="GST rate on fee & markup" error={state?.errors?.["gst.rate"]} className="w-60">
           <div className="relative">

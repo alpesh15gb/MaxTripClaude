@@ -7,6 +7,7 @@ import type {
   FlightOption,
   FlightSearch,
   HotelSearch,
+  HotelPenalty,
   HotelSummary,
   InsurancePlan,
   InsuranceSearch,
@@ -28,7 +29,7 @@ export type Itinerary =
       /** When the supplier's hold on this fare (TripJack review session) runs out. */
       sessionExpiresAt?: string;
     }
-  | { kind: "HOTEL"; search: HotelSearch; hotel: HotelSummary; room: RoomOption; cancellation: string; nights: number; priceChanged?: { from: number; to: number } }
+  | { kind: "HOTEL"; search: HotelSearch; hotel: HotelSummary; room: RoomOption; cancellation: string; penalties?: HotelPenalty[]; nights: number; priceChanged?: { from: number; to: number } }
   | { kind: "CAB"; search: CabSearch; cab: CabOption; notes?: CabNotes }
   | { kind: "INSURANCE"; search: InsuranceSearch; plan: InsurancePlan };
 
@@ -67,6 +68,7 @@ export const STATUS_LABEL: Record<string, string> = {
   PAYMENT_FAILED: "Payment failed",
   CONFIRMED: "Confirmed",
   FAILED: "Failed",
+  CANCELLING: "Cancelling",
   CANCELLED: "Cancelled",
   REJECTED: "Rejected",
 };
@@ -77,6 +79,7 @@ export const STATUS_TONE: Record<string, "neutral" | "positive" | "negative" | "
   PAYMENT_FAILED: "negative",
   CONFIRMED: "positive",
   FAILED: "negative",
+  CANCELLING: "attention",
   CANCELLED: "neutral",
   REJECTED: "negative",
 };

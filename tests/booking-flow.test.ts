@@ -3,8 +3,9 @@ import { db } from "@/lib/db";
 import { mockFlights } from "@/lib/providers/mock/flights";
 import { mockGateway, signSandboxToken } from "@/lib/payments/mock";
 import {
-  applyPromo, approveBooking, cancelBooking, createCabDraft, createFlightDraft, createInsuranceDraft, handlePaymentResult, markIssued, rejectBooking, saveDetails, startCheckout,
+  applyPromo, approveBooking, createCabDraft, createFlightDraft, createInsuranceDraft, handlePaymentResult, markIssued, rejectBooking, saveDetails, startCheckout,
 } from "@/lib/booking/service";
+import { cancelBooking, progressCancellations } from "@/lib/booking/cancellation";
 import type { FlightSearch } from "@/lib/providers/types";
 import { toDay, addDays } from "@/lib/format";
 
@@ -173,7 +174,10 @@ describe("corporate booking", () => {
     b = await saveDetails(b.id, { travellers: [traveller], contact });
     await startCheckout(b.id, "http://localhost:3000");
     const after = (await db.company.findUniqueOrThrow({ where: { id: companyId } })).walletBalance;
-    await cancelBooking(b.id, "Plans changed");
+    await cancelBooking(b.id, { reason: "Plans changed" });
+    // The airline settles flight cancellations later; the background job finishes it.
+    expect((await db.booking.findUniqueOrThrow({ where: { id: b.id } })).status).toBe("CANCELLING");
+    await progressCancellations();
     const c = await db.company.findUniqueOrThrow({ where: { id: companyId } });
     expect(c.walletBalance).toBeGreaterThan(after);
     expect((await db.booking.findUniqueOrThrow({ where: { id: b.id } })).status).toBe("CANCELLED");

@@ -5,17 +5,19 @@ import { db } from "@/lib/db";
 import { cabs, flights, hotels, insurance, supplierMode } from "@/lib/providers";
 import { isDomestic, AIRPORT_BY_CODE, CITY_BY_CODE } from "@/lib/providers/mock/data";
 import type { CabSearch, FlightSearch, HotelSearch, InsuranceSearch, Product } from "@/lib/providers/types";
-import { SupplierError } from "@/lib/providers/types";
+import { isUncertain, SupplierError } from "@/lib/providers/types";
+import { alertDesk } from "@/lib/alerts";
 import { activeRules, computeTotal, evaluatePromo, feeFor, markupFor, pickRule, type PricingContext } from "@/lib/pricing";
 import { gateway, gatewayFor, paymentMode, type CallbackResult } from "@/lib/payments";
 import { completeJourney } from "@/lib/funnel";
-import { sendBookingConfirmation } from "@/lib/email";
+import { sendBookingConfirmation, sendBookingNote } from "@/lib/email";
 import { fmtDate, money, nightsBetween, parseDay, safeJson } from "@/lib/format";
 import type { CheckoutInput, Itinerary, SelectedAddon, Traveller } from "./types";
 import { needsApproval, policyViolations } from "./policy";
 import { rematchPriceIds, shownNet } from "@/lib/search/flights";
 import { coverSearchFor, defaultAges, priceCover, type FlightCover } from "./flight-cover";
 import { checkSeats, SeatError, seatMapsFor, seatsByTraveller } from "./seats";
+import { refundMoney } from "./refunds";
 
 export interface Actor {
   userId?: string | null;
@@ -226,7 +228,7 @@ export async function createHotelDraft(actor: Actor, search: HotelSearch, hotelI
     subtitle: `${r.hotel.city} · ${fmtDate(search.checkIn)} – ${fmtDate(search.checkOut)} · ${nights} night${nights > 1 ? "s" : ""} · ${guests} guest${guests > 1 ? "s" : ""}`,
     travelDate: parseDay(search.checkIn),
     endDate: parseDay(search.checkOut),
-    itinerary: { kind: "HOTEL", search, hotel: r.hotel, room: r.room, cancellation: r.cancellation, nights, priceChanged: r.priceChanged && r.oldTotal ? { from: r.oldTotal, to: r.total } : undefined },
+    itinerary: { kind: "HOTEL", search, hotel: r.hotel, room: r.room, cancellation: r.cancellation, penalties: r.penalties, nights, priceChanged: r.priceChanged && r.oldTotal ? { from: r.oldTotal, to: r.total } : undefined },
     net: r.total,
     ctx: { city: search.city, stars: r.hotel.stars },
   });
@@ -616,8 +618,25 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
     return { kind: "confirmed", bookingId: b.id };
   } catch (e) {
     const reason = (e as Error).message;
+    if (isUncertain(e)) {
+      // The supplier didn't answer in time. The booking may exist, so it waits as paid-and-pending and
+      // is checked again by the background job (or staff) instead of being refunded as failed.
+      await db.booking.update({
+        where: { id: b.id },
+        data: { status: "PENDING_PAYMENT", invoiceNo: b.invoiceNo ?? (await nextInvoiceNo()), failureReason: PENDING_TEXT[b.product] || "Confirmation in progress with the supplier" },
+      });
+      await alertDesk(`pending:${b.id}`, `Supplier didn't answer for ${b.ref}`, [
+        `${b.ref} (${b.title}) is paid, but the supplier didn't answer when we booked it (${reason}).`,
+        "It will be checked again every few minutes. If it isn't confirmed soon, check it on TripJack.",
+      ]);
+      return { kind: "confirmed", bookingId: b.id };
+    }
     await db.booking.update({ where: { id: b.id }, data: { status: "FAILED", failureReason: reason } });
-    await refundBooking(b.id, "Automatic refund: supplier booking failed");
+    const out = await refundBooking(b.id, "Automatic refund: supplier booking failed");
+    await alertDesk(`failed:${b.id}`, `Booking failed for ${b.ref}`, [
+      `The supplier couldn't confirm ${b.ref} (${b.title}): ${reason}.`,
+      out.failed > 0 ? `The automatic refund of ${money(out.failed)} failed, so it has to be refunded by hand.` : `${money(out.refunded)} was refunded automatically.`,
+    ]);
     return { kind: "failed", bookingId: b.id, reason };
   }
 }
@@ -660,55 +679,17 @@ export async function issueFlightCover(bookingId: string) {
 
 /** Refunds part of a paid booking (the booking itself stays paid and confirmed). */
 export async function refundPart(bookingId: string, amount: number, note: string) {
-  if (!(amount > 0)) return;
-  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true, company: true } });
-  const p = b?.payments.find((x) => x.status === "SUCCESS");
-  if (!b || !p) return;
-  const amt = Math.min(amount, p.amount);
-  if (p.provider === "WALLET" && b.company) {
-    const c = await db.company.update({ where: { id: b.company.id }, data: { walletBalance: { increment: amt } } });
-    await db.walletTxn.create({ data: { companyId: c.id, type: "REFUND", amount: amt, balanceAfter: c.walletBalance, bookingId: b.id, note } });
-  } else if (p.provider === "CREDIT" && b.company) {
-    await db.company.update({ where: { id: b.company.id }, data: { creditUsed: { decrement: amt } } });
-  } else if (p.gid) {
-    await (gatewayFor(p.provider) ?? gateway()).refund(p.gid, amt).catch((e) => console.error("partial refund failed", e));
-  }
+  if (!(amount > 0)) return { refunded: 0, failed: 0, errors: [] as string[] };
+  return refundMoney(bookingId, note, amount);
 }
 
-/** Returns money to wherever it came from (gateway, wallet, or credit line). */
+/**
+ * Returns money to wherever it came from (gateway, wallet, or credit line). With no amount, everything
+ * still held is returned; money already refunded (for example insurance that couldn't be issued) is
+ * never sent twice, because each payment records what has gone back.
+ */
 export async function refundBooking(bookingId: string, note: string, amount?: number) {
-  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true, company: true } });
-  if (!b) return;
-  // Insurance money already sent back (policy not issued) isn't refunded a second time.
-  const already = safeJson<FlightCover | null>(b.insurance, null)?.refunded ?? 0;
-  for (const p of b.payments.filter((x) => x.status === "SUCCESS")) {
-    const amt = amount ?? Math.max(0, p.amount - already);
-    if (p.provider === "WALLET" && b.company) {
-      const c = await db.company.update({ where: { id: b.company.id }, data: { walletBalance: { increment: amt } } });
-      await db.walletTxn.create({ data: { companyId: c.id, type: "REFUND", amount: amt, balanceAfter: c.walletBalance, bookingId: b.id, note } });
-    } else if (p.provider === "CREDIT" && b.company) {
-      await db.company.update({ where: { id: b.company.id }, data: { creditUsed: { decrement: amt } } });
-    } else if (p.gid) {
-      await (gatewayFor(p.provider) ?? gateway()).refund(p.gid, amount).catch((e) => console.error("refund failed", e));
-    }
-    await db.payment.update({ where: { id: p.id }, data: { status: "REFUNDED" } });
-  }
-}
-
-export async function cancelBooking(bookingId: string, reason = "Cancelled") {
-  const b = await db.booking.findUnique({ where: { id: bookingId } });
-  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
-  if (b.status === "CONFIRMED") {
-    const p = b.product === "FLIGHT" ? flights() : b.product === "HOTEL" ? hotels() : b.product === "CAB" ? cabs() : null;
-    const res = p?.cancel ? await p.cancel(b.supplierRef ?? "") : { ok: true, charges: 0 };
-    if (!res.ok) throw new BookingError(res.message || "The supplier could not cancel this booking. Please contact them directly.", "SUPPLIER");
-    const charges = res.charges ?? 0;
-    // An issued (or already refunded) travel insurance policy isn't part of the flight refund.
-    const cover = safeJson<FlightCover | null>(b.insurance, null);
-    const keep = cover && cover.status !== "SELECTED" ? b.insuranceTotal : 0;
-    await refundBooking(b.id, `Refund for cancelled booking ${b.ref}`, Math.max(0, b.total - charges - b.convenienceFee - b.gstOnFee - keep));
-  }
-  return db.booking.update({ where: { id: b.id }, data: { status: "CANCELLED", failureReason: reason } });
+  return refundMoney(bookingId, note, amount);
 }
 
 /* ---------------- Paid bookings still being confirmed ---------------- */
@@ -730,19 +711,82 @@ export async function markIssued(bookingId: string, confirmationNo: string) {
   return ref;
 }
 
-/** Admin: asks the supplier again for a booking whose confirmation was pending. */
+function providerFor(product: string) {
+  return product === "FLIGHT" ? flights() : product === "HOTEL" ? hotels() : product === "CAB" ? cabs() : null;
+}
+
+/**
+ * Asks the supplier again about a paid booking whose confirmation was pending. Confirms it when the
+ * supplier has; refunds it when the supplier says it failed; otherwise leaves it waiting.
+ */
 export async function recheckSupplier(bookingId: string) {
   const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
   if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
   if (!paidPending(b)) throw new BookingError("This booking isn't waiting on the supplier.", "LOCKED");
-  const p = b.product === "CAB" ? cabs() : null;
+  const p = providerFor(b.product);
   if (!p?.status) throw new BookingError("This supplier can't be re-checked automatically. Confirm it on the supplier's portal, then mark it as issued.", "UNSUPPORTED");
   const res = await p.status(b.supplierRef ?? "");
   if (res.status === "CONFIRMED") {
-    await db.booking.update({ where: { id: b.id }, data: { status: "CONFIRMED", pnr: res.confirmationNo ?? b.pnr, failureReason: null } });
+    await db.booking.update({
+      where: { id: b.id },
+      data: { status: "CONFIRMED", pnr: res.pnr ?? res.confirmationNo ?? b.pnr, ticketNumbers: res.ticketNumbers?.join(", ") || b.ticketNumbers, failureReason: null },
+    });
+    if (b.product === "FLIGHT" && b.insurance) await issueFlightCover(b.id);
     await sendBookingConfirmation(b.id).catch((e) => console.error("confirmation email failed", e));
+  } else if (res.status === "FAILED") {
+    await failPaidPending(b.id, res.message || "The supplier couldn't confirm the booking");
   }
   return res.status;
+}
+
+/** Closes a paid booking the supplier couldn't confirm, refunding everything still held. */
+async function failPaidPending(bookingId: string, reason: string) {
+  const b = await db.booking.update({ where: { id: bookingId }, data: { status: "FAILED", failureReason: reason } });
+  const out = await refundBooking(b.id, `Refund: ${b.ref} couldn't be confirmed`);
+  await sendBookingNote(b.id, "Booking not confirmed", "We couldn't confirm your booking", [
+    `The ${b.product === "FLIGHT" ? "airline" : "supplier"} couldn't confirm ${b.title}.`,
+    out.refunded > 0 ? `We've refunded ${money(out.refunded)} to your original payment method. Banks usually show it within 5 to 7 working days.` : "Our desk is sending your refund and will email you once it is on its way.",
+  ]).catch((e) => console.error("failure email failed", e));
+  return out;
+}
+
+/** Admin: the supplier will not confirm a paid booking. Refunds it and closes it. */
+export async function refundAndClose(bookingId: string, reason: string) {
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  if (!paidPending(b)) throw new BookingError("Only paid bookings that are still being confirmed can be refunded and closed.", "LOCKED");
+  return failPaidPending(b.id, reason || "Not confirmed by the supplier");
+}
+
+/**
+ * Background job: re-checks paid bookings still waiting on the supplier and tells the desk about any
+ * that have waited more than 30 minutes.
+ */
+export async function recheckPendingBookings() {
+  const list = await db.booking.findMany({
+    where: { status: "PENDING_PAYMENT", invoiceNo: { not: null }, product: { in: ["FLIGHT", "HOTEL", "CAB"] } },
+    include: { payments: true },
+    take: 50,
+  });
+  const out = { checked: 0, confirmed: 0, failed: 0 };
+  for (const b of list) {
+    if (!paidPending(b)) continue;
+    out.checked++;
+    try {
+      const st = await recheckSupplier(b.id);
+      if (st === "CONFIRMED") out.confirmed++;
+      if (st === "FAILED") out.failed++;
+      if (st === "PENDING" && Date.now() - b.updatedAt.getTime() > 30 * 60_000) {
+        await alertDesk(`pending-long:${b.id}`, `${b.ref} is still waiting on the supplier`, [
+          `${b.ref} (${b.title}) is paid and has waited more than 30 minutes for the supplier to confirm.`,
+          "Check it on TripJack. If it won't be confirmed, use Refund and close on the booking.",
+        ], { everyMinutes: 120 });
+      }
+    } catch (e) {
+      console.warn(`[recheck] ${b.ref}:`, (e as Error).message);
+    }
+  }
+  return out;
 }
 
 /* ---------------- Corporate approvals ---------------- */

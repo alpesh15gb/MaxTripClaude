@@ -70,3 +70,27 @@ ${rows.map(([k, v]) => `<tr><td style="color:#636a8a;font-size:13px">${esc(k)}</
   const text = `Your MaxTravel booking is confirmed.\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\nView booking: ${link}\nInvoice: ${link}/invoice\nNeed help? Write to ${desk} quoting ${b.ref}.`;
   return sendMail(b.contactEmail, `Booking confirmed · ${b.ref} · ${b.title}`, html, text, desk);
 }
+
+/** The site's email frame around a heading, a few paragraphs and an optional button. */
+export function mailLayout(heading: string, paragraphs: string[], button?: { label: string; href: string }, footer?: string) {
+  const html = `<!doctype html><html><body style="margin:0;background:#f4f5fa;font-family:Arial,Helvetica,sans-serif;color:#1c1f33">
+<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
+<table width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:16px;overflow:hidden">
+<tr><td style="background:#4f2bd9;color:#fff;padding:24px 28px"><img src="${appUrl()}/brand/maxtravel-logo-white.png" width="180" height="33" alt="MaxTravel" style="display:block;border:0;height:33px;width:180px;font-size:20px;font-weight:bold;color:#ffffff">
+<div style="font-size:15px;margin-top:8px">${esc(heading)}</div></td></tr>
+<tr><td style="padding:24px 28px">${paragraphs.map((p) => `<p style="margin:0 0 14px;font-size:14px;line-height:1.5">${esc(p)}</p>`).join("")}
+${button ? `<p style="margin:20px 0"><a href="${esc(button.href)}" style="background:#4f2bd9;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:bold;display:inline-block">${esc(button.label)}</a></p>` : ""}
+${footer ? `<p style="color:#636a8a;font-size:12px;margin:0">${esc(footer)}</p>` : ""}</td></tr></table></td></tr></table></body></html>`;
+  const text = [heading, "", ...paragraphs, ...(button ? ["", `${button.label}: ${button.href}`] : []), ...(footer ? ["", footer] : [])].join("\n");
+  return { html, text };
+}
+
+/** A short note to the booking's contact (cancellation, refund, change request), with a link to the booking. */
+export async function sendBookingNote(bookingId: string, subject: string, heading: string, paragraphs: string[]) {
+  const b = await db.booking.findUnique({ where: { id: bookingId } });
+  if (!b?.contactEmail) return { sent: false as const, reason: "This booking has no contact email." };
+  const s = await getSettings().catch(() => ({}) as Record<string, string>);
+  const desk = s["brand.supportEmail"] || BRAND.email;
+  const { html, text } = mailLayout(heading, [`Hi ${b.contactName ?? "there"},`, ...paragraphs], { label: "View booking", href: `${appUrl()}/booking/${b.id}` }, `Need help? Reply to this email or write to ${desk}, quoting ${b.ref}.`);
+  return sendMail(b.contactEmail, `${subject} · ${b.ref}`, html, text, desk);
+}

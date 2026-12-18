@@ -279,7 +279,20 @@ export const mockFlights: FlightProvider = {
       ticketNumbers: req.travellers.filter((t) => t.type !== "INFANT").map(() => `098${Math.floor(r() * 9e9 + 1e9)}`),
     };
   },
-  async cancel() {
-    return { ok: true, charges: 3000, message: "Cancelled in sandbox" };
+  async cancelQuote(_ref, ctx) {
+    // Sandbox: the airline keeps ₹3,000 a passenger (₹0 on the flexible fare), never more than was paid.
+    const it = ctx.itinerary as { fare?: { cancelFee?: number; refundable?: boolean }; search?: { pax?: { adults?: number; children?: number } } } | undefined;
+    const seats = (it?.search?.pax?.adults ?? 1) + (it?.search?.pax?.children ?? 0);
+    const charges = it?.fare?.refundable === false ? ctx.paid : Math.min(ctx.paid, (it?.fare?.cancelFee ?? 3000) * seats);
+    return { charges, refund: Math.max(0, ctx.paid - charges) };
+  },
+  async cancel(ref) {
+    return { ok: true, pending: true, amendmentId: `AMD-${ref}`, message: "Cancellation sent to the airline (sandbox)" };
+  },
+  async cancelStatus() {
+    return { state: "DONE" as const };
+  },
+  async status(ref) {
+    return { ok: true, supplierRef: ref, status: "CONFIRMED" };
   },
 };

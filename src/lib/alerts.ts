@@ -1,0 +1,68 @@
+import "server-only";
+import { db } from "@/lib/db";
+import { BRAND } from "@/lib/brand";
+import { sendMail } from "@/lib/email";
+
+// Alerts for the travel desk: a failed or stuck booking, a refund the gateway rejected, a payment
+// webhook error, a low TripJack wallet. Sent by email (ALERT_EMAIL, else the support email) and,
+// if ALERT_WEBHOOK_URL is set, posted to a chat webhook (Slack, Google Chat or Discord style JSON).
+// The same alert key is sent at most once per window, so a problem that repeats doesn't flood the inbox.
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+export function alertRecipient() {
+  return process.env.ALERT_EMAIL?.trim() || BRAND.email;
+}
+
+/**
+ * Tells the desk about a problem. Returns false when the same key was already sent inside the window.
+ * Never throws: an alert that can't be delivered is logged and the caller carries on.
+ */
+export async function alertDesk(key: string, subject: string, lines: string[], opts: { everyMinutes?: number } = {}) {
+  const every = (opts.everyMinutes ?? 60) * 60_000;
+  const now = new Date();
+  console.error(`[alert] ${subject} :: ${lines.join(" | ")}`);
+  try {
+    const prev = await db.alertLog.findUnique({ where: { key } });
+    if (prev && now.getTime() - prev.at.getTime() < every) {
+      await db.alertLog.update({ where: { key }, data: { count: { increment: 1 }, last: lines.join(" | ").slice(0, 500) } });
+      return false;
+    }
+    await db.alertLog.upsert({
+      where: { key },
+      create: { key, at: now, last: lines.join(" | ").slice(0, 500) },
+      update: { at: now, count: 1, last: lines.join(" | ").slice(0, 500) },
+    });
+  } catch (e) {
+    console.error("[alert] could not record alert", (e as Error).message);
+  }
+  const app = (process.env.APP_URL || "").replace(/\/$/, "");
+  const text = `${subject}\n\n${lines.join("\n")}${app ? `\n\nAdmin: ${app}/admin` : ""}`;
+  await Promise.allSettled([
+    sendMail(
+      alertRecipient(),
+      `[${BRAND.name} alert] ${subject}`,
+      `<div style="font-family:Arial,sans-serif;color:#1c1f33"><p><b>${esc(subject)}</b></p>${lines.map((l) => `<p style="margin:4px 0">${esc(l)}</p>`).join("")}${app ? `<p><a href="${esc(app)}/admin">Open admin</a></p>` : ""}</div>`,
+      text,
+    ).then((r) => {
+      if (!r.sent) console.warn("[alert] email not sent:", r.reason);
+    }),
+    postWebhook(text),
+  ]);
+  return true;
+}
+
+async function postWebhook(text: string) {
+  const url = process.env.ALERT_WEBHOOK_URL?.trim();
+  if (!url || !/^https:\/\//.test(url)) return;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    // "text" is read by Slack and Google Chat; "content" by Discord.
+    await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, content: text.slice(0, 1900) }), signal: ctrl.signal });
+  } catch (e) {
+    console.warn("[alert] webhook failed", (e as Error).message);
+  } finally {
+    clearTimeout(t);
+  }
+}

@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma, User } from "@prisma/client";
 import { bookingScope, isManager } from "./data";
 
-export const STATUS_FILTERS = ["CONFIRMED", "PENDING_APPROVAL", "PENDING_PAYMENT", "PAYMENT_FAILED", "CANCELLED", "REJECTED", "FAILED"] as const;
+export const STATUS_FILTERS = ["CONFIRMED", "PENDING_APPROVAL", "PENDING_PAYMENT", "PAYMENT_FAILED", "CANCELLING", "CANCELLED", "REJECTED", "FAILED"] as const;
 
 export interface BookingFilters {
   status?: string;

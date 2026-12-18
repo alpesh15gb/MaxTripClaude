@@ -142,8 +142,11 @@ describe("TripJack hotels (API v3)", () => {
     expect(book.url.startsWith("https://apitest-hotel-booker.tripjack.com/")).toBe(true);
     expect(book.body).toMatchObject({ bookingId: "TJS209999", type: "HOTEL", paymentInfos: [{ amount: 9300 }], deliveryInfo: { contacts: ["9876543210"], code: ["+91"] } });
 
-    await expect(tripjackHotels.cancel!("TJS209999")).resolves.toEqual({ ok: true });
-    expect(calls.at(-1)!.url).toBe("https://apitest-hotel-booker.tripjack.com/oms/v3/hotel/cancel-booking/TJS209999");
+    // The penalty slabs are kept so a later cancellation refunds by the hotel's own rules.
+    expect(r.penalties?.length).toBeGreaterThan(0);
+    // The test hotel still reads as booked, so the cancellation waits for the hotel to settle it.
+    await expect(tripjackHotels.cancel!("TJS209999")).resolves.toMatchObject({ ok: true, pending: true });
+    expect(calls.some((c) => c.url === "https://apitest-hotel-booker.tripjack.com/oms/v3/hotel/cancel-booking/TJS209999")).toBe(true);
   });
 
   it("asks to pick the room again when the room prices have expired", async () => {

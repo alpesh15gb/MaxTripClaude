@@ -14,7 +14,7 @@ import type {
   Seat,
   SegmentSeatMap,
 } from "../types";
-import { SupplierError } from "../types";
+import { isUncertain, SupplierError } from "../types";
 
 /* ---- Raw TripJack shapes (subset we use) ---- */
 interface TjSeg {
@@ -229,41 +229,41 @@ export const tripjackFlights: FlightProvider = {
   },
 
   async book(r: BookRequest): Promise<BookResult> {
-    await tj("/oms/v1/air/book", {
-      bookingId: r.supplierRef,
-      paymentInfos: [{ amount: r.amount }],
-      travellerInfo: r.travellers.map((t) => ({
-        ti: t.title,
-        fN: t.firstName,
-        lN: t.lastName,
-        pt: t.type,
-        dob: t.dob,
-        pNum: t.passportNo,
-        eD: t.passportExpiry,
-        pNat: t.nationality,
-        ssrBaggageInfos: t.baggage ? [{ key: (r.extra?.firstSegmentId as string) ?? "", code: t.baggage }] : undefined,
-        ssrMealInfos: t.meal ? [{ key: (r.extra?.firstSegmentId as string) ?? "", code: t.meal }] : undefined,
-        ssrSeatInfos: t.seats?.length ? t.seats.map((x) => ({ key: x.segmentId, code: x.code })) : undefined,
-      })),
-      gstInfo: r.gst ? { gstNumber: r.gst.number, registeredName: r.gst.name, email: r.gst.email, mobile: r.gst.phone, address: r.gst.address } : undefined,
-      deliveryInfo: { emails: [r.contact.email], contacts: [r.contact.phone] },
-    });
+    try {
+      await tj("/oms/v1/air/book", {
+        bookingId: r.supplierRef,
+        paymentInfos: [{ amount: r.amount }],
+        travellerInfo: r.travellers.map((t) => ({
+          ti: t.title,
+          fN: t.firstName,
+          lN: t.lastName,
+          pt: t.type,
+          dob: t.dob,
+          pNum: t.passportNo,
+          eD: t.passportExpiry,
+          pNat: t.nationality,
+          ssrBaggageInfos: t.baggage ? [{ key: (r.extra?.firstSegmentId as string) ?? "", code: t.baggage }] : undefined,
+          ssrMealInfos: t.meal ? [{ key: (r.extra?.firstSegmentId as string) ?? "", code: t.meal }] : undefined,
+          ssrSeatInfos: t.seats?.length ? t.seats.map((x) => ({ key: x.segmentId, code: x.code })) : undefined,
+        })),
+        gstInfo: r.gst ? { gstNumber: r.gst.number, registeredName: r.gst.name, email: r.gst.email, mobile: r.gst.phone, address: r.gst.address } : undefined,
+        deliveryInfo: { emails: [r.contact.email], contacts: [r.contact.phone] },
+      });
+    } catch (e) {
+      // A slow or dropped answer doesn't mean the booking failed: TripJack may have taken it. Ask for
+      // its status below instead of refunding a ticket that may exist.
+      if (!isUncertain(e)) throw e;
+    }
     // Ticketing can be asynchronous: poll booking-details for PNR/ticket numbers.
     for (let i = 0; i < 6; i++) {
-      const d = await tj<{
-        order: { status: string };
-        itemInfos?: { AIR?: { travellerInfos?: { pnrDetails?: Record<string, string>; ticketNumberDetails?: Record<string, string> }[] } };
-      }>("/oms/v1/booking-details", { bookingId: r.supplierRef, requirePaxPricing: false });
-      const st = d.order?.status;
-      const tis = d.itemInfos?.AIR?.travellerInfos ?? [];
-      const pnr = Object.values(tis[0]?.pnrDetails ?? {})[0];
-      const tickets = tis.flatMap((t) => Object.values(t.ticketNumberDetails ?? {}));
-      if (st === "SUCCESS") return { ok: true, supplierRef: r.supplierRef, status: "CONFIRMED", pnr, ticketNumbers: tickets };
-      if (st === "FAILED" || st === "ABORTED" || st === "CANCELLED") return { ok: false, supplierRef: r.supplierRef, status: "FAILED", message: `Supplier status ${st}` };
-      await new Promise((res) => setTimeout(res, 2500));
+      const res = await flightStatus(r.supplierRef).catch(() => null);
+      if (res && res.status !== "PENDING") return res;
+      await new Promise((ok) => setTimeout(ok, 2500));
     }
     return { ok: true, supplierRef: r.supplierRef, status: "PENDING", message: "Ticketing in progress" };
   },
+
+  status: (supplierRef) => flightStatus(supplierRef),
 
   async seatMap(supplierRef, option) {
     const res = await tj<{ tripSeatMap?: { tripSeat?: Record<string, TjSeatMap> } }>("/fms/v1/seat", { bookingId: supplierRef });
@@ -274,9 +274,75 @@ export const tripjackFlights: FlightProvider = {
     });
   },
 
+  async cancelQuote(supplierRef, ctx) {
+    const res = await tj<unknown>("/oms/v1/air/amendment/amendment-charges", { bookingId: supplierRef, type: "CANCELLATION", remarks: "Cancellation quote" });
+    const pax = paxCounts(ctx.itinerary);
+    const { refund, charges } = sumAmendment(res, pax);
+    const r = Math.max(0, Math.min(ctx.paid, refund ?? (charges !== undefined ? ctx.paid - charges : 0)));
+    return { refund: r, charges: Math.max(0, ctx.paid - r), message: refund === undefined && charges === undefined ? "The airline didn't return a refund amount, so none is assumed." : undefined };
+  },
+
   async cancel(supplierRef) {
     const res = await tj<{ amendmentId?: string }>("/oms/v1/air/amendment/submit-amendment", { bookingId: supplierRef, type: "CANCELLATION", remarks: "Cancelled via MaxTravel" });
     if (!res.amendmentId) throw new SupplierError("Cancellation was not accepted");
-    return { ok: true, message: `Amendment ${res.amendmentId} submitted` };
+    return { ok: true, pending: true, amendmentId: res.amendmentId, message: `Cancellation ${res.amendmentId} sent to the airline` };
+  },
+
+  async cancelStatus(_supplierRef, amendmentId) {
+    if (!amendmentId) return { state: "PENDING" as const };
+    const d = await tj<{ amendmentStatus?: string; refundableAmount?: number; amendmentCharges?: number; remarks?: string }>(
+      "/oms/v1/air/amendment/amendment-details",
+      { amendmentId },
+    );
+    const st = (d.amendmentStatus || "").toUpperCase();
+    if (st === "SUCCESS") return { state: "DONE" as const, refund: num(d.refundableAmount), charges: num(d.amendmentCharges) };
+    if (st === "REJECTED") return { state: "REJECTED" as const, message: d.remarks || "The airline rejected the cancellation" };
+    return { state: "PENDING" as const, message: st ? `Airline status: ${st.toLowerCase()}` : undefined };
   },
 };
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined);
+
+async function flightStatus(supplierRef: string): Promise<BookResult> {
+  const d = await tj<{
+    order: { status: string };
+    itemInfos?: { AIR?: { travellerInfos?: { pnrDetails?: Record<string, string>; ticketNumberDetails?: Record<string, string> }[] } };
+  }>("/oms/v1/booking-details", { bookingId: supplierRef, requirePaxPricing: false });
+  const st = d.order?.status;
+  const tis = d.itemInfos?.AIR?.travellerInfos ?? [];
+  const pnr = Object.values(tis[0]?.pnrDetails ?? {})[0];
+  const tickets = tis.flatMap((t) => Object.values(t.ticketNumberDetails ?? {}));
+  if (st === "SUCCESS") return { ok: true, supplierRef, status: "CONFIRMED", pnr, ticketNumbers: tickets };
+  if (st === "FAILED" || st === "ABORTED" || st === "CANCELLED") return { ok: false, supplierRef, status: "FAILED", message: `Supplier status ${st}` };
+  return { ok: true, supplierRef, status: "PENDING", message: "Ticketing in progress" };
+}
+
+type PaxCounts = { ADULT: number; CHILD: number; INFANT: number };
+
+function paxCounts(itinerary: unknown): PaxCounts {
+  const p = (itinerary as { search?: { pax?: { adults?: number; children?: number; infants?: number } } } | undefined)?.search?.pax;
+  return { ADULT: p?.adults ?? 1, CHILD: p?.children ?? 0, INFANT: p?.infants ?? 0 };
+}
+
+/**
+ * Adds up TripJack's amendment-charges answer. Each trip lists, per passenger type, what the airline
+ * keeps and refunds for one passenger, so the amounts are multiplied by how many of each type travel.
+ * The field names are from the partner docs and still need checking against a live answer, so this
+ * reads them defensively and returns undefined when nothing usable came back.
+ */
+export function sumAmendment(res: unknown, pax: PaxCounts) {
+  let refund: number | undefined;
+  let charges: number | undefined;
+  const trips = (res as { trips?: { amendmentInfo?: Record<string, Record<string, unknown>> }[] })?.trips ?? [];
+  for (const t of trips) {
+    for (const [type, info] of Object.entries(t.amendmentInfo ?? {})) {
+      const n = pax[type.toUpperCase() as keyof PaxCounts] ?? 0;
+      if (!n || !info) continue;
+      const r = num(info.refundAmount);
+      const c = num(info.amendmentCharges);
+      if (r !== undefined) refund = (refund ?? 0) + r * n;
+      if (c !== undefined) charges = (charges ?? 0) + c * n;
+    }
+  }
+  return { refund, charges };
+}

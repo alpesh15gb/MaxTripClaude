@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tjh } from "./hotel-client";
 import { CITIES, CITY_BY_CODE } from "../mock/data";
-import type { BookResult, HotelDetail, HotelProvider, HotelSearch, HotelSummary, RoomOption } from "../types";
+import type { BookResult, HotelDetail, HotelPenalty, HotelProvider, HotelSearch, HotelSummary, RoomOption } from "../types";
+import { hotelPenaltyAt } from "../penalties";
 import { SupplierError } from "../types";
 import { nightsBetween } from "@/lib/format";
 
@@ -240,6 +241,23 @@ const istTime = (t: number) =>
 /** Calendar day in IST as YYYY-MM-DD, which the site's date helpers expect. */
 const istDay = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(t);
 
+/** The hotel's penalty slabs, as epoch-ms windows, for working out a refund later. */
+function penaltySlabs(o: Obj): HotelPenalty[] | undefined {
+  const c = obj(o.cancellation);
+  const out: HotelPenalty[] = [];
+  for (const p of arr(c.penalties).map(obj)) {
+    const amount = num(p.amount);
+    if (amount === undefined) continue;
+    const from = parseTj(p.from);
+    const to = parseTj(p.to);
+    out.push({ from: Number.isFinite(from) ? from : undefined, to: Number.isFinite(to) ? to : undefined, amount });
+  }
+  if (out.length) return out;
+  // A room marked non-refundable keeps everything from now on.
+  if (c.isRefundable === false) return [{ amount: Number.MAX_SAFE_INTEGER }];
+  return undefined;
+}
+
 /** End of the free-cancellation window, as a timestamp. */
 function freeCancelEnd(o: Obj): number | undefined {
   const c = obj(o.cancellation);
@@ -434,6 +452,7 @@ export const tripjackHotels: HotelProvider = {
       priceChanged: changed,
       oldTotal: changed ? ctx.total : undefined,
       cancellation: cancelEnd !== undefined ? `Free cancellation until ${istTime(cancelEnd)}` : room.refundable ? "Cancellation charges may apply" : "Non-refundable",
+      penalties: penaltySlabs(o),
     };
   },
 
@@ -457,18 +476,51 @@ export const tripjackHotels: HotelProvider = {
       // Never send Book twice: read the booking back instead, whatever the error was.
       console.warn("[tripjack-hotel] book reply was an error; reading the booking back", (e as Error).message);
     }
-    const d = await tjh<{ order?: { status?: string } }>("booker", "/oms/v3/hotel/booking-details", { bookingId: r.supplierRef });
-    const st = String(d.order?.status ?? "");
-    const ok = st === "SUCCESS" || st === "CONFIRMED";
-    const failed = st === "FAILED" || st === "ABORTED" || st === "CANCELLED";
-    return { ok, supplierRef: r.supplierRef, status: ok ? "CONFIRMED" : failed ? "FAILED" : "PENDING", confirmationNo: r.supplierRef };
+    // A slow read-back isn't a failure: the stay may be booked, so it waits as pending and is checked again.
+    return hotelStatus(r.supplierRef).catch((e) => ({
+      ok: true,
+      supplierRef: r.supplierRef,
+      status: "PENDING" as const,
+      confirmationNo: r.supplierRef,
+      message: `Your stay is being confirmed with the hotel (${(e as Error).message})`,
+    }));
+  },
+
+  status: (supplierRef) => hotelStatus(supplierRef),
+
+  async cancelQuote(_supplierRef, ctx) {
+    const pen = (ctx.itinerary as { penalties?: HotelPenalty[] } | undefined)?.penalties;
+    const charges = hotelPenaltyAt(pen, ctx.paid);
+    if (charges === undefined) return { charges: ctx.paid, refund: 0, message: "The hotel's cancellation charges weren't saved with this booking, so no refund is assumed. Check the charges on TripJack before refunding." };
+    return { charges, refund: Math.max(0, ctx.paid - charges) };
   },
 
   async cancel(supplierRef) {
     await tjh("booker", `/oms/v3/hotel/cancel-booking/${encodeURIComponent(supplierRef)}`, undefined, { method: "POST" });
-    return { ok: true };
+    for (let i = 0; i < 3; i++) {
+      await new Promise((ok) => setTimeout(ok, 2000));
+      const s = await this.cancelStatus!(supplierRef).catch(() => null);
+      if (s?.state === "DONE") return { ok: true };
+    }
+    return { ok: true, pending: true, message: "Cancellation sent to the hotel" };
+  },
+
+  async cancelStatus(supplierRef) {
+    const d = await tjh<{ order?: { status?: string } }>("booker", "/oms/v3/hotel/booking-details", { bookingId: supplierRef });
+    const st = String(d.order?.status ?? "").toUpperCase();
+    if (st === "CANCELLED") return { state: "DONE" as const };
+    if (st === "SUCCESS" || st === "CONFIRMED" || st === "PENDING" || st === "IN_PROGRESS" || st === "ON_HOLD" || st === "") return { state: "PENDING" as const };
+    return { state: "PENDING" as const, message: `Hotel status: ${st.toLowerCase()}` };
   },
 };
+
+async function hotelStatus(supplierRef: string): Promise<BookResult> {
+  const d = await tjh<{ order?: { status?: string } }>("booker", "/oms/v3/hotel/booking-details", { bookingId: supplierRef });
+  const st = String(d.order?.status ?? "");
+  const ok = st === "SUCCESS" || st === "CONFIRMED";
+  const failed = st === "FAILED" || st === "ABORTED" || st === "CANCELLED";
+  return { ok, supplierRef, status: ok ? "CONFIRMED" : failed ? "FAILED" : "PENDING", confirmationNo: supplierRef };
+}
 
 /**
  * Reads TripJack's city list and the hotel ids of the given cities ahead of time (ids only, no prices
