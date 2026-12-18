@@ -12,7 +12,7 @@ import { LegalForm } from "@/components/admin/legal-form";
 import { TestEmailButton } from "@/components/admin/test-email-button";
 import { LEGAL_KEYS } from "@/lib/legal/seller";
 import { ApiKeysForm } from "@/components/admin/api-keys-form";
-import { keyStatus } from "@/lib/keys/runtime";
+import { keyStatus } from "@/lib/api-keys/runtime";
 import { adminTwoStepOn, currentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { fmtDateTime } from "@/lib/format";

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
-import { checkKeys, mask, tripjackUrlOk } from "@/lib/keys/defs";
-import { applyStoredKeys, keyStatus, openKey, saveKeys, sealKey } from "@/lib/keys/runtime";
+import { checkKeys, mask, tripjackUrlOk } from "@/lib/api-keys/defs";
+import { applyStoredKeys, keyStatus, openKey, saveKeys, sealKey } from "@/lib/api-keys/runtime";
 
 describe("API keys in admin Settings", () => {
   afterAll(async () => {

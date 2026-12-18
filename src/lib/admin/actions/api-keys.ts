@@ -1,8 +1,8 @@
 "use server";
 import { db } from "@/lib/db";
 import { adminTwoStepOn } from "@/lib/auth";
-import { checkKeys, KEY_DEFS, type KeyInput } from "@/lib/keys/defs";
-import { saveKeys } from "@/lib/keys/runtime";
+import { checkKeys, KEY_DEFS, type KeyInput } from "@/lib/api-keys/defs";
+import { saveKeys } from "@/lib/api-keys/runtime";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 import type { FormState } from "./settings";
 
@@ -27,7 +27,7 @@ export async function saveApiKeysAction(_p: FormState, fd: FormData): Promise<Fo
     if (!r.ok) return { ok: false, errors: r.errors };
     // Only write what actually changed, so the log shows real changes.
     const existing = new Map((await db.setting.findMany({ where: { key: { startsWith: "apikey." } } })).map((s) => [s.key.slice(7), s.value]));
-    const { openKey } = await import("@/lib/keys/runtime");
+    const { openKey } = await import("@/lib/api-keys/runtime");
     const changes: Record<string, string | null> = {};
     for (const [name, v] of Object.entries(r.changes)) {
       const had = existing.get(name);

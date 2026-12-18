@@ -4,7 +4,7 @@ import { Alert, Badge, Checkbox, Field, Input } from "@/components/ui";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { saveApiKeysAction, testRazorpayAction, testTripjackAction } from "@/lib/admin/actions/api-keys";
 import type { FormState } from "@/lib/admin/actions/settings";
-import { KEY_DEFS, type KeyGroup } from "@/lib/keys/defs";
+import { KEY_DEFS, type KeyGroup } from "@/lib/api-keys/defs";
 import { toast } from "./client";
 
 export type KeyView = { name: string; source: "saved" | "env" | "none"; display: string; unreadable: boolean };
