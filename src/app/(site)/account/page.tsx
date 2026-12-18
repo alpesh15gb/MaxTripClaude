@@ -78,7 +78,7 @@ export default async function AccountPage() {
         <Row href={`tel:${(settings["brand.supportPhone"] ?? "").replace(/\s/g, "")}`} icon={<Headset className="h-5 w-5" />} title="Call support · 9 AM–9 PM" sub={settings["brand.supportPhone"]} />
         <div className="flex items-center gap-4 p-5 text-sm text-ink-500">
           <ShieldCheck className="h-5 w-5 text-emerald-600" aria-hidden />
-          Payments are processed securely by PayGlocal. MaxTravel never stores your card details.
+          Payments are processed securely by Razorpay. MaxTravel never stores your card details.
         </div>
       </Card>
 

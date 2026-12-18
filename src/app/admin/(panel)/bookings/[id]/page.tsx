@@ -172,7 +172,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 title="Mark the refund as done?"
                 body="Confirm you've checked the refund reached the customer (gateway dashboard or wallet ledger). This adds a note to the booking and marks any held payment as refunded."
                 confirmLabel="Mark refund done"
-                reason={{ label: "Reference (optional)", placeholder: "e.g. PayGlocal refund ID or UTR" }}
+                reason={{ label: "Reference (optional)", placeholder: "e.g. Razorpay refund ID or UTR" }}
               >
                 <Undo2 className="h-4 w-4" /> Mark refund done
               </ConfirmAction>
@@ -455,7 +455,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
 }
 
 function providerLabel(p: string) {
-  return p === "PAYGLOCAL" ? "PayGlocal" : p === "MOCK" ? "Sandbox gateway" : p === "WALLET" ? "Company wallet" : p === "CREDIT" ? "Credit line" : p;
+  return p === "RAZORPAY" ? "Razorpay" : p === "PAYGLOCAL" ? "PayGlocal" : p === "MOCK" ? "Sandbox gateway" : p === "WALLET" ? "Company wallet" : p === "CREDIT" ? "Credit line" : p;
 }
 
 function Row({ k, v, className }: { k: React.ReactNode; v: React.ReactNode; className?: string }) {

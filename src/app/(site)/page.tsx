@@ -118,7 +118,7 @@ export default async function Home() {
           {[
             { icon: <Zap className="h-4 w-4" />, t: "Instant confirmation", s: "E-tickets in seconds" },
             { icon: <ReceiptText className="h-4 w-4" />, t: "No hidden charges", s: "Taxes & fees shown upfront" },
-            { icon: <Lock className="h-4 w-4" />, t: "Secure payments", s: "Powered by PayGlocal" },
+            { icon: <Lock className="h-4 w-4" />, t: "Secure payments", s: "Powered by Razorpay" },
             { icon: <Headset className="h-4 w-4" />, t: "Real travel desk", s: "Secunderabad, 9 AM–9 PM" },
           ].map((x) => (
             <li key={x.t} className="flex items-center gap-3 rounded-2xl bg-white/70 px-3 py-3 ring-1 ring-ink-100">

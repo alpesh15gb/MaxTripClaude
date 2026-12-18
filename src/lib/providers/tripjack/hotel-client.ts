@@ -5,6 +5,7 @@
 // Hosts default to TripJack's test servers; set TRIPJACK_HOTEL_BASE_URL and
 // TRIPJACK_HOTEL_BOOKER_URL for production.
 import { SupplierError } from "../types";
+import { tripjackKey } from "./account";
 
 export type HotelHost = "hms" | "booker";
 
@@ -16,8 +17,8 @@ export const hotelHost = (h: HotelHost) =>
       : process.env.TRIPJACK_HOTEL_BOOKER_URL || "https://apitest-hotel-booker.tripjack.com",
   );
 
-/** TripJack issues a separate key for hotels; fall back to the one key when only that is set. */
-export const hotelKey = () => (process.env.TRIPJACK_HOTEL_API_KEY || process.env.TRIPJACK_API_KEY || "").trim();
+/** One TripJack key covers flights, hotels, cabs and TripSafe. */
+export const hotelKey = () => tripjackKey();
 
 interface Opts {
   method?: "GET" | "POST";

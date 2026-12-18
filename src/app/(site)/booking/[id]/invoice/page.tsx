@@ -283,7 +283,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               {paidPayment ? (
                 <>
                   <p className="mt-2 font-semibold text-ink-900">
-                    {paidPayment.provider === "WALLET" ? "Company wallet" : paidPayment.provider === "CREDIT" ? "Company credit line" : `${({ CARD: "Card", UPI: "UPI", NETBANKING: "Net banking" } as Record<string, string>)[paidPayment.method ?? ""] ?? "Online payment"} via PayGlocal`}
+                    {paidPayment.provider === "WALLET" ? "Company wallet" : paidPayment.provider === "CREDIT" ? "Company credit line" : `${({ CARD: "Card", UPI: "UPI", NETBANKING: "Net banking" } as Record<string, string>)[paidPayment.method ?? ""] ?? "Online payment"} via ${paidPayment.provider === "PAYGLOCAL" ? "PayGlocal" : "Razorpay"}`}
                   </p>
                   <p className="text-ink-600">Txn {paidPayment.merchantTxnId}</p>
                   <p className="text-ink-600">{paidPayment.status === "REFUNDED" ? "Refunded" : "Paid in full"}</p>

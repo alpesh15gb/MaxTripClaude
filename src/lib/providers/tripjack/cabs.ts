@@ -3,16 +3,19 @@
 // (debits the MaxTravel TripJack wallet) -> /cabs/v1/booking/details. Cancellation goes through
 // /cabs/v1/amendment. Base URL and key come from env; nothing is hard-coded.
 import { SupplierError } from "../types";
+import { BRAND } from "@/lib/brand";
+import { tripjackKey, tripjackPayUserId } from "./account";
 import type { BookResult, CabOption, CabPolicyRule, CabProvider, CabSearch, PlaceSuggestion } from "../types";
 
 const BASE = () => (process.env.TRIPJACK_CABS_BASE_URL || "https://apitest-cabs.tripjack.com").replace(/\/$/, "");
-const KEY = () => process.env.TRIPJACK_CABS_API_KEY || process.env.TRIPJACK_API_KEY;
+// One TripJack key covers flights, hotels, cabs and TripSafe.
+const KEY = () => tripjackKey();
 
 type Envelope<T> = { success?: boolean; message?: string; data?: T; error?: { code?: string; message?: string } | string; errorCode?: string; status?: number };
 
 export async function tjCabs<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = 40000): Promise<T> {
   const key = KEY();
-  if (!key) throw new SupplierError("TRIPJACK_CABS_API_KEY is not set", "CONFIG");
+  if (!key) throw new SupplierError("TRIPJACK_API_KEY is not set", "CONFIG");
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -230,10 +233,12 @@ interface TjBookingDetail {
   order?: { bookingId: string; status?: string; paymentStatus?: string; amount?: number; trackingLink?: string; rideStatus?: string };
 }
 
+// The TripJack wallet user that pays for cabs (and TripSafe policies); one account covers both.
+// Agency email and phone default to Max Travel's own.
 const agent = () => ({
-  id: process.env.TRIPJACK_CABS_AGENT_ID,
-  email: process.env.TRIPJACK_CABS_AGENT_EMAIL,
-  phone: process.env.TRIPJACK_CABS_AGENT_PHONE,
+  id: tripjackPayUserId(),
+  email: process.env.TRIPJACK_CABS_AGENT_EMAIL?.trim() || BRAND.email,
+  phone: process.env.TRIPJACK_CABS_AGENT_PHONE?.trim() || BRAND.phone,
 });
 
 function intlPhone(p: string) {
@@ -274,7 +279,7 @@ export const tripjackCabs: CabProvider = {
       | undefined;
     if (!quote) throw new SupplierError("This cab quote is missing its supplier reference. Please search again.", "QUOTE_MISSING");
     const a = agent();
-    if (!a.id || !a.email || !a.phone) throw new SupplierError("TRIPJACK_CABS_AGENT_ID, _AGENT_EMAIL and _AGENT_PHONE must be set to book cabs", "CONFIG");
+    if (!a.id || !a.email || !a.phone) throw new SupplierError("TRIPJACK_PAY_USER_ID (your TripJack wallet user id) must be set to book cabs", "CONFIG");
     const lead = req.travellers[0];
     const flightNo = typeof req.extra?.flightNo === "string" ? req.extra.flightNo : undefined;
     const body = {

@@ -1,7 +1,8 @@
 import { Car, Check, CircleAlert, CreditCard, Plane, Webhook, X } from "lucide-react";
-import { loadRateCard } from "@/lib/providers/tripsafe";
 import { supplierMode } from "@/lib/providers";
 import { paymentMode } from "@/lib/payments";
+import { razorpayTestMode } from "@/lib/payments/razorpay";
+import { tripjackPayUserId } from "@/lib/providers/tripjack/account";
 import { getSettings } from "@/lib/pricing";
 import { appUrl } from "@/lib/admin/recovery";
 import { cn } from "@/lib/format";
@@ -20,15 +21,14 @@ export default async function SettingsPage() {
   const payment = paymentMode();
   const base = appUrl();
   const tjTest = /apitest|uat|sandbox/i.test(process.env.TRIPJACK_BASE_URL || "apitest");
-  const pgTest = /uat|sandbox|test/i.test(process.env.PAYGLOCAL_BASE_URL || "uat");
+  const rzTest = razorpayTestMode();
   const secretOk = set("AUTH_SECRET") && (process.env.AUTH_SECRET ?? "").length >= 32 && !/^dev-secret/.test(process.env.AUTH_SECRET ?? "");
   const appUrlHttps = (process.env.APP_URL ?? "").startsWith("https://");
   // On Vercel the Neon integration may prefix its variables (e.g. MAX_DATABASE_URL).
   const dbKey = set("DATABASE_URL") ? "DATABASE_URL" : (Object.keys(process.env).find((k) => k.endsWith("_DATABASE_URL")) ?? "DATABASE_URL");
   const sqlite = (process.env[dbKey] ?? "file:").startsWith("file:");
-  const rateCard = await loadRateCard();
   const cabsTest = /apitest|uat|sandbox/i.test(process.env.TRIPJACK_CABS_BASE_URL || "apitest");
-  const cabsKey = set("TRIPJACK_CABS_API_KEY") || set("TRIPJACK_API_KEY");
+  const payUser = !!tripjackPayUserId();
 
   const groups: { title: string; icon: React.ReactNode; vars: { k: string; ok: boolean; note?: string }[] }[] = [
     {
@@ -41,36 +41,32 @@ export default async function SettingsPage() {
       ],
     },
     {
-      title: "TripJack (flights & hotels)",
+      title: "TripJack (one key for everything)",
       icon: <Plane className="h-4 w-4" />,
       vars: [
         { k: "SUPPLIER_MODE", ok: process.env.SUPPLIER_MODE === "tripjack", note: process.env.SUPPLIER_MODE === "tripjack" ? "tripjack" : "sandbox" },
-        { k: "TRIPJACK_BASE_URL", ok: set("TRIPJACK_BASE_URL"), note: tjTest ? "Test environment" : "Production" },
-        { k: "TRIPJACK_API_KEY", ok: set("TRIPJACK_API_KEY") },
+        { k: "TRIPJACK_API_KEY", ok: set("TRIPJACK_API_KEY"), note: "Flights, hotels, cabs and TripSafe" },
+        { k: "TRIPJACK_BASE_URL", ok: set("TRIPJACK_BASE_URL"), note: tjTest ? "Test environment (flights & TripSafe)" : "Production (flights & TripSafe)" },
+        { k: "TRIPJACK_PAY_USER_ID", ok: payUser, note: "Wallet user that pays for cabs and TripSafe" },
       ],
     },
     {
-      title: "TripJack Cabs",
+      title: "TripJack hosts",
       icon: <Car className="h-4 w-4" />,
       vars: [
+        { k: "TRIPJACK_HOTEL_BASE_URL", ok: set("TRIPJACK_HOTEL_BASE_URL"), note: set("TRIPJACK_HOTEL_BASE_URL") ? undefined : "Using TripJack's test host" },
+        { k: "TRIPJACK_HOTEL_BOOKER_URL", ok: set("TRIPJACK_HOTEL_BOOKER_URL"), note: set("TRIPJACK_HOTEL_BOOKER_URL") ? undefined : "Using TripJack's test host" },
         { k: "TRIPJACK_CABS_BASE_URL", ok: set("TRIPJACK_CABS_BASE_URL"), note: cabsTest ? "Test environment" : "Production" },
-        { k: "TRIPJACK_CABS_API_KEY", ok: cabsKey, note: set("TRIPJACK_CABS_API_KEY") ? undefined : "Falls back to TRIPJACK_API_KEY" },
-        { k: "TRIPJACK_CABS_AGENT_ID", ok: set("TRIPJACK_CABS_AGENT_ID") },
-        { k: "TRIPJACK_CABS_AGENT_EMAIL", ok: set("TRIPJACK_CABS_AGENT_EMAIL") },
-        { k: "TRIPJACK_CABS_AGENT_PHONE", ok: set("TRIPJACK_CABS_AGENT_PHONE") },
       ],
     },
     {
-      title: "PayGlocal (payments)",
+      title: "Razorpay (payments)",
       icon: <CreditCard className="h-4 w-4" />,
       vars: [
-        { k: "PAYMENT_MODE", ok: process.env.PAYMENT_MODE === "payglocal", note: process.env.PAYMENT_MODE === "payglocal" ? "payglocal" : "sandbox" },
-        { k: "PAYGLOCAL_BASE_URL", ok: set("PAYGLOCAL_BASE_URL"), note: pgTest ? "UAT" : "Production" },
-        { k: "PAYGLOCAL_MERCHANT_ID", ok: set("PAYGLOCAL_MERCHANT_ID") },
-        { k: "PAYGLOCAL_PRIVATE_KID", ok: set("PAYGLOCAL_PRIVATE_KID") },
-        { k: "PAYGLOCAL_PUBLIC_KID", ok: set("PAYGLOCAL_PUBLIC_KID") },
-        { k: "Merchant private key", ok: set("PAYGLOCAL_PRIVATE_KEY_PEM") || set("PAYGLOCAL_PRIVATE_KEY_PATH"), note: "PAYGLOCAL_PRIVATE_KEY_PEM or _PATH" },
-        { k: "PayGlocal public key", ok: set("PAYGLOCAL_PUBLIC_KEY_PEM") || set("PAYGLOCAL_PUBLIC_KEY_PATH"), note: "PAYGLOCAL_PUBLIC_KEY_PEM or _PATH" },
+        { k: "PAYMENT_MODE", ok: process.env.PAYMENT_MODE === "razorpay", note: process.env.PAYMENT_MODE || "sandbox" },
+        { k: "RAZORPAY_KEY_ID", ok: set("RAZORPAY_KEY_ID"), note: set("RAZORPAY_KEY_ID") ? (rzTest ? "Test key (rzp_test_)" : "Live key") : undefined },
+        { k: "RAZORPAY_KEY_SECRET", ok: set("RAZORPAY_KEY_SECRET") },
+        { k: "RAZORPAY_WEBHOOK_SECRET", ok: set("RAZORPAY_WEBHOOK_SECRET"), note: "Lets Razorpay confirm payments if the shopper closes the page" },
       ],
     },
   ];
@@ -78,11 +74,11 @@ export default async function SettingsPage() {
   const checklist = [
     { t: "TripJack live API key added and SUPPLIER_MODE=tripjack", ok: supplier === "TRIPJACK" },
     { t: "TripJack base URL points to production", ok: supplier === "TRIPJACK" && !tjTest },
-    { t: "TripJack Cabs key, agent details and production URL set", ok: supplier === "TRIPJACK" && cabsKey && set("TRIPJACK_CABS_AGENT_ID") && !cabsTest },
-    { t: "TripSafe rates confirmed in Insurance rates", ok: rateCard.confirmed },
-    { t: "PayGlocal merchant ID, key IDs and keys configured, PAYMENT_MODE=payglocal", ok: payment === "PAYGLOCAL" },
-    { t: "PayGlocal base URL points to production", ok: payment === "PAYGLOCAL" && !pgTest },
-    { t: "Callback & webhook URLs shared with PayGlocal support", ok: null },
+    { t: "Hotel and cab hosts point to production", ok: supplier === "TRIPJACK" && set("TRIPJACK_HOTEL_BASE_URL") && set("TRIPJACK_HOTEL_BOOKER_URL") && !cabsTest },
+    { t: "TripJack wallet user set for cabs and TripSafe", ok: payUser },
+    { t: "Razorpay keys configured, PAYMENT_MODE=razorpay", ok: payment === "RAZORPAY" },
+    { t: "Razorpay live key (not rzp_test_)", ok: payment === "RAZORPAY" && !rzTest },
+    { t: "Razorpay webhook added with RAZORPAY_WEBHOOK_SECRET", ok: payment === "RAZORPAY" && set("RAZORPAY_WEBHOOK_SECRET") },
     { t: "APP_URL is your public https:// domain", ok: appUrlHttps },
     { t: "AUTH_SECRET is a long random value (not the dev default)", ok: secretOk },
     { t: "Production database (PostgreSQL) instead of local SQLite", ok: !sqlite },
@@ -102,13 +98,13 @@ export default async function SettingsPage() {
           live={supplier === "TRIPJACK"}
           liveText={tjTest ? "Live API · test environment" : "Live API · production"}
           mockText="Sandbox data — realistic, deterministic results. No real tickets are issued."
-          extra="Flights, hotels and cabs switch together. TripSafe insurance is priced from Insurance rates and issued on TripJack."
+          extra="Flights, hotels, cabs and TripSafe insurance all use the one TripJack key and switch together."
         />
         <ModeCard
           icon={<CreditCard className="h-5 w-5" />}
-          title="Payments · PayGlocal"
-          live={payment === "PAYGLOCAL"}
-          liveText={pgTest ? "PayGlocal · UAT environment" : "PayGlocal · production"}
+          title={payment === "PAYGLOCAL" ? "Payments · PayGlocal" : "Payments · Razorpay"}
+          live={payment !== "MOCK"}
+          liveText={payment === "PAYGLOCAL" ? "PayGlocal" : rzTest ? "Razorpay · test mode, no real money" : "Razorpay · live"}
           mockText="Sandbox payment page — no money moves. Customers see a MaxTravel test checkout."
         />
       </div>
@@ -141,11 +137,10 @@ export default async function SettingsPage() {
             </div>
           </Panel>
 
-          <Panel title="URLs to give PayGlocal" sub="Send these to PayGlocal support so they can register them on your merchant account.">
+          <Panel title="Razorpay webhook" sub="In the Razorpay Dashboard, add a webhook with this URL, the events payment.captured, payment.failed and order.paid, and a secret that you also put in RAZORPAY_WEBHOOK_SECRET.">
             <div className="space-y-3">
               {[
-                { label: "Payment callback (browser return)", url: `${base}/api/payments/callback` },
-                { label: "Webhook (server-to-server notification)", url: `${base}/api/payments/webhook` },
+                { label: "Webhook URL", url: `${base}/api/payments/webhook` },
               ].map((u) => (
                 <div key={u.url} className="flex flex-col gap-2 rounded-xl border border-ink-100 p-3 sm:flex-row sm:items-center">
                   <div className="min-w-0 flex-1">

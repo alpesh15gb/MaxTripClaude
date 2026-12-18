@@ -75,8 +75,9 @@ beforeEach(() => {
   calls = [];
   vi.resetModules();
   delete (globalThis as { __tjHotel?: unknown }).__tjHotel;
-  vi.stubEnv("TRIPJACK_HOTEL_API_KEY", "hotel-key");
-  vi.stubEnv("TRIPJACK_API_KEY", "flight-key");
+  // A leftover separate hotel key must be ignored: one TripJack key covers every product.
+  vi.stubEnv("TRIPJACK_HOTEL_API_KEY", "old-hotel-key");
+  vi.stubEnv("TRIPJACK_API_KEY", "one-key");
   vi.stubEnv("TMPDIR", `/tmp/tjh-test-${Math.random().toString(36).slice(2)}`);
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => fakeTripJack(url, init)));
 });
@@ -86,7 +87,7 @@ afterEach(() => {
 });
 
 describe("TripJack hotels (API v3)", () => {
-  it("searches by TripJack region, prices rooms, reviews and books on the v3 hosts with the hotel key", async () => {
+  it("searches by TripJack region, prices rooms, reviews and books on the v3 hosts with the one TripJack key", async () => {
     const { mkdir } = await import("node:fs/promises");
     await mkdir(process.env.TMPDIR!, { recursive: true });
     const { tripjackHotels } = await import("@/lib/providers/tripjack/hotels");
@@ -106,7 +107,7 @@ describe("TripJack hotels (API v3)", () => {
     const listing = calls.find((c) => c.url.includes("/hotel/listing"))!;
     expect(listing.url.startsWith("https://apitest-hms.tripjack.com/")).toBe(true);
     expect(listing.body).toMatchObject({ hids: [5001, 5002, 5003], nationality: "106", currency: "INR", rooms: [{ adults: 2, children: 1, childAge: [6] }] });
-    expect(calls.every((c) => c.key === "hotel-key")).toBe(true);
+    expect(calls.every((c) => c.key === "one-key")).toBe(true);
 
     const d = await tripjackHotels.detail("5001", q);
     expect(d!.rooms.map((r) => [r.id, r.total, r.refundable])).toEqual([["p-2", 7100, false], ["p-1", 9200, true]]);

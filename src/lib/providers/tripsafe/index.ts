@@ -1,13 +1,15 @@
-// TripSafe insurance adapter. TripJack's documents for TripSafe describe the plans and covers but
-// no booking API, so:
-// - quotes come from the plans on the coverage sheet, priced from the admin's rate card;
-// - sandbox mode issues a sandbox TripSafe ID straight away;
-// - live mode records the sale as paid and leaves the policy "being issued" until the admin issues
-//   it on TripJack and enters the TripSafe ID (Admin > Bookings > the booking > Mark as issued).
+// TripSafe insurance adapter.
+// - Live (SUPPLIER_MODE=tripjack): plans and prices come from TripJack's TripSafe API with the one
+//   TripJack key, and the policy is bought from the TripJack wallet (TRIPJACK_PAY_USER_ID) after
+//   payment. Without a wallet user the policy stays "being issued" until staff issue it on TripJack
+//   and enter the TripSafe ID (Admin > Bookings > the booking > Mark as issued).
+// - Sandbox: plans from the coverage sheet priced from the admin's rate card, and a sandbox
+//   TripSafe ID straight away.
 import { db } from "@/lib/db";
 import { rng } from "../mock/rng";
 import { SupplierError } from "../types";
 import type { BookResult, InsuranceProvider } from "../types";
+import { bookLive, quoteLive } from "./live";
 import { DEFAULT_RATE_CARD, PLAN_IDS, QuoteRefusal, tripsafePlans, type RateCard } from "./plans";
 
 export const RATE_CARD_KEY = "tripsafe.rateCard";
@@ -28,9 +30,9 @@ export async function loadRateCard(): Promise<RateCard> {
 export const tripsafe: InsuranceProvider = {
   name: "TRIPSAFE",
   async quote(q) {
+    if (live()) return quoteLive(q);
     if (q.tripType === "DOMESTIC") throw new SupplierError("TripSafe covers international trips. For travel within India, no plan is available online yet.", "NOT_COVERED");
     const card = await loadRateCard();
-    if (live() && !card.confirmed) throw new SupplierError("Insurance prices are being updated. Please check back shortly.", "RATES_NOT_SET");
     try {
       return tripsafePlans(card, q);
     } catch (e) {
@@ -39,7 +41,7 @@ export const tripsafe: InsuranceProvider = {
     }
   },
   async book(req): Promise<BookResult> {
-    if (live()) return { ok: true, supplierRef: req.supplierRef, status: "PENDING", message: "Your TripSafe policy is being issued" };
+    if (live()) return bookLive(req);
     const r = rng(req.supplierRef);
     const id = `TSSBX${Math.floor(r() * 9e9 + 1e9)}`;
     return { ok: true, supplierRef: req.supplierRef, status: "CONFIRMED", confirmationNo: id };

@@ -45,13 +45,18 @@ HTTPS you can browse and search there but not sign in.
   at cutover), so nothing is lost, but customers won't see their old bookings in the new app.
 - **Admin login.** `build` creates `admin@maxtravel.in` (change with `--admin-email`) with a long
   random password shown once on your screen. Copy it then; it isn't saved. No demo data is loaded.
-- **Settings reused from the old app** (names only are shown): the TripJack flight and hotel keys, PayGlocal
-  merchant id, key ids and key files, SMTP settings (turned into one `SMTP_URL`) and `MAIL_FROM`.
+- **Settings reused from the old app** (names only are shown): the TripJack key (the old flight key, now
+  used for flights, hotels, cabs and TripSafe), the TripJack wallet user id, the Razorpay key id, key
+  secret and webhook secret, SMTP settings (turned into one `SMTP_URL`) and `MAIL_FROM`.
+- **Settings the old app didn't have.** Put them in `/opt/maxtravel-v2/secrets/extra.env` as
+  `NAME=value` lines (for example `TRIPJACK_PAY_USER_ID=...` or `RAZORPAY_KEY_ID=rzp_live_...` with
+  `RAZORPAY_KEY_SECRET=...`), then run `build` again. They win over the old app's values. Keep the
+  file root-only: `sudo chmod 600 /opt/maxtravel-v2/secrets/extra.env`.
   `APP_URL` is `https://maxtravel.in`. The new app gets a new sign-in secret.
-- **Which TripJack and PayGlocal servers.** The new app uses the same environment as the old keys.
-  `check` shows what it found, for example "TripJack test server" or "PayGlocal UAT". If the old
-  settings don't say, it uses the test servers and tells you; add `--tripjack-url https://api.tripjack.com`
-  or `--payglocal-url https://api.payglocal.in` for production. `cutover` asks again if anything
+- **Which TripJack server, and Razorpay test or live.** The new app uses the same environment as the
+  old keys. `check` shows what it found, for example "TripJack test server" or "Razorpay in test mode".
+  If the old settings don't say which TripJack server, it uses the test server and tells you; add
+  `--tripjack-url https://api.tripjack.com` for production. `rzp_test_` keys never take real money. `cutover` asks again if anything
   would run on sample data or test payments.
 - **Hotels** use TripJack's Hotel API v3 on its own servers (test: `apitest-hms.tripjack.com` and
   `apitest-hotel-booker.tripjack.com`), with the hotel key. The first hotel search after a start reads
@@ -68,8 +73,8 @@ HTTPS you can browse and search there but not sign in.
 ## What each step does
 
 `build`
-1. Writes the new app's settings to `/opt/maxtravel-v2/secrets` (root only) and copies the PayGlocal
-   key files there, mounted read-only into the new app.
+1. Writes the new app's settings to `/opt/maxtravel-v2/secrets` (root only), from the old app and
+   `extra.env`.
 2. Downloads the code, starts the new Postgres container (`maxtravel-v2-db-1`, no public port).
 3. Installs and builds in a memory-capped container; full output goes to `/var/log/maxtravel-v2/`.
 4. Creates the tables in the new database (refuses anything that would drop data) and the admin login.
@@ -77,7 +82,7 @@ HTTPS you can browse and search there but not sign in.
    insurance and the three sign-in pages. Only then does it start `maxtravel-v2-app-1`.
 
 `cutover`
-1. Shows what changes and which TripJack and PayGlocal servers the new app uses; asks.
+1. Shows what changes, which TripJack server the new app uses and whether Razorpay is in test or live mode; asks.
 2. Saves `maxtravel-booking.conf` and a `pg_dump` of the old database to `/var/backups/maxtravel-v2/<time>/`
    (checks the dump is readable and that there's room for it).
 3. Checks the new app again, changes only the `proxy_pass` port, runs `nginx -t`, reloads, then loads

@@ -1,4 +1,5 @@
-// Browser returns here from PayGlocal (form POST with x-gl-token) or from the sandbox payment page.
+// Browser returns here from Razorpay (form POST with razorpay_* fields), PayGlocal (x-gl-token)
+// or the sandbox payment page.
 import { NextResponse } from "next/server";
 import { gateway } from "@/lib/payments";
 import { mockGateway } from "@/lib/payments/mock";

@@ -9,7 +9,7 @@ Source: "TripJack Cabs API Documentation v2" (20-02-2026), sent by the client. C
 | UAT | `https://apitest-cabs.tripjack.com` |
 | Production | `https://tripjack.com` |
 
-Every call sends the header `apikey: <key>`. The key is generated in TripJack's portal (User detail → API configuration) after whitelisting the server's IPv4 address. Env: `TRIPJACK_CABS_BASE_URL`, `TRIPJACK_CABS_API_KEY` (falls back to `TRIPJACK_API_KEY`).
+Every call sends the header `apikey: <key>`. The key is generated in TripJack's portal (User detail → API configuration) after whitelisting the server's IPv4 address. Env: `TRIPJACK_CABS_BASE_URL` and the shared `TRIPJACK_API_KEY` (one key for flights, hotels, cabs and TripSafe).
 
 ## Flow used by MaxTravel
 
@@ -21,7 +21,7 @@ Every call sends the header `apikey: <key>`. The key is generated in TripJack's 
    - `passengers` 1–10, `quoteFilter.paxCount`
    - Response `data.quotesInfo[]` per vehicle (`vehicleType`, `vehicleCategory`, `label`, `paxCapacity`, `luggageCapacity`, `vehicleImages`) with `quotes[]` per vendor (`vendorId`, `quotationId`, `quoteChildId`, `fareBreakup{onwardFare, backwardFare, totalFare, totalTax}`, `policies{cancellationPolicy[{minHours, refundPercentage, description}], inclusions, exclusions, waitingTime, meetAndGreet, termsAndPolicies}`).
    - MaxTravel trip types map as: Airport → `airport_transfer`, One way / Round trip → `outstation`, Local (hourly) → `local`.
-4. **Booking**: `POST /cabs/v2/booking` with `journeyInfo`, `routeDetail`, `quotationInfo{vehicleType, vehicleCategory, quoteId, childQuoteId, paxCount, luggageCount, vendorId}`, `pricingInfo{netAmount, addonsPrice, agentMarkup, grossAmount}`, `passengerDetail{firstName, lastName, email, phone, flightDetails{number}}`, `serviceRequest`, `consent: "yes"`, agent id, email and phone (`TRIPJACK_CABS_AGENT_ID`, `_AGENT_EMAIL`, `_AGENT_PHONE`). Returns `data.id` (`TJS…`) with status `PAYMENT_PENDING`.
+4. **Booking**: `POST /cabs/v2/booking` with `journeyInfo`, `routeDetail`, `quotationInfo{vehicleType, vehicleCategory, quoteId, childQuoteId, paxCount, luggageCount, vendorId}`, `pricingInfo{netAmount, addonsPrice, agentMarkup, grossAmount}`, `passengerDetail{firstName, lastName, email, phone, flightDetails{number}}`, `serviceRequest`, `consent: "yes"`, agent id, email and phone (`TRIPJACK_PAY_USER_ID`, `TRIPJACK_CABS_AGENT_EMAIL`, `_AGENT_PHONE`). Returns `data.id` (`TJS…`) with status `PAYMENT_PENDING`.
 5. **Payment**: `POST /cabs/v1/payment/create` `{ amount, payUserId, paymentMedium: "WALLET", bookingId, opType: "DEBIT", product: "CAB", transactionType: "PAID_FOR_ORDER" }`. Paid from the TripJack wallet, only after PayGlocal has confirmed the customer's payment.
 6. **Details**: `GET /cabs/v1/booking/details?bookingIds=` → `data[].order.status` (`PAYMENT_SUCCESS` = confirmed). Used after payment and by Admin → booking → Check status.
 7. **Cancel**: `GET /cabs/v1/amendment?bookingId=&type=CANCELLATION` (charges), then `POST /cabs/v1/amendment` `{ bookingId, amendmentType: "CANCELLATION" }`.

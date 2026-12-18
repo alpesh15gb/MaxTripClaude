@@ -9,7 +9,7 @@ import { addDays, cn, fmtDate, nightsBetween, parseDay, toDay } from "@/lib/form
 import { CompactShell, DateTile, PopoverTile, SearchButton, Segmented, plural } from "./primitives";
 import { TextSuggest, type Suggestion } from "./text-suggest";
 
-const INTL = ["Dubai, UAE", "Singapore", "Thailand", "Bali, Indonesia", "Maldives", "Malaysia", "Sri Lanka", "Nepal", "Schengen (Europe)", "United Kingdom", "USA & Canada", "Australia", "Japan", "Worldwide (excl. USA)", "Worldwide (incl. USA)"];
+const INTL = ["Dubai, UAE", "Singapore", "Thailand", "Bali, Indonesia", "Maldives", "Malaysia", "Sri Lanka", "Nepal", "Vietnam", "Hong Kong", "France", "Switzerland", "Italy", "Germany", "United Kingdom", "USA", "Canada", "Australia", "Japan"];
 const DOMESTIC = CITIES.filter((c) => c.country === "India").map((c) => `${c.name}, ${c.state}`).concat(["Leh-Ladakh", "Andaman Islands", "Kashmir", "Sikkim", "Kerala", "All of India"]);
 
 function suggest(list: string[], q: string, icon: React.ReactNode): Suggestion[] {
@@ -61,7 +61,7 @@ export function InsuranceSearchForm({ initial, compact }: { initial?: Partial<In
           setDest(v);
           setError(null);
         }}
-        placeholder={trip === "INTERNATIONAL" ? "Country or region" : "City or state"}
+        placeholder={trip === "INTERNATIONAL" ? "Countries, e.g. France, Italy" : "City or state"}
         suggest={(q) => suggest(trip === "INTERNATIONAL" ? INTL : DOMESTIC, q, trip === "INTERNATIONAL" ? <Globe className="h-4 w-4" /> : <MapPin className="h-4 w-4" />)}
         compact={compact}
         className={cn("col-span-2", compact ? "md:col-span-1" : "lg:col-span-1")}

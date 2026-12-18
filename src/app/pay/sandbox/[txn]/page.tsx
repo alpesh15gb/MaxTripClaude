@@ -30,7 +30,7 @@ export default async function SandboxPayPage({ params }: { params: Promise<{ txn
             <Lock className="h-4 w-4 text-emerald-600" /> Secure checkout
           </p>
           <p className="text-sm font-bold tracking-tight text-ink-500">
-            Pay<span className="text-brand-600">Glocal</span> <span className="ml-1 rounded bg-ink-200 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-ink-600">Test mode</span>
+            Razor<span className="text-brand-600">pay</span> <span className="ml-1 rounded bg-ink-200 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-ink-600">Test mode</span>
           </p>
         </div>
         <div className="grid overflow-hidden rounded-3xl bg-white shadow-lift md:grid-cols-[1fr_1.15fr]">
@@ -40,7 +40,7 @@ export default async function SandboxPayPage({ params }: { params: Promise<{ txn
               <LogoMark light className="h-10 w-10" />
               <div>
                 <p className="text-xs text-white/60">Paying</p>
-                <p className="font-bold">MaxTravel Holidays</p>
+                <p className="font-bold">Max Travel</p>
               </div>
             </div>
             <p className="mt-8 text-xs font-semibold uppercase tracking-[0.14em] text-white/60">Amount due</p>

@@ -185,9 +185,25 @@ def label_for(host, kind):
     if host == "api.payglocal.in": return "PayGlocal production server"
     return "PayGlocal server " + host
 
-def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override):
+EXTRA_KEYS = ("TRIPJACK_API_KEY", "TRIPJACK_BASE_URL", "TRIPJACK_PAY_USER_ID", "TRIPJACK_HOTEL_BASE_URL",
+              "TRIPJACK_HOTEL_BOOKER_URL", "TRIPJACK_CABS_BASE_URL", "TRIPJACK_CABS_AGENT_EMAIL", "TRIPJACK_CABS_AGENT_PHONE",
+              "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET", "SMTP_URL", "MAIL_FROM")
+
+def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra_path=""):
     info = json.load(open(inspect_path))[0]
     old = envdict(info["Config"].get("Env"))
+    # Values that weren't in the old app go in extra.env (KEY=value lines, root only).
+    # They win over the old app's settings, and every build reads them again.
+    extra = {}
+    if extra_path and os.path.isfile(extra_path):
+        for line in open(extra_path):
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line: continue
+            k, v = line.split("=", 1)
+            k, v = k.strip(), v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'": v = v[1:-1]
+            if k in EXTRA_KEYS and v: extra[k] = v
+    for k, v in extra.items(): old[k] = v
     mounts = info.get("Mounts") or []
     workdir = info["Config"].get("WorkingDir") or "/"
     env, out = {}, []
@@ -195,14 +211,17 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override):
     def setv(ours, theirs):
         if has(theirs):
             env[ours] = old[theirs].strip() if not ours.endswith("_PEM") else old[theirs]
-            out.append("SET %s (from %s)" % (ours, theirs))
+            out.append("SET %s (from %s)" % (ours, "extra.env" if theirs in extra else theirs))
             return True
         return False
 
     # --- TripJack
-    setv("TRIPJACK_API_KEY", "TRIPJACK_FLIGHT_API_KEY") or setv("TRIPJACK_API_KEY", "TRIPJACK_API_KEY")
-    # Hotels use TripJack's Hotel API v3 with their own key (the old app's TRIPJACK_HOTEL_API_KEY).
-    setv("TRIPJACK_HOTEL_API_KEY", "TRIPJACK_HOTEL_API_KEY")
+    if "TRIPJACK_API_KEY" in extra: setv("TRIPJACK_API_KEY", "TRIPJACK_API_KEY")
+    else: setv("TRIPJACK_API_KEY", "TRIPJACK_FLIGHT_API_KEY") or setv("TRIPJACK_API_KEY", "TRIPJACK_API_KEY")
+    # TripJack now gives one key for flights, hotels, cabs and TripSafe, so the
+    # old app's separate hotel and cabs keys are not copied.
+    for k in ("TRIPJACK_PAY_USER_ID", "TRIPJACK_CABS_PAY_USER_ID", "TRIPSAFE_PAY_USER_ID", "TRIPJACK_CABS_AGENT_ID"):
+        if setv("TRIPJACK_PAY_USER_ID", k): break
     for k in ("TRIPJACK_HOTEL_BASE_URL", "TRIPJACK_HOTEL_BOOKER_URL", "TRIPJACK_HOTEL_REGION_IDS"):
         setv(k, k)
     tj_base, tj_src = None, None
@@ -219,7 +238,7 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override):
     if tj_base:
         env["TRIPJACK_BASE_URL"] = tj_base.rstrip("/")
         out.append("SET TRIPJACK_BASE_URL (from %s)" % tj_src)
-    for k in ("TRIPJACK_CABS_API_KEY", "TRIPJACK_CABS_BASE_URL", "TRIPJACK_CABS_AGENT_ID", "TRIPJACK_CABS_AGENT_EMAIL", "TRIPJACK_CABS_AGENT_PHONE"):
+    for k in ("TRIPJACK_CABS_BASE_URL", "TRIPJACK_CABS_AGENT_EMAIL", "TRIPJACK_CABS_AGENT_PHONE"):
         setv(k, k)
     if env.get("TRIPJACK_API_KEY"):
         env["SUPPLIER_MODE"] = "tripjack"
@@ -228,11 +247,19 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override):
         if not tj_base:
             out.append("WARN the old settings don't say which TripJack server its key is for, so the new app will use TripJack's test server. If the key is a production key, add --tripjack-url https://api.tripjack.com")
         out.append("SUPPLIER tripjack|" + desc)
+        if not env.get("TRIPJACK_PAY_USER_ID"):
+            out.append("WARN no TripJack wallet user id in the old app, so cab bookings and TripSafe policies won't be issued automatically. Add TRIPJACK_PAY_USER_ID=<id> to /opt/maxtravel-v2/secrets/extra.env and build again")
     else:
         env["SUPPLIER_MODE"] = "mock"
         out.append("SUPPLIER mock|sample flights and hotels (no TripJack key found in the old app)")
 
-    # --- PayGlocal
+    # --- Razorpay (the payment provider)
+    setv("RAZORPAY_KEY_ID", "RAZORPAY_KEY_ID")
+    setv("RAZORPAY_KEY_SECRET", "RAZORPAY_KEY_SECRET")
+    setv("RAZORPAY_WEBHOOK_SECRET", "RAZORPAY_WEBHOOK_SECRET")
+    rz_ready = bool(env.get("RAZORPAY_KEY_ID") and env.get("RAZORPAY_KEY_SECRET"))
+
+    # --- PayGlocal (only used if there are no Razorpay keys)
     provider = old.get("PAYMENT_PROVIDER", "").strip().lower()
     setv("PAYGLOCAL_MERCHANT_ID", "PAYGLOCAL_MERCHANT_ID")
     setv("PAYGLOCAL_PRIVATE_KID", "PAYGLOCAL_PRIVATE_KEY_ID") or setv("PAYGLOCAL_PRIVATE_KID", "PAYGLOCAL_PRIVATE_KID")
@@ -288,11 +315,15 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override):
         elif has(theirs_path) or has(theirs_inline):
             out.append("WARN could not read the PayGlocal key named by %s" % (theirs_path if has(theirs_path) else theirs_inline))
     pg_ready = all(env.get(k) for k in ("PAYGLOCAL_MERCHANT_ID", "PAYGLOCAL_PRIVATE_KID", "PAYGLOCAL_PUBLIC_KID")) and len(pem_ok) == 2
-    if provider and provider != "payglocal":
-        env["PAYMENT_MODE"] = "mock"
-        out.append("WARN the old app's payment provider is %s; the new app takes payments through PayGlocal only" % provider)
-        out.append("PAYMENT mock|test payments only, no real money (old provider %s isn't supported by the new app)" % provider)
-    elif pg_ready:
+    if rz_ready:
+        env["PAYMENT_MODE"] = "razorpay"
+        if env["RAZORPAY_KEY_ID"].startswith("rzp_test_"):
+            out.append("PAYMENT razorpay|Razorpay in test mode (rzp_test_ keys, no real money)")
+        else:
+            out.append("PAYMENT razorpay|Razorpay live checkout")
+        if not env.get("RAZORPAY_WEBHOOK_SECRET"):
+            out.append("WARN no RAZORPAY_WEBHOOK_SECRET in the old app. Payments still work, but add a webhook in the Razorpay Dashboard so a payment is confirmed even if the shopper closes the page")
+    elif pg_ready and provider in ("", "payglocal"):
         env["PAYMENT_MODE"] = "payglocal"
         host = urllib.parse.urlparse(env.get("PAYGLOCAL_BASE_URL", "https://api.uat.payglocal.in")).hostname
         if not pg_base:
@@ -300,8 +331,8 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override):
         out.append("PAYMENT payglocal|PayGlocal checkout on the " + label_for(host, "pg"))
     else:
         env["PAYMENT_MODE"] = "mock"
-        missing = [k for k in ("PAYGLOCAL_MERCHANT_ID", "PAYGLOCAL_PRIVATE_KID", "PAYGLOCAL_PUBLIC_KID", "PAYGLOCAL_PRIVATE_KEY_PATH", "PAYGLOCAL_PUBLIC_KEY_PATH") if not env.get(k)]
-        out.append("PAYMENT mock|test payments only, no real money (missing: %s)" % ", ".join(missing))
+        missing = [k for k in ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET") if not env.get(k)]
+        out.append("PAYMENT mock|test payments only, no real money (no Razorpay keys in the old app, missing: %s; add them to /opt/maxtravel-v2/secrets/extra.env and build again)" % ", ".join(missing))
 
     # --- Email
     if has("SMTP_URL"):
@@ -519,7 +550,7 @@ def jget(path, *keys):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if a[0] == "envmap": envmap(a[1], a[2], a[3], a[4] == "write", a[5], a[6])
+    if a[0] == "envmap": envmap(a[1], a[2], a[3], a[4] == "write", a[5], a[6], a[7] if len(a) > 7 else "")
     elif a[0] == "dbname": old_dbname(a[1])
     elif a[0] == "compose": compose(*a[1:])
     elif a[0] == "pgschema": pgschema(a[1], a[2])
@@ -629,7 +660,7 @@ discover() {
 
 env_preview() {
   [[ -f "$TMPD/old.json" ]] || return 0
-  py envmap "$TMPD/old.json" "$TMPD" "https://$DOMAIN" preview "$TRIPJACK_URL" "$PAYGLOCAL_URL" >"$TMPD/envmap.txt"
+  py envmap "$TMPD/old.json" "$TMPD" "https://$DOMAIN" preview "$TRIPJACK_URL" "$PAYGLOCAL_URL" "$SECRETS/extra.env" >"$TMPD/envmap.txt"
   SUPPLIER_DESC="$(grep '^SUPPLIER ' "$TMPD/envmap.txt" | cut -d'|' -f2-)"
   SUPPLIER_KIND="$(grep '^SUPPLIER ' "$TMPD/envmap.txt" | sed 's/^SUPPLIER \([a-z]*\)|.*/\1/')"
   PAYMENT_DESC="$(grep '^PAYMENT ' "$TMPD/envmap.txt" | cut -d'|' -f2-)"
@@ -642,8 +673,8 @@ print_env_preview() {
   grep '^WARN ' "$TMPD/envmap.txt" | sed 's/^WARN //' | while IFS= read -r l; do warn "$l"; done
   say ""
   say "  ${B}The new app would run with:${N}"
-  say "    Flights and hotels: $SUPPLIER_DESC"
-  say "    Payments:           $PAYMENT_DESC"
+  say "    TripJack (flights, hotels, cabs, TripSafe): $SUPPLIER_DESC"
+  say "    Payments: $PAYMENT_DESC"
 }
 
 # Fingerprint of everything that isn't ours, to prove afterwards nothing else changed.
@@ -814,7 +845,7 @@ cmd_build() {
   [[ -s "$SECRETS/db-password" ]] || openssl rand -hex 24 >"$SECRETS/db-password"
   [[ -s "$SECRETS/auth-secret" ]] || openssl rand -base64 48 | tr -d '\n' >"$SECRETS/auth-secret"
   rm -rf "$SECRETS/pem.new"; mkdir -p "$SECRETS/pem.new"
-  py envmap "$TMPD/old.json" "$SECRETS/pem.new" "https://$DOMAIN" write "$TRIPJACK_URL" "$PAYGLOCAL_URL" >/dev/null
+  py envmap "$TMPD/old.json" "$SECRETS/pem.new" "https://$DOMAIN" write "$TRIPJACK_URL" "$PAYGLOCAL_URL" "$SECRETS/extra.env" >/dev/null
   mv "$SECRETS/pem.new/app-env.json" "$SECRETS/app-env.json.new"
   mkdir -p "$SECRETS/pem.new/pem"
   rm -rf "$SECRETS/pem.prev"; [[ -d "$SECRETS/pem" ]] && mv "$SECRETS/pem" "$SECRETS/pem.prev"
@@ -1131,8 +1162,8 @@ cmd_cutover() {
   say "  The CRM and every other site and container are not touched."
   say "  Customers will see the new app: old bookings, customers and logins are not in it."
   say ""
-  say "    Flights and hotels: $SUPPLIER_DESC"
-  say "    Payments:           $PAYMENT_DESC"
+  say "    TripJack (flights, hotels, cabs, TripSafe): $SUPPLIER_DESC"
+  say "    Payments: $PAYMENT_DESC"
   if [[ "$SUPPLIER_KIND" == mock || "$PAYMENT_KIND" == mock ]]; then
     warn "customers would see sample flights or test payments (above)."
     confirm "Go live anyway with sample data or test payments?" || die "stopped. Nothing was changed."

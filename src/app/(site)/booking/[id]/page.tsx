@@ -23,13 +23,13 @@ export const metadata: Metadata = { title: "Your booking", robots: { index: fals
 
 const REF_LABEL: Record<string, string> = { FLIGHT: "PNR", HOTEL: "Confirmation no.", CAB: "Booking ID", INSURANCE: "TripSafe ID" };
 const DOC_LABEL: Record<string, string> = { FLIGHT: "e-ticket", HOTEL: "hotel voucher", CAB: "booking confirmation", INSURANCE: "booking confirmation" };
-const METHOD_LABEL: Record<string, string> = { CARD: "Card", UPI: "UPI", NETBANKING: "Net banking" };
+const METHOD_LABEL: Record<string, string> = { CARD: "Card", UPI: "UPI", NETBANKING: "Net banking", WALLET: "Wallet", EMI: "EMI", PAYLATER: "Pay later" };
 
 function paymentLabel(p?: Payment) {
   if (!p) return null;
   if (p.provider === "WALLET") return { icon: Wallet, t: "Company wallet" };
   if (p.provider === "CREDIT") return { icon: Building2, t: "Company credit line" };
-  return { icon: CreditCard, t: `${p.method ? METHOD_LABEL[p.method] ?? p.method : "Online payment"} via PayGlocal${p.provider === "MOCK" ? " (sandbox)" : ""}` };
+  return { icon: CreditCard, t: `${p.method ? METHOD_LABEL[p.method] ?? p.method : "Online payment"} via ${p.provider === "PAYGLOCAL" ? "PayGlocal" : "Razorpay"}${p.provider === "MOCK" ? " (sandbox)" : ""}` };
 }
 
 const ISSUING_TITLE: Record<string, string> = {

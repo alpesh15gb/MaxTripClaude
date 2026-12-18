@@ -60,7 +60,7 @@ export async function SiteFooter() {
         <div className="container-page flex flex-col gap-3 py-5 text-xs text-ink-500 sm:flex-row sm:items-center sm:justify-between">
           <p>© {new Date().getFullYear()} {BRAND.name}, Secunderabad. All prices in INR, inclusive of taxes and fees shown at checkout.</p>
           <div className="flex flex-wrap items-center gap-4">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-ink-600"><Lock className="h-3.5 w-3.5 text-emerald-600" aria-hidden />Secure payments by PayGlocal</span>
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink-600"><Lock className="h-3.5 w-3.5 text-emerald-600" aria-hidden />Secure payments by Razorpay</span>
             <Link href="/corporate" className="inline-flex items-center gap-1.5 font-semibold text-ink-600 hover:text-brand-700"><Briefcase className="h-3.5 w-3.5" aria-hidden />MaxTravel for Business</Link>
           </div>
         </div>

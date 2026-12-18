@@ -23,9 +23,11 @@ export interface CallbackResult {
   raw?: unknown;
 }
 export interface PaymentGateway {
-  name: "PAYGLOCAL" | "MOCK";
+  name: "PAYGLOCAL" | "RAZORPAY" | "MOCK";
   initiate(i: InitiateInput): Promise<InitiateResult>;
   verifyCallback(form: FormData): Promise<CallbackResult>;
   status(ref: { gid?: string | null; merchantTxnId: string; statusUrl?: string | null }): Promise<{ status: GatewayStatus; raw?: unknown }>;
   refund(gid: string, amount?: number): Promise<{ ok: boolean; raw?: unknown }>;
+  /** Gateways whose webhooks are signed over the raw body (Razorpay). Null = event to ignore. */
+  verifyWebhook?(rawBody: string, headers: Headers): Promise<CallbackResult | null>;
 }

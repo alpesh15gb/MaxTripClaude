@@ -7,7 +7,7 @@ import { isDomestic, AIRPORT_BY_CODE, CITY_BY_CODE } from "@/lib/providers/mock/
 import type { CabSearch, FlightSearch, HotelSearch, InsuranceSearch, Product } from "@/lib/providers/types";
 import { SupplierError } from "@/lib/providers/types";
 import { activeRules, computeTotal, evaluatePromo, feeFor, markupFor, pickRule, type PricingContext } from "@/lib/pricing";
-import { gateway, paymentMode, type CallbackResult } from "@/lib/payments";
+import { gateway, gatewayFor, paymentMode, type CallbackResult } from "@/lib/payments";
 import { completeJourney } from "@/lib/funnel";
 import { sendBookingConfirmation } from "@/lib/email";
 import { fmtDate, money, nightsBetween, parseDay, safeJson } from "@/lib/format";
@@ -458,9 +458,10 @@ export async function handlePaymentResult(r: CallbackResult) {
   if (!pay) throw new BookingError("Unknown payment", "NOT_FOUND");
   if (pay.status === "SUCCESS") return { bookingId: pay.bookingId, status: "SUCCESS" as const };
   let status = r.status;
-  // Never trust the browser redirect alone for real money: confirm with PayGlocal's status API.
+  // Never trust the browser redirect alone for real money: confirm with the gateway's own API.
+  // (Razorpay's adapter already read the order from Razorpay before returning SUCCESS.)
   if (pay.provider === "PAYGLOCAL" && status === "SUCCESS") {
-    const s = await gateway().status({ gid: r.gid ?? pay.gid, merchantTxnId: pay.merchantTxnId, statusUrl: pay.statusUrl });
+    const s = await (gatewayFor(pay.provider) ?? gateway()).status({ gid: r.gid ?? pay.gid, merchantTxnId: pay.merchantTxnId, statusUrl: pay.statusUrl });
     status = s.status;
   }
   if (r.amount != null && Math.abs(r.amount - pay.amount) > 1 && status === "SUCCESS") status = "FAILED";
@@ -550,7 +551,7 @@ export async function refundBooking(bookingId: string, note: string, amount?: nu
     } else if (p.provider === "CREDIT" && b.company) {
       await db.company.update({ where: { id: b.company.id }, data: { creditUsed: { decrement: amt } } });
     } else if (p.gid) {
-      await gateway().refund(p.gid, amount).catch((e) => console.error("refund failed", e));
+      await (gatewayFor(p.provider) ?? gateway()).refund(p.gid, amount).catch((e) => console.error("refund failed", e));
     }
     await db.payment.update({ where: { id: p.id }, data: { status: "REFUNDED" } });
   }

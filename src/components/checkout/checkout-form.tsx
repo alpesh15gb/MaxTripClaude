@@ -552,7 +552,7 @@ export function CheckoutForm(props: {
         <PromoBox bookingId={bookingId} applied={prices.promoCode} discount={prices.discount} promos={props.promos} />
         <ul className="grid grid-cols-3 gap-2 text-center text-[11px] font-medium text-ink-600">
           <li className="flex flex-col items-center gap-1.5 rounded-xl bg-white p-3 ring-1 ring-ink-100">
-            <ShieldCheck className="h-5 w-5 text-emerald-600" /> Secure payment via PayGlocal
+            <ShieldCheck className="h-5 w-5 text-emerald-600" /> Secure payment via Razorpay
           </li>
           <li className="flex flex-col items-center gap-1.5 rounded-xl bg-white p-3 ring-1 ring-ink-100">
             <Zap className="h-5 w-5 text-accent-500" /> Instant confirmation
