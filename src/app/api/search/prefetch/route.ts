@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   const sp = new URLSearchParams(String(body.q ?? "").slice(0, 600));
   const client = req.cookies.get("mt_vid")?.value || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anon";
 
-  let run: (() => string) | null = null;
+  let run: (() => Promise<string>) | null = null;
   if (body.kind === "flight") {
     const q = parseFlightSearch(sp);
     if (q && q.from !== q.to && /^[A-Z]{3}$/.test(q.from) && /^[A-Z]{3}$/.test(q.to)) run = () => warmFlights(q);
@@ -54,5 +54,5 @@ export async function POST(req: NextRequest) {
   }
   if (!run) return NextResponse.json({ ok: false }, { status: 400 });
   if (!allow(client)) return NextResponse.json({ ok: false, reason: "limit" }, { status: 429 });
-  return NextResponse.json({ ok: true, state: run() });
+  return NextResponse.json({ ok: true, state: await run() });
 }

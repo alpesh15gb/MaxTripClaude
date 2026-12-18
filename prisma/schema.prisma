@@ -120,6 +120,9 @@ model Booking {
   supplierFare     Float     @default(0)    // net cost from supplier
   markup           Float     @default(0)
   addonsTotal      Float     @default(0)
+  // TripSafe cover added to a flight: JSON {plan, search, net, status, policies, reason}
+  insurance        String?
+  insuranceTotal   Float     @default(0)
   convenienceFee   Float     @default(0)
   gstOnFee         Float     @default(0)
   discount         Float     @default(0)
@@ -243,4 +246,50 @@ model FunnelEvent {
 model Setting {
   key   String @id
   value String
+}
+
+// Supplier search results kept across restarts and rebuilds (second level of the search cache).
+// value is gzip + base64 JSON. Rows past staleUntil are pruned.
+model SearchSnapshot {
+  key        String   @id
+  value      String
+  at         DateTime
+  staleUntil DateTime
+
+  @@index([staleUntil])
+}
+
+// How often shoppers search each route, so the busiest routes can be kept ready in the cache.
+model SearchRoute {
+  id     String   @id // FROM-TO-CABIN
+  origin String
+  dest   String
+  cabin  String
+  count  Int      @default(0)
+  lastAt DateTime @default(now())
+
+  @@index([lastAt])
+}
+
+// Tour package and visa enquiries from the website's contact forms.
+model Enquiry {
+  id        String   @id @default(cuid())
+  ref       String   @unique
+  // TOUR | VISA
+  kind      String
+  // NEW | CONTACTED | QUOTED | BOOKED | CLOSED
+  status    String   @default("NEW")
+  name      String
+  email     String
+  phone     String
+  city      String?
+  details   String   @default("{}") // JSON of the form's trip or visa fields
+  summary   String
+  notes     String   @default("[]") // JSON [{at, by, text}]
+  userId    String?
+  ip        String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([kind, status, createdAt])
 }

@@ -60,11 +60,13 @@ async function HotelResultsSection({ q, fresh }: { q: HotelSearch; fresh: boolea
   const rooms = q.rooms.length;
   let list: HotelSummary[] = [];
   let at = Date.now();
+  let stale = false;
   let error: string | null = null;
   try {
     const res = await searchHotels(q, { fresh });
     list = res.value;
     at = res.at;
+    stale = res.source === "stale";
   } catch (e) {
     error = (e as Error).message || "We couldn't load hotels right now.";
   }
@@ -100,7 +102,12 @@ async function HotelResultsSection({ q, fresh }: { q: HotelSearch; fresh: boolea
   return (
     <>
       <div className="container-page pt-4">
-        <PriceFreshness at={at} refreshHref={`/hotels?${hotelSearchQuery(q)}&fresh=1`} feeNote={await feeNote("HOTEL", actor.channel)} />
+        <PriceFreshness
+          at={at}
+          refreshHref={`/hotels?${hotelSearchQuery(q)}&fresh=1`}
+          feeNote={await feeNote("HOTEL", actor.channel)}
+          watch={stale ? { kind: "hotel", q: hotelSearchQuery(q) } : undefined}
+        />
       </div>
       <HotelResults items={items} query={hotelSearchQuery(q)} nights={nights} rooms={rooms} cityName={cityName} />
     </>

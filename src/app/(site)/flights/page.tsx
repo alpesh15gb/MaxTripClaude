@@ -12,7 +12,7 @@ import { fmtDate } from "@/lib/format";
 import { track } from "@/lib/funnel";
 import { feeNote, priceList } from "@/lib/pricing";
 import { SupplierError, type FareOption, type FlightOption, type FlightSearch } from "@/lib/providers";
-import { searchFlights } from "@/lib/search/flights";
+import { recordRouteDemand, searchFlights, warmNeighbourDates } from "@/lib/search/flights";
 import { SearchProgress } from "@/components/search/search-progress";
 import { PriceFreshness } from "@/components/search/price-freshness";
 import { ResultsSkeleton } from "@/components/flights/results-skeleton";
@@ -69,10 +69,15 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
   let onward: VFlight[] = [];
   let ret: VFlight[] = [];
   let at = Date.now();
+  let stale = false;
   let fees: string | undefined;
   try {
     const [res, actor] = await Promise.all([searchFlights(q, { fresh }), currentActor()]);
     at = res.at;
+    stale = res.source === "stale";
+    // Learn which routes shoppers search (keeps the popular ones ready) and fill the date strip.
+    void recordRouteDemand(q);
+    warmNeighbourDates(q);
     fees = await feeNote("FLIGHT", actor.channel);
     const price = async (list: FlightOption[], from: string, to: string) => {
       const fares = list.flatMap((o) => o.fares.map((f) => ({ o, f })));
@@ -124,7 +129,13 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
 
   return (
     <>
-      <PriceFreshness at={at} count={onward.length + ret.length} refreshHref={refreshHref} feeNote={fees} />
+      <PriceFreshness
+        at={at}
+        count={onward.length + ret.length}
+        refreshHref={refreshHref}
+        feeNote={fees}
+        watch={stale ? { kind: "flight", q: flightSearchUrl(q).split("?")[1] } : undefined}
+      />
       <Suspense fallback={<DateStripSkeleton />}>
         <DateStrip q={q} currentMin={cheapest} />
       </Suspense>

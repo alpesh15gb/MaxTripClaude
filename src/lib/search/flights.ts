@@ -1,19 +1,39 @@
 import "server-only";
 // Cached flight search on top of whichever supplier is active (TripJack live, or the sandbox).
-import { cached, peek, warm, type CachePolicy, type Cached } from "@/lib/search-cache";
+import { answeredAt, cached, peek, warm, type CachePolicy, type Cached } from "@/lib/search-cache";
+import { db } from "@/lib/db";
 import { addDays, parseDay, toDay } from "@/lib/format";
 import { flights, supplierMode, type FlightOption, type FlightSearch, type FlightSearchResult } from "@/lib/providers";
+import { enqueue } from "./background";
+import { useSearchStore } from "./store";
+
+useSearchStore();
 
 export const flightKey = (q: FlightSearch) =>
   ["F", supplierMode(), q.from, q.to, q.date, q.returnDate ?? "", q.cabin, q.pax.adults, q.pax.children, q.pax.infants, q.directOnly ? 1 : 0].join("|");
 
-/** Shorter windows for flights in the next 3 days, where seats and fares move fastest. */
+/**
+ * How long a search stays good, by how far away the flight is (the way Skyscanner and the big
+ * Indian sites do it: fares for next week move far more than fares for next quarter).
+ *   fresh: shown as is, no supplier call.
+ *   stale: shown at once while a new search runs in the background; the page then updates itself.
+ * Every price is checked again with TripJack at review, before any booking or payment.
+ * FLIGHT_CACHE_FRESH_MIN / FLIGHT_CACHE_STALE_MIN, when set, cap these windows.
+ */
+const TIERS: [maxDaysOut: number, freshMin: number, staleMin: number][] = [
+  [2, 2, 30],
+  [7, 5, 120],
+  [30, 10, 360],
+  [Infinity, 20, 720],
+];
 export function flightPolicy(q: Pick<FlightSearch, "date">): CachePolicy {
   const daysOut = (parseDay(q.date).getTime() - parseDay(toDay(new Date())).getTime()) / 86400000;
+  const [, f, st] = TIERS.find(([max]) => daysOut <= max)!;
+  const capF = Number(process.env.FLIGHT_CACHE_FRESH_MIN) || Infinity;
+  const capS = Number(process.env.FLIGHT_CACHE_STALE_MIN) || Infinity;
   const min = 60_000;
-  const freshMin = Number(process.env.FLIGHT_CACHE_FRESH_MIN) || 5;
-  const staleMin = Number(process.env.FLIGHT_CACHE_STALE_MIN) || 20;
-  return daysOut <= 3 ? { freshMs: Math.min(2, freshMin) * min, staleMs: Math.min(6, staleMin) * min } : { freshMs: freshMin * min, staleMs: staleMin * min };
+  const freshMs = Math.min(f, capF) * min;
+  return { freshMs, staleMs: Math.max(freshMs, Math.min(st, capS) * min), persist: true, onRestore: (v) => remember(v as FlightSearchResult) };
 }
 
 /* ---- Remember what each price id was, so an expired id can be found again in a fresh search ---- */
@@ -54,6 +74,48 @@ export function searchFlights(q: FlightSearch, opts: { fresh?: boolean } = {}): 
 /** Starts the search in the background (prefetch while the shopper is still on the form). */
 export function warmFlights(q: FlightSearch) {
   return warm(flightKey(q), flightPolicy(q), () => supplierSearch(q));
+}
+
+/** When the newest answer for this search came in, and whether a new one is on its way (no supplier call). */
+export const flightAnsweredAt = (q: FlightSearch) => answeredAt(flightKey(q));
+
+/* ---- Demand: what shoppers search, so the popular routes can be kept ready ---- */
+
+export const routeId = (q: Pick<FlightSearch, "from" | "to" | "cabin">) => `${q.from}-${q.to}-${q.cabin}`;
+
+/** Counts a shopper's search (one-way legs of it) for the popular-routes warm-up. Never throws. */
+export async function recordRouteDemand(q: FlightSearch) {
+  const legs = [q, ...(q.returnDate ? [{ ...q, from: q.to, to: q.from }] : [])];
+  for (const l of legs) {
+    const id = routeId(l);
+    await db.searchRoute
+      .upsert({ where: { id }, create: { id, origin: l.from, dest: l.to, cabin: l.cabin, count: 1 }, update: { count: { increment: 1 }, lastAt: new Date() } })
+      .catch(() => {});
+  }
+}
+
+/** Most searched routes recently (for the warm-up). */
+export async function popularRoutes(limit: number, sinceDays = 7) {
+  return db.searchRoute.findMany({ where: { lastAt: { gte: new Date(Date.now() - sinceDays * 86400_000) } }, orderBy: { count: "desc" }, take: limit });
+}
+
+/**
+ * After a shopper's search, fills the date strip: searches the days either side (one way, same
+ * travellers) in the background queue, within the daily background budget.
+ * SEARCH_NEIGHBOUR_DAYS (default 2) sets how many days each side; 0 turns it off.
+ */
+export function warmNeighbourDates(q: FlightSearch) {
+  const n = Math.min(3, Math.max(0, Number(process.env.SEARCH_NEIGHBOUR_DAYS ?? 2) || 0));
+  if (!n) return;
+  const today = toDay(new Date());
+  for (let i = 1; i <= n; i++) {
+    for (const d of [i, -i]) {
+      const date = toDay(addDays(parseDay(q.date), d));
+      if (date < today) continue;
+      const nq: FlightSearch = { ...q, date, returnDate: undefined };
+      enqueue(flightKey(nq), () => warmFlights(nq));
+    }
+  }
 }
 
 /** Net total the shopper was shown for a price id, if we still remember it. */

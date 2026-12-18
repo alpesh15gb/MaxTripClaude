@@ -21,15 +21,15 @@ describe("search cache", () => {
   it("shares one supplier call between identical requests (prefetch then page)", async () => {
     let resolve!: (v: number) => void;
     const fetcher = vi.fn(() => new Promise<number>((r) => (resolve = r)));
-    expect(warm("k", policy, fetcher)).toBe("started");
-    expect(warm("k", policy, fetcher)).toBe("running");
+    expect(await warm("k", policy, fetcher)).toBe("started");
+    expect(await warm("k", policy, fetcher)).toBe("running");
     const page = cached("k", policy, fetcher);
     resolve(42);
     const res = await page;
     expect(res.value).toBe(42);
     expect(res.source).toBe("joined");
     expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(warm("k", policy, fetcher)).toBe("cached");
+    expect(await warm("k", policy, fetcher)).toBe("cached");
   });
 
   it("serves a stale entry at once and refreshes it in the background", async () => {
