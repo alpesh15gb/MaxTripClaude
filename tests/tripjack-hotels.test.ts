@@ -112,6 +112,8 @@ describe("TripJack hotels (API v3)", () => {
     const d = await tripjackHotels.detail("5001", q);
     expect(d!.rooms.map((r) => [r.id, r.total, r.refundable])).toEqual([["p-2", 7100, false], ["p-1", 9200, true]]);
     expect(d!.description).toMatch(/^Steps from the beach/);
+    // No room type photos in the content: every room shows the hotel's own photo, never a drawing.
+    expect(d!.rooms.every((r) => r.photos?.[0]?.url === "https://i.travelapi.com/lodging/5001.jpg")).toBe(true);
     // A plain day the site's date helpers can format (a text date here crashed the hotel page).
     expect(d!.rooms.find((x) => x.id === "p-1")!.freeCancelUntil).toBe(day(15));
     const pricing = calls.find((c) => c.url.includes("/hotel/pricing"))!;

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { tjh } from "./hotel-client";
 import { CITIES, CITY_BY_CODE } from "../mock/data";
 import type { BookResult, HotelDetail, HotelPenalty, HotelProvider, HotelSearch, HotelSummary, RoomOption, HotelAbout } from "../types";
-import { aboutSummary, hotelAbout, hotelPhotos, plainText } from "./hotel-content";
+import { aboutSummary, contentRooms, hotelAbout, hotelPhotos, plainText, roomPhotos } from "./hotel-content";
 import { hotelPenaltyAt } from "../penalties";
 import { SupplierError } from "../types";
 import { nightsBetween } from "@/lib/format";
@@ -288,6 +288,7 @@ function mapOption(o: Obj, nights: number, q: HotelSearch): RoomOption {
   return {
     id: String(o.optionId),
     roomName: names.length ? names.join(" + ") : "Room",
+    roomIds: [...new Set(rooms.flatMap((r) => [r.roomTypeId, r.room_type_id, r.mappedRoomId, r.mrid, r.srid, r.roomId, r.rid].map((v) => (v === undefined || v === null ? "" : String(v))).filter(Boolean)))],
     meal: prettyMeal(str(o.mealBasis)),
     bed: "",
     maxGuests: guests || q.rooms.reduce((a, r) => a + r.adults + r.children, 0),
@@ -414,6 +415,19 @@ export const tripjackHotels: HotelProvider = {
     const base = S.summary.get(queryKey(id, q)) ?? mapSummary(id, obj(res), c[id] ?? {}, q, rooms[0]);
     const cc = c[id] ?? {};
     const desc = description(cc);
+    const gallery = (() => {
+      const all = hotelPhotos(cc.images);
+      // Keep the listing's own photo first if it isn't in the list.
+      const img = base.image ?? photo(cc);
+      return img && !all.some((p) => p.url === img) ? [{ url: img, thumb: img }, ...all] : all;
+    })();
+    const types = contentRooms(cc.rooms);
+    for (const r of rooms) {
+      const m = roomPhotos({ roomIds: r.roomIds ?? [], name: r.roomName.split(" + ")[0] }, types, gallery);
+      r.photos = m.photos;
+      if (!r.sizeSqft && m.room?.sizeSqft) r.sizeSqft = m.room.sizeSqft;
+      if (!r.bed && m.room?.bed) r.bed = m.room.bed;
+    }
     const d: HotelDetail = {
       ...base,
       image: base.image ?? photo(cc),
@@ -421,11 +435,7 @@ export const tripjackHotels: HotelProvider = {
       totalFrom: rooms[0]?.total ?? base.totalFrom,
       description: desc.text,
       about: desc.about,
-      photos: (() => {
-        const all = hotelPhotos(cc.images);
-        // Keep the listing's own photo first if it isn't in the list.
-        return base.image && !all.some((p) => p.url === base.image) ? [{ url: base.image, thumb: base.image }, ...all] : all;
-      })(),
+      photos: gallery,
       checkInTime: str(obj(cc.checkin).begin_time, 20) ?? "",
       checkOutTime: str(obj(cc.checkout).time, 20) ?? "",
       policies: [],

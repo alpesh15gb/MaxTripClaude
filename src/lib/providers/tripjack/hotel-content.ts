@@ -128,3 +128,87 @@ export function aboutSummary(a: HotelAbout) {
   const pick = a.sections.find((s) => s.key === "overview") ?? a.sections.find((s) => s.key === "location") ?? a.sections[0];
   return (pick?.text ?? a.headline ?? "").replace(/\n/g, " ").slice(0, 4000);
 }
+
+/* ---------------- room photos ---------------- */
+
+export interface ContentRoom {
+  id: string;
+  name: string;
+  photos: HotelPhoto[];
+  sizeSqft?: number;
+  bed?: string;
+}
+
+const words = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 1 && !STOP.has(w));
+const STOP = new Set(["room", "rooms", "with", "and", "or", "the", "a", "of", "bed", "beds", "1", "non", "smoking", "view"]);
+
+/** The room types in the hotel's content (Expedia-style `rooms`, keyed by id or as a list). */
+export function contentRooms(rooms: unknown): ContentRoom[] {
+  const list = Array.isArray(rooms) ? rooms.map((r) => [undefined, r] as const) : Object.entries(obj(rooms));
+  const out: ContentRoom[] = [];
+  for (const [key, raw] of list) {
+    const r = obj(raw);
+    const id = String(r.id ?? r.room_id ?? r.roomId ?? key ?? "").trim();
+    const name = typeof r.name === "string" ? r.name.trim() : "";
+    if (!id && !name) continue;
+    const area = obj(r.area);
+    const sqft = Number(area.square_feet ?? area.sqft ?? r.sizeSqft);
+    const sqm = Number(area.square_meters ?? area.sqm);
+    const bedGroup = Object.values(obj(r.bed_groups)).map(obj)[0];
+    const bed = typeof bedGroup?.description === "string" ? bedGroup.description.trim().slice(0, 80) : undefined;
+    out.push({
+      id,
+      name,
+      photos: hotelPhotos(r.images, 12),
+      sizeSqft: Number.isFinite(sqft) && sqft > 0 ? Math.round(sqft) : Number.isFinite(sqm) && sqm > 0 ? Math.round(sqm * 10.764) : undefined,
+      bed: bed || undefined,
+    });
+  }
+  return out;
+}
+
+/** Share of the option's name words found in a candidate name (0..1). */
+function overlap(want: string[], have: string) {
+  if (!want.length) return 0;
+  const h = new Set(words(have));
+  return want.filter((w) => h.has(w)).length / want.length;
+}
+
+/**
+ * Photos for one room option: the room type's own photos when the content has them (by id, else by
+ * name), else hotel photos whose caption matches the room's name, else room photos in general, else
+ * the hotel's main photo.
+ */
+export function roomPhotos(
+  option: { roomIds: string[]; name: string },
+  rooms: ContentRoom[],
+  gallery: HotelPhoto[],
+): { photos: HotelPhoto[]; room?: ContentRoom } {
+  const byId = rooms.find((r) => r.id && option.roomIds.includes(r.id));
+  const want = words(option.name);
+  const byName =
+    byId ??
+    rooms.find((r) => r.name && r.name.toLowerCase() === option.name.toLowerCase()) ??
+    rooms
+      .map((r) => ({ r, s: overlap(want, r.name) }))
+      .filter((x) => x.s >= 0.6)
+      .sort((a, b) => b.s - a.s)[0]?.r;
+  if (byName?.photos.length) return { photos: byName.photos, room: byName };
+  const captioned = gallery
+    .map((p) => ({ p, s: p.caption ? overlap(want, p.caption) : 0 }))
+    .filter((x) => x.s >= 0.5)
+    .sort((a, b) => b.s - a.s)
+    .map((x) => x.p);
+  if (captioned.length) return { photos: captioned.slice(0, 12), room: byName };
+  // Plain "Room" or "Guestroom" photos before photos of other room kinds such as suites.
+  const anyRoom = gallery
+    .filter((p) => p.caption && /\b(rooms?|guestrooms?|suites?|bedrooms?)\b/i.test(p.caption))
+    .sort((a, b) => Number(/\b(rooms?|guestrooms?)\b/i.test(b.caption!)) - Number(/\b(rooms?|guestrooms?)\b/i.test(a.caption!)));
+  if (anyRoom.length) return { photos: anyRoom.slice(0, 12), room: byName };
+  return { photos: gallery.slice(0, 1), room: byName };
+}

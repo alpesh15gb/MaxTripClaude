@@ -1,7 +1,7 @@
 // Rooms grouped by room type; each meal / refund option is its own row with a Reserve button.
 import { BedDouble, Check, Maximize2, Users, BadgeCheck, CircleX, Flame } from "lucide-react";
 import type { RoomOption } from "@/lib/providers/types";
-import { Picture } from "@/components/art";
+import { RoomPhoto } from "./room-photo";
 import { StartBookingButton } from "@/components/checkout/start-booking-button";
 import { cn, fmtDate, money } from "@/lib/format";
 
@@ -32,7 +32,7 @@ export function RoomList({ rooms, hotelId, searchJson, nights, roomsCount, art }
           <article key={name} className="overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft">
             <div className="grid md:grid-cols-[240px_1fr]">
               <div className="border-b border-ink-100 p-4 md:border-b-0 md:border-r">
-                <Picture variant={(art + idx * 5 + 2) % 16} alt={name} className="h-36 rounded-xl md:h-32" />
+                <RoomPhoto photos={opts.find((o) => o.room.photos?.length)?.room.photos} name={name} art={(art + idx * 5 + 2) % 16} />
                 <h3 className="mt-3 text-base font-bold text-ink-900">{name}</h3>
                 <ul className="mt-2 space-y-1.5 text-sm text-ink-600">
                   {first.bed && (

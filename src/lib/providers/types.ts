@@ -183,6 +183,10 @@ export interface RoomOption {
   taxes: number;
   inclusions: string[];
   left?: number;
+  /** Supplier room type ids for this option, used to find its photos. */
+  roomIds?: string[];
+  /** Photos of this room type (or the best match from the hotel's photos). */
+  photos?: HotelPhoto[];
 }
 
 export interface HotelDetail extends HotelSummary {

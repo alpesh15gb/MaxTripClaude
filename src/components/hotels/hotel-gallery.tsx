@@ -55,12 +55,12 @@ export function HotelGallery({ photos, name, art, fallback }: { photos: HotelPho
           </button>
         )}
       </div>
-      {open !== null && <Viewer photos={photos} name={name} start={open} onClose={() => setOpen(null)} />}
+      {open !== null && <PhotoViewer photos={photos} name={name} start={open} onClose={() => setOpen(null)} />}
     </>
   );
 }
 
-function Viewer({ photos, name, start, onClose }: { photos: HotelPhoto[]; name: string; start: number; onClose: () => void }) {
+export function PhotoViewer({ photos, name, start, onClose }: { photos: HotelPhoto[]; name: string; start: number; onClose: () => void }) {
   const [i, setI] = useState(start);
   const touch = useRef<number | null>(null);
   const strip = useRef<HTMLDivElement>(null);

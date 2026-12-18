@@ -70,3 +70,27 @@ describe("supplier name on customer pages", () => {
     expect(forCustomer(null)).toBeNull();
   });
 });
+
+describe("room photos", () => {
+  it("uses the room type's own photos by id, then by name, then matching hotel captions, then the main photo", async () => {
+    const { contentRooms, roomPhotos } = await import("@/lib/providers/tripjack/hotel-content");
+    const img = (n: string, caption?: string) => ({ links: { "1000px": { href: `https://i.example.com/${n}.jpg` }, "350px": { href: `https://i.example.com/${n}_s.jpg` } }, caption });
+    const types = contentRooms({
+      "201": { id: "201", name: "Superior Room", images: [img("sup1"), img("sup2")], area: { square_feet: 320 }, bed_groups: { a: { description: "1 King Bed" } } },
+      "202": { id: "202", name: "Premium Superior King Room - Garden or City view", images: [img("prem")] },
+      "203": { id: "203", name: "Family Suite", images: [] },
+    });
+    const gallery = [
+      { url: "https://i.example.com/hero.jpg", thumb: "https://i.example.com/hero_s.jpg" },
+      { url: "https://i.example.com/g1.jpg", thumb: "https://i.example.com/g1_s.jpg", caption: "Family Suite, 2 Bedrooms" },
+      { url: "https://i.example.com/g2.jpg", thumb: "https://i.example.com/g2_s.jpg", caption: "Room" },
+    ];
+    const byId = roomPhotos({ roomIds: ["201"], name: "Something else" }, types, gallery);
+    expect(byId.photos.map((p) => p.url)).toEqual(["https://i.example.com/sup1.jpg", "https://i.example.com/sup2.jpg"]);
+    expect(byId.room).toMatchObject({ sizeSqft: 320, bed: "1 King Bed" });
+    expect(roomPhotos({ roomIds: [], name: "Premium Superior King Room - Garden or City View" }, types, gallery).photos[0].url).toBe("https://i.example.com/prem.jpg");
+    expect(roomPhotos({ roomIds: [], name: "Family Suite" }, types, gallery).photos[0].url).toBe("https://i.example.com/g1.jpg");
+    expect(roomPhotos({ roomIds: [], name: "Executive Club" }, types, gallery).photos[0].url).toBe("https://i.example.com/g2.jpg");
+    expect(roomPhotos({ roomIds: [], name: "Executive Club" }, [], gallery.slice(0, 1)).photos[0].url).toBe("https://i.example.com/hero.jpg");
+  });
+});
