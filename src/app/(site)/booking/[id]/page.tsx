@@ -1,3 +1,4 @@
+import { forCustomer } from "@/lib/site/customer-text";
 import { emailEnabled } from "@/lib/email";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -280,7 +281,7 @@ function Hero({ b, firstName, violations, latest, supportPhone }: { b: B; firstN
     return (
       <section className={cn(shell, "bg-gradient-to-br from-rose-600 via-rose-700 to-ink-900")}>
         <div className="container-page relative">
-          <HeroHead icon={<CircleX className="h-8 w-8" />} eyebrow="Payment unsuccessful" title="Your payment didn't go through" sub={wallet ? b.failureReason ?? "" : "No money was deducted. If it was, it'll be refunded automatically within 5–7 working days."} />
+          <HeroHead icon={<CircleX className="h-8 w-8" />} eyebrow="Payment unsuccessful" title="Your payment didn't go through" sub={wallet ? forCustomer(b.failureReason) ?? "" : "No money was deducted. If it was, it'll be refunded automatically within 5–7 working days."} />
           <div className="mt-6 flex flex-wrap gap-3">
             <form action={retryPaymentAction}>
               <input type="hidden" name="bookingId" value={b.id} />
@@ -334,7 +335,7 @@ function Hero({ b, firstName, violations, latest, supportPhone }: { b: B; firstN
             icon={<Loader2 className="h-8 w-8 animate-spin" />}
             eyebrow={ticketing ? "Payment received" : "Payment pending"}
             title={ticketing ? ISSUING_TITLE[b.product] ?? "Your booking is being confirmed" : "We're confirming your payment"}
-            sub={ticketing ? `${b.failureReason}. We'll email you as soon as it's done, and this page updates by itself.` : "This page updates automatically. If you closed the payment window, you can continue where you left off."}
+            sub={ticketing ? `${forCustomer(b.failureReason)}. We'll email you as soon as it's done, and this page updates by itself.` : "This page updates automatically. If you closed the payment window, you can continue where you left off."}
           />
           {confirming && latest?.redirectUrl && (
             <div className="mt-6">
@@ -369,7 +370,7 @@ function Hero({ b, firstName, violations, latest, supportPhone }: { b: B; firstN
           icon={rejected ? <CircleX className="h-8 w-8" /> : <Ban className="h-8 w-8" />}
           eyebrow={rejected ? "Not approved" : "Cancelled"}
           title={rejected ? "Your manager didn't approve this trip" : "This booking was cancelled"}
-          sub={b.failureReason ?? (rejected ? "No payment was taken." : "Any refund due goes back to the original payment method in 5–7 working days.")}
+          sub={forCustomer(b.failureReason) ?? (rejected ? "No payment was taken." : "Any refund due goes back to the original payment method in 5–7 working days.")}
         />
         {ref}
       </div>

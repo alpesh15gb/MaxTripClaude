@@ -1,4 +1,5 @@
 "use client";
+import { forCustomer } from "@/lib/site/customer-text";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Ban, CalendarClock, CheckCircle2, Loader2 } from "lucide-react";
@@ -106,7 +107,7 @@ function CancelFlow({ bookingId, product, onClose }: { bookingId: string; produc
         </div>
       </dl>
       {p.estimate && <p className="text-xs text-ink-500">This is the airline&apos;s quote. The final refund follows what the airline settles, which is usually the same.</p>}
-      {p.message && <p className="text-xs text-ink-500">{p.message}</p>}
+      {p.message && <p className="text-xs text-ink-500">{forCustomer(p.message)}</p>}
       <p className="text-xs text-ink-500">Refunds go back the way you paid, usually within 5 to 7 working days of the cancellation going through.</p>
       <Field label="Reason (optional)">
         <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="Plans changed" />

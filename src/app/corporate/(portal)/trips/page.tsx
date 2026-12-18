@@ -1,3 +1,4 @@
+import { forCustomer } from "@/lib/site/customer-text";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AlertTriangle, Car, ChevronRight, Hotel, Luggage, Plane, Receipt, ShieldCheck } from "lucide-react";
@@ -82,7 +83,7 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
                       {b.status === "REJECTED" && (
                         <p className="mt-1.5 text-xs font-medium text-rose-700">
                           Declined{b.approvedBy ? ` by ${b.approvedBy.name}` : ""}
-                          {b.failureReason && b.failureReason !== "Rejected by approver" ? `: “${b.failureReason}”` : ""}
+                          {b.failureReason && b.failureReason !== "Rejected by approver" ? `: “${forCustomer(b.failureReason)}”` : ""}
                         </p>
                       )}
                     </div>

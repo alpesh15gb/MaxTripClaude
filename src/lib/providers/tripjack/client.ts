@@ -25,13 +25,13 @@ export async function tj<T = unknown>(path: string, body: unknown, timeoutMs = 4
     } & T;
     if (!res.ok || json?.status?.success === false || (json.errors && json.errors.length)) {
       const e = json.errors?.[0];
-      throw new SupplierError(e?.message || e?.details || `TripJack error ${res.status}`, e?.errCode || `HTTP_${res.status}`, json.errors);
+      throw new SupplierError(e?.message || e?.details || `Booking service error ${res.status}`, e?.errCode || `HTTP_${res.status}`, json.errors);
     }
     return json;
   } catch (err) {
     if (err instanceof SupplierError) throw err;
-    if ((err as Error).name === "AbortError") throw new SupplierError("TripJack timed out", "TIMEOUT");
-    throw new SupplierError(`TripJack request failed: ${(err as Error).message}`, "NETWORK");
+    if ((err as Error).name === "AbortError") throw new SupplierError("The booking service took too long to answer", "TIMEOUT");
+    throw new SupplierError(`Booking service request failed: ${(err as Error).message}`, "NETWORK");
   } finally {
     clearTimeout(t);
   }

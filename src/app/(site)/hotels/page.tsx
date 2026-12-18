@@ -1,3 +1,4 @@
+import { forCustomer } from "@/lib/site/customer-text";
 import { currentVisitor } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -72,7 +73,7 @@ async function HotelResultsSection({ q, fresh }: { q: HotelSearch; fresh: boolea
     at = res.at;
     stale = res.source === "stale";
   } catch (e) {
-    error = (e as Error).message || "We couldn't load hotels right now.";
+    error = forCustomer((e as Error).message) || "We couldn't load hotels right now.";
   }
   const actor = await currentActor();
   const totals = await priceList(

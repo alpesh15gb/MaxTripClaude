@@ -29,14 +29,14 @@ export async function tjCabs<T>(method: "GET" | "POST", path: string, body?: unk
     const json = (await res.json().catch(() => ({}))) as Envelope<T>;
     if (!res.ok || json.success === false) {
       const err = typeof json.error === "object" ? json.error : undefined;
-      const msg = err?.message || json.message || (typeof json.error === "string" ? json.error : "") || `TripJack cabs error ${res.status}`;
+      const msg = err?.message || json.message || (typeof json.error === "string" ? json.error : "") || `Cab booking error ${res.status}`;
       throw new SupplierError(msg, err?.code || json.errorCode || `HTTP_${res.status}`, json);
     }
     return json.data as T;
   } catch (e) {
     if (e instanceof SupplierError) throw e;
-    if ((e as Error).name === "AbortError") throw new SupplierError("TripJack cabs timed out", "TIMEOUT");
-    throw new SupplierError(`TripJack cabs request failed: ${(e as Error).message}`, "NETWORK");
+    if ((e as Error).name === "AbortError") throw new SupplierError("The cab service took too long to answer", "TIMEOUT");
+    throw new SupplierError(`Cab request failed: ${(e as Error).message}`, "NETWORK");
   } finally {
     clearTimeout(t);
   }
@@ -179,7 +179,7 @@ export function mapQuotes(d: TjQuoteData): CabOption[] {
         waitingTime: q.policies?.waitingTime,
         meetAndGreet: q.policies?.meetAndGreet?.[0],
         terms: [...(q.policies?.baggagePolicy ?? []), ...(q.policies?.termsAndPolicies ?? []), ...(q.policies?.amendmentPolicy ? [q.policies.amendmentPolicy] : [])],
-        vendor: "TripJack Cabs",
+        vendor: "MaxTravel cab partner",
         image: g.vehicleImages?.[0]?.replace(/\s+/g, ""),
         quote: {
           quotationId: q.quotationId,
@@ -253,7 +253,7 @@ async function details(bookingId: string): Promise<BookResult> {
   const list = await tjCabs<TjBookingDetail[]>("GET", `/cabs/v1/booking/details?bookingIds=${encodeURIComponent(bookingId)}`);
   const o = list?.[0]?.order;
   const paid = o?.status === "PAYMENT_SUCCESS" || o?.paymentStatus === "SUCCESS";
-  if (o?.status && /CANCEL|FAIL/.test(o.status)) return { ok: false, supplierRef: bookingId, status: "FAILED", message: `TripJack reports the cab booking as ${o.status.toLowerCase().replace(/_/g, " ")}` };
+  if (o?.status && /CANCEL|FAIL/.test(o.status)) return { ok: false, supplierRef: bookingId, status: "FAILED", message: `The cab operator reports the booking as ${o.status.toLowerCase().replace(/_/g, " ")}` };
   return {
     ok: true,
     supplierRef: bookingId,
@@ -318,7 +318,7 @@ export const tripjackCabs: CabProvider = {
       vendorId: quote.vendorId,
     };
     const created = await tjCabs<TjBooking>("POST", "/cabs/v2/booking", body);
-    if (!created?.id) throw new SupplierError("TripJack did not return a cab booking id");
+    if (!created?.id) throw new SupplierError("The cab booking wasn't created. Please try again.");
     const price = num(created.totalPrice, quote.totalFare);
     if (price > req.amount + 1) {
       return { ok: false, supplierRef: created.id, status: "FAILED", message: `The cab fare changed from ₹${req.amount} to ₹${price}. You have not been charged for the cab.` };

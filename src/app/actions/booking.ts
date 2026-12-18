@@ -1,4 +1,5 @@
 "use server";
+import { forCustomer } from "@/lib/site/customer-text";
 // Server actions shared by the customer site and the corporate portal.
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
@@ -56,7 +57,7 @@ export async function canAccessBooking(b: Pick<Booking, "id" | "sessionId" | "us
 }
 
 function friendly(e: unknown) {
-  if (e instanceof BookingError || e instanceof SupplierError) return e.message;
+  if (e instanceof BookingError || e instanceof SupplierError) return forCustomer(e.message);
   console.error(e);
   return "Something went wrong on our side. Please try again.";
 }

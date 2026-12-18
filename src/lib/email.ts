@@ -1,4 +1,5 @@
 import "server-only";
+import { forCustomer } from "@/lib/site/customer-text";
 import nodemailer from "nodemailer";
 import { db } from "@/lib/db";
 import { fmtDate, money } from "@/lib/format";
@@ -91,6 +92,6 @@ export async function sendBookingNote(bookingId: string, subject: string, headin
   if (!b?.contactEmail) return { sent: false as const, reason: "This booking has no contact email." };
   const s = await getSettings().catch(() => ({}) as Record<string, string>);
   const desk = s["brand.supportEmail"] || BRAND.email;
-  const { html, text } = mailLayout(heading, [`Hi ${b.contactName ?? "there"},`, ...paragraphs], { label: "View booking", href: `${appUrl()}/booking/${b.id}` }, `Need help? Reply to this email or write to ${desk}, quoting ${b.ref}.`);
+  const { html, text } = mailLayout(heading, [`Hi ${b.contactName ?? "there"},`, ...paragraphs.map((p) => forCustomer(p))], { label: "View booking", href: `${appUrl()}/booking/${b.id}` }, `Need help? Reply to this email or write to ${desk}, quoting ${b.ref}.`);
   return sendMail(b.contactEmail, `${subject} · ${b.ref}`, html, text, desk);
 }

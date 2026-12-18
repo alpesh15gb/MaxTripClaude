@@ -1,3 +1,4 @@
+import { forCustomer } from "@/lib/site/customer-text";
 import { currentVisitor } from "@/lib/search/limit";
 import { AboutStay } from "@/components/hotels/about-stay";
 import { HotelGallery } from "@/components/hotels/hotel-gallery";
@@ -33,7 +34,7 @@ const getDetail = cache(async (id: string, qKey: string) => {
   } catch (e) {
     const err = e as Partial<SupplierError> & Error;
     console.error("[hotel-detail]", id, err?.code ?? "", err?.message ?? e);
-    const message = err instanceof SupplierError && FRIENDLY.has(err.code) ? err.message : "We couldn't get room prices for this hotel just now. Please try again in a minute.";
+    const message = err instanceof SupplierError && FRIENDLY.has(err.code) ? forCustomer(err.message) : "We couldn't get room prices for this hotel just now. Please try again in a minute.";
     return { error: message };
   }
 });

@@ -1,3 +1,4 @@
+import { forCustomer } from "@/lib/site/customer-text";
 import { currentVisitor, takeLiveSearch } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import { Car, Check, Clock, Fuel, Luggage, MapPin, Plane, Route, Star, Timer, Users, X, BadgeCheck, CalendarDays } from "lucide-react";
@@ -33,7 +34,7 @@ export default async function CabsPage({ searchParams }: { searchParams: SP }) {
     takeLiveSearch(await currentVisitor());
     list = await cabs().search(q);
   } catch (e) {
-    error = (e as Error).message;
+    error = forCustomer((e as Error).message);
   }
   const actor = await currentActor();
   const prices = await priceList(
@@ -204,7 +205,7 @@ function Landing() {
             Reliable rides, <span className="text-accent-300">fixed fares</span>
           </>
         }
-        sub="Airport transfers, outstation trips and local hourly rides from TripJack’s cab partners, with fares fixed when you book."
+        sub="Airport transfers, outstation trips and local hourly rides from our trusted cab partners, with fares fixed when you book."
       >
         <CabSearchForm />
       </ProductHero>

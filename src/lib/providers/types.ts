@@ -300,7 +300,7 @@ export interface InsuranceSearch {
 export interface InsurancePlan {
   id: string;
   insurer: string;
-  /** Product / programme name shown above the plan name, e.g. "TripSafe by TripJack". */
+  /** Product / programme name shown above the plan name, e.g. "TripSafe by MaxTravel". */
   product?: string;
   name: string;
   /** In INR unless sumInsuredLabel is set. */

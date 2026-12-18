@@ -1,3 +1,4 @@
+import { forCustomer } from "@/lib/site/customer-text";
 import Link from "next/link";
 import { Alert } from "@/components/ui";
 import { db } from "@/lib/db";
@@ -32,7 +33,7 @@ export async function ApprovalResult({ companyId, decided, error }: { companyId:
   if (b.status === "PENDING_PAYMENT")
     return (
       <Alert tone="success" title="Approved and paid. Confirmation in progress" className="mb-5">
-        {b.title} for {who}. {b.failureReason ?? "The supplier is confirming it"}; it will show as confirmed once that's done. {link}
+        {b.title} for {who}. {forCustomer(b.failureReason) ?? "The supplier is confirming it"}; it will show as confirmed once that's done. {link}
       </Alert>
     );
   if (b.status === "PAYMENT_FAILED")
@@ -40,14 +41,14 @@ export async function ApprovalResult({ companyId, decided, error }: { companyId:
       <Alert tone="warning" title="Approved, but not booked yet" className="mb-5">
         {b.failureReason === "Insufficient wallet balance"
           ? `Your company wallet doesn't have enough balance for ${money(b.total)}. Top up the wallet, then the traveller can retry from their booking.`
-          : b.failureReason ?? "Payment could not be completed."}{" "}
+          : forCustomer(b.failureReason) ?? "Payment could not be completed."}{" "}
         {link}
       </Alert>
     );
   if (b.status === "FAILED")
     return (
       <Alert tone="error" title="Approved, but the supplier couldn't confirm" className="mb-5">
-        {b.failureReason ?? "The booking failed at the supplier."} Any amount charged has been refunded to your company. {link}
+        {forCustomer(b.failureReason) ?? "The booking failed at the supplier."} Any amount charged has been refunded to your company. {link}
       </Alert>
     );
   if (b.status === "REJECTED")

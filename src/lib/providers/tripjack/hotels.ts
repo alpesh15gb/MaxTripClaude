@@ -492,7 +492,7 @@ export const tripjackHotels: HotelProvider = {
   async cancelQuote(_supplierRef, ctx) {
     const pen = (ctx.itinerary as { penalties?: HotelPenalty[] } | undefined)?.penalties;
     const charges = hotelPenaltyAt(pen, ctx.paid);
-    if (charges === undefined) return { charges: ctx.paid, refund: 0, message: "The hotel's cancellation charges weren't saved with this booking, so no refund is assumed. Check the charges on TripJack before refunding." };
+    if (charges === undefined) return { charges: ctx.paid, refund: 0, message: "The hotel's cancellation charges weren't saved with this booking, so no refund is assumed. Our team will confirm the hotel's charges before any refund." };
     return { charges, refund: Math.max(0, ctx.paid - charges) };
   },
 

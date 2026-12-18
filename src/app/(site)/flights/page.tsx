@@ -1,3 +1,4 @@
+import { forCustomer } from "@/lib/site/customer-text";
 import { currentVisitor } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import { Suspense } from "react";
@@ -105,7 +106,7 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
     await track({ product: "FLIGHT", stage: "SEARCH", search: q, searchLabel: label, userId: actor.userId });
     await track({ product: "FLIGHT", stage: "RESULTS", search: q, searchLabel: label, detail: `${onward.length} flights` });
   } catch (e) {
-    error = e instanceof SupplierError ? e.message : "We couldn't load flights right now. Please try again in a moment.";
+    error = e instanceof SupplierError ? forCustomer(e.message) : "We couldn't load flights right now. Please try again in a moment.";
     if (!(e instanceof SupplierError)) console.error(e);
   }
 

@@ -1,4 +1,5 @@
 "use server";
+import { forCustomer } from "@/lib/site/customer-text";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { canAccessBooking } from "@/app/actions/booking";
@@ -18,7 +19,7 @@ async function ownBooking(id: string) {
 }
 
 const friendly = (e: unknown) => {
-  if (e instanceof CancelError || e instanceof SupplierError) return e.message;
+  if (e instanceof CancelError || e instanceof SupplierError) return forCustomer(e.message);
   console.error("[self-cancel]", e);
   return "Something went wrong on our side. Please try again, or call us.";
 };

@@ -1,3 +1,4 @@
+import { forCustomer } from "@/lib/site/customer-text";
 import type { Metadata } from "next";
 import { Check, HeartPulse, Minus, PlaneTakeoff, ShieldCheck, Luggage, Users, CalendarDays, Globe2, Headset, Smartphone, BadgeCheck } from "lucide-react";
 import { ASSISTANCE, DISCLAIMER } from "@/lib/providers/tripsafe/plans";
@@ -25,7 +26,7 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
   try {
     plans = await insurance().quote(q);
   } catch (e) {
-    error = (e as Error).message;
+    error = forCustomer((e as Error).message);
   }
   const actor = await currentActor();
   const prices = await priceList(plans, (p) => p.premium, () => ({ product: "INSURANCE", channel: actor.channel, companyId: actor.companyId }));

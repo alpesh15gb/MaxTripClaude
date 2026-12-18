@@ -19,7 +19,7 @@ export const PLAN_NAME: Record<PlanId, string> = {
 };
 
 export const INSURER = "Aditya Birla Health Insurance";
-export const PRODUCT = "TripSafe by TripJack";
+export const PRODUCT = "TripSafe by MaxTravel";
 
 type Row = { label: string; values: (string | null)[]; deductible?: string };
 const $ = (n: number) => `$${n.toLocaleString("en-US")}`;

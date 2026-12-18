@@ -59,3 +59,14 @@ describe("hotel photos", () => {
     ]);
   });
 });
+
+describe("supplier name on customer pages", () => {
+  it("replaces TripJack with MaxTravel wording", async () => {
+    const { forCustomer } = await import("@/lib/site/customer-text");
+    expect(forCustomer("TripSafe by TripJack")).toBe("TripSafe by MaxTravel");
+    expect(forCustomer("TripJack timed out")).toBe("Our booking partner timed out");
+    expect(forCustomer("Please check with TripJack's hotels team.")).toBe("Please check with our booking partner team.");
+    expect(forCustomer("No change here")).toBe("No change here");
+    expect(forCustomer(null)).toBeNull();
+  });
+});

@@ -46,7 +46,7 @@ export async function tjh<T = Record<string, unknown>>(host: HotelHost, path: st
     status = res.status;
     const max = opts.maxBytes ?? 16 * 1024 * 1024;
     const text = await res.text();
-    if (text.length > max) throw new SupplierError("TripJack sent more data than expected", "TOO_LARGE");
+    if (text.length > max) throw new SupplierError("The hotel service sent more data than expected", "TOO_LARGE");
     let json: Record<string, unknown> & {
       status?: { success?: boolean; httpStatus?: number };
       errors?: { errCode?: string; message?: string; details?: string }[];
@@ -61,15 +61,15 @@ export async function tjh<T = Record<string, unknown>>(host: HotelHost, path: st
       const code = e?.errCode || `HTTP_${res.status}`;
       // Logged for `docker logs`; never includes the key or the request body.
       console.warn("[tripjack-hotel]", method, path.split("?")[0], "http", res.status, "code", code, (e?.message || e?.details || "").slice(0, 200));
-      throw new SupplierError(e?.message || e?.details || `TripJack hotel error ${res.status}`, code, json.errors);
+      throw new SupplierError(e?.message || e?.details || `Hotel service error ${res.status}`, code, json.errors);
     }
     return json as T;
   } catch (err) {
     if (err instanceof SupplierError) throw err;
     const timedOut = (err as Error).name === "AbortError";
     console.warn("[tripjack-hotel]", method, path.split("?")[0], timedOut ? "timed out" : `failed: ${(err as Error).message}`, status || "");
-    if (timedOut) throw new SupplierError("TripJack hotels timed out", "TIMEOUT");
-    throw new SupplierError(`TripJack hotel request failed: ${(err as Error).message}`, "NETWORK");
+    if (timedOut) throw new SupplierError("The hotel service took too long to answer", "TIMEOUT");
+    throw new SupplierError(`Hotel service request failed: ${(err as Error).message}`, "NETWORK");
   } finally {
     clearTimeout(timer);
   }

@@ -91,7 +91,7 @@ export async function bookLive(req: BookRequest): Promise<BookResult> {
     deliveryInfo: { emails: [req.contact.email], contacts: [phone] },
     paymentOptions: { payUserId, paymentMedium: "WALLET" },
   });
-  if (booked.paymentResult && /fail/i.test(booked.paymentResult.status)) throw new SupplierError("TripJack couldn't pay for the policy from the wallet.", booked.paymentResult.errorCode || "WALLET");
+  if (booked.paymentResult && /fail/i.test(booked.paymentResult.status)) throw new SupplierError("The policy couldn't be paid for from the supplier wallet.", booked.paymentResult.errorCode || "WALLET");
   const detail = await tripsafeDetail(booked.bookingId).catch(() => null);
   const status = (detail?.status ?? booked.status).toUpperCase();
   if (["FAILED", "ABORTED", "PAYMENT_FAILED", "CANCELLED", "UNCONFIRMED"].includes(status)) throw new SupplierError("TripSafe couldn't issue the policy.", status);

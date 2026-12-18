@@ -52,7 +52,7 @@ export default async function PrivacyPage() {
               <p>We share only what each party needs:</p>
               <ul>
                 <li>Airlines, hotels, cab operators and insurers, to provide what you booked.</li>
-                <li>Our booking partner TripJack, which connects us to those providers.</li>
+                <li>Our technology and booking partners, which connect us to those providers.</li>
                 <li>Razorpay, to take payments and make refunds.</li>
                 <li>Our email{process.env.SMS_PROVIDER || process.env.WHATSAPP_TOKEN ? ", SMS and WhatsApp" : ""} providers, to send you messages about your booking.</li>
                 {analytics && <li>Google Analytics, which receives information about how the site is used.</li>}
