@@ -146,7 +146,7 @@ function Sidebar({ role, companyName, balanceLabel, balanceValue, pending, onNav
         })}
       </nav>
       <div className="border-t border-ink-100 px-5 py-4 text-xs text-ink-500">
-        Need help? <a className="font-semibold text-brand-700 hover:underline" href="mailto:max@maxtravel.us">max@maxtravel.us</a>
+        Need help? <a className="font-semibold text-brand-700 hover:underline" href="mailto:cs@maxtravel.in">cs@maxtravel.in</a>
       </div>
     </div>
   );

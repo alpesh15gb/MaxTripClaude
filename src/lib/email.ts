@@ -2,6 +2,8 @@ import "server-only";
 import nodemailer from "nodemailer";
 import { db } from "@/lib/db";
 import { fmtDate, money } from "@/lib/format";
+import { BRAND } from "@/lib/brand";
+import { getSettings } from "@/lib/pricing";
 
 // Transactional email. Set SMTP_URL (e.g. smtps://user:pass@smtp.example.com:465) and MAIL_FROM to switch it on.
 // Without SMTP_URL nothing is sent and the UI never claims that an email went out.
@@ -17,10 +19,11 @@ function mailer() {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const appUrl = () => (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
 
-export async function sendMail(to: string, subject: string, html: string, text: string) {
+export async function sendMail(to: string, subject: string, html: string, text: string, replyTo?: string) {
   const t = mailer();
   if (!t) return { sent: false as const, reason: "Email is not configured (SMTP_URL is empty)." };
-  await t.sendMail({ from: process.env.MAIL_FROM || "MaxTravel <no-reply@maxtravel.in>", to, subject, html, text });
+  // Replies go to the travel desk, not to the no-reply sender.
+  await t.sendMail({ from: process.env.MAIL_FROM || "MaxTravel <no-reply@maxtravel.in>", replyTo: replyTo ?? BRAND.email, to, subject, html, text });
   return { sent: true as const };
 }
 
@@ -30,6 +33,8 @@ const DOC: Record<string, string> = { FLIGHT: "e-ticket", HOTEL: "hotel voucher"
 export async function sendBookingConfirmation(bookingId: string) {
   const b = await db.booking.findUnique({ where: { id: bookingId } });
   if (!b?.contactEmail) return { sent: false as const, reason: "This booking has no contact email." };
+  const s = await getSettings().catch(() => ({}) as Record<string, string>);
+  const desk = s["brand.supportEmail"] || BRAND.email;
   const link = `${appUrl()}/booking/${b.id}`;
   const rows: [string, string][] = [
     ["Booking ref", b.ref],
@@ -61,7 +66,7 @@ ${rows.map(([k, v]) => `<tr><td style="color:#636a8a;font-size:13px">${esc(k)}</
 </table>
 <p style="margin:20px 0"><a href="${link}" style="background:#4f2bd9;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:bold;display:inline-block">View booking</a>
 &nbsp; <a href="${link}/invoice" style="color:#4f2bd9">Download invoice</a></p>
-<p style="color:#636a8a;font-size:12px;margin:0">Need help? Reply to this email and quote ${esc(b.ref)}.</p></td></tr></table></td></tr></table></body></html>`;
-  const text = `Your MaxTravel booking is confirmed.\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\nView booking: ${link}\nInvoice: ${link}/invoice`;
-  return sendMail(b.contactEmail, `Booking confirmed · ${b.ref} · ${b.title}`, html, text);
+<p style="color:#636a8a;font-size:12px;margin:0">Need help? Reply to this email or write to <a href="mailto:${esc(desk)}" style="color:#5b3df5">${esc(desk)}</a>, quoting ${esc(b.ref)}.</p></td></tr></table></td></tr></table></body></html>`;
+  const text = `Your MaxTravel booking is confirmed.\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\nView booking: ${link}\nInvoice: ${link}/invoice\nNeed help? Write to ${desk} quoting ${b.ref}.`;
+  return sendMail(b.contactEmail, `Booking confirmed · ${b.ref} · ${b.title}`, html, text, desk);
 }

@@ -178,7 +178,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               </li>
               <li className="flex gap-2.5">
                 <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand-100 text-[11px] font-bold text-brand-700">2</span>
-                Email the UTR number to max@maxtravel.us.
+                Email the UTR number to cs@maxtravel.in.
               </li>
               <li className="flex gap-2.5">
                 <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand-100 text-[11px] font-bold text-brand-700">3</span>
@@ -189,7 +189,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               <div className="flex gap-2.5 rounded-xl bg-brand-50/70 p-3.5 text-sm text-brand-900">
                 <Building2 className="mt-0.5 h-4 w-4 shrink-0" />
                 <p>
-                  <span className="font-semibold">Prefer to pay monthly?</span> Ask your MaxTravel account manager at max@maxtravel.us to review a credit line for {c.name}.
+                  <span className="font-semibold">Prefer to pay monthly?</span> Ask your MaxTravel account manager at cs@maxtravel.in to review a credit line for {c.name}.
                 </p>
               </div>
             )}

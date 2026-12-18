@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AtSign, Briefcase, Clock, Headset, Lock, Mail, MapPin } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { getSettings } from "@/lib/pricing";
-import { BRAND, telHref } from "@/lib/brand";
+import { BRAND, altEmailFor, telHref } from "@/lib/brand";
 
 const COLS = [
   { title: "Book", links: [["Flights", "/flights"], ["Hotels", "/hotels"], ["Cabs", "/cabs"], ["Travel insurance", "/insurance"], ["Tour packages", "/tours"], ["Visa help", "/visa"]] },
@@ -14,6 +14,7 @@ export async function SiteFooter() {
   const s = await getSettings().catch(() => ({}) as Record<string, string>);
   const phone = s["brand.supportPhone"] ?? BRAND.phone;
   const email = s["brand.supportEmail"] ?? BRAND.email;
+  const alt = altEmailFor(email);
   return (
     <footer className="mt-16 border-t border-ink-100 bg-white">
       <div className="container-page grid grid-cols-2 gap-x-6 gap-y-10 py-12 md:grid-cols-[1.4fr_repeat(3,1fr)]">
@@ -29,6 +30,12 @@ export async function SiteFooter() {
               <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-600"><Mail className="h-4 w-4" aria-hidden /></span>
               {email}
             </a>
+            {alt && (
+              <a href={`mailto:${alt}`} className="flex items-center gap-2.5 font-semibold text-ink-800 hover:text-brand-700">
+                <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-600"><AtSign className="h-4 w-4" aria-hidden /></span>
+                {alt}
+              </a>
+            )}
             <p className="flex items-center gap-2.5 text-ink-600">
               <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-600"><Clock className="h-4 w-4" aria-hidden /></span>
               {BRAND.hours}

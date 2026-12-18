@@ -9,8 +9,10 @@
 export const BRAND = {
   name: "Max Travel",
   phone: "+91 70950 18018",
-  /** From Max Travel's own Facebook post; not shown on the Google listing. */
-  email: "max@maxtravel.us",
+  /** Main customer support address, given by the owner (18 Dec 2026). */
+  email: "cs@maxtravel.in",
+  /** Second address the owner gave; shown beside the main one where there is room. */
+  altEmail: "max@maxtravel.us",
   hours: "9 AM – 9 PM, all 7 days",
   hoursShort: "9 AM–9 PM daily",
   address: ["G-10, Golden Hawk Building, 1-8-208", "Beside SBI, Jogani, Ramgopalpet", "Secunderabad, Hyderabad, Telangana 500003"],
@@ -23,7 +25,12 @@ export const BRAND = {
   services: ["Flight booking", "Hotel reservations", "Holiday packages", "Bus tickets", "Visa assistance"],
 } as const;
 
-/** Old demo values that may still be stored in the Setting table from before real details were added. */
-export const LEGACY_PLACEHOLDERS = new Set(["+91 80 4718 2200", "care@maxtravel.in"]);
+/** Old values that may still be stored in the Setting table: demo details from before real ones were
+ * added, and max@maxtravel.us, the support email default before cs@maxtravel.in became the main one
+ * (the admin form saved whatever default it showed). */
+export const LEGACY_PLACEHOLDERS = new Set(["+91 80 4718 2200", "care@maxtravel.in", "max@maxtravel.us"]);
+
+/** The second address to show beside the support email, unless it is the same one. */
+export const altEmailFor = (email: string) => (email.toLowerCase() === BRAND.altEmail ? null : BRAND.altEmail);
 
 export const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, "")}`;

@@ -28,7 +28,7 @@ export default async function PortalLayout({ children }: { children: React.React
           <p className="mt-2 text-sm text-ink-500">
             {pending
               ? "Your company is being verified by MaxTravel. We'll email you once it's approved."
-              : "Your company's MaxTravel Business account is suspended. Please contact max@maxtravel.us to restore access."}
+              : "Your company's MaxTravel Business account is suspended. Please contact cs@maxtravel.in to restore access."}
           </p>
           <form action={logoutAction} className="mt-6">
             <input type="hidden" name="next" value="/corporate/login" />

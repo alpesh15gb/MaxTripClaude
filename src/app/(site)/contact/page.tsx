@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { AtSign, Clock, Headset, Mail, MapPin, Navigation, Star } from "lucide-react";
-import { BRAND, telHref } from "@/lib/brand";
+import { BRAND, altEmailFor, telHref } from "@/lib/brand";
 import { getSettings } from "@/lib/pricing";
 
 export const metadata: Metadata = {
@@ -12,9 +12,11 @@ export default async function ContactPage() {
   const s = await getSettings().catch(() => ({}) as Record<string, string>);
   const phone = s["brand.supportPhone"] ?? BRAND.phone;
   const email = s["brand.supportEmail"] ?? BRAND.email;
-  const rows = [
+  const alt = altEmailFor(email);
+  const rows: { icon: React.ReactNode; label: string; value: string; href?: string; external?: boolean }[] = [
     { icon: <Headset className="h-5 w-5" />, label: "Call us", value: phone, href: telHref(phone) },
     { icon: <Mail className="h-5 w-5" />, label: "Email", value: email, href: `mailto:${email}` },
+    ...(alt ? [{ icon: <Mail className="h-5 w-5" />, label: "Also at", value: alt, href: `mailto:${alt}` }] : []),
     { icon: <Clock className="h-5 w-5" />, label: "Open", value: BRAND.hours },
     { icon: <AtSign className="h-5 w-5" />, label: "Instagram", value: BRAND.instagram.handle, href: BRAND.instagram.url, external: true },
   ];

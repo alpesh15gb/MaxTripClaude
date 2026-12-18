@@ -1,8 +1,8 @@
 // Shared layout for the Tour Packages and Visa pages: a short hero, the enquiry form, and what
 // happens after it is sent.
 import type { ReactNode } from "react";
-import { Clock, Headset, MapPin, MessageCircle } from "lucide-react";
-import { BRAND, telHref } from "@/lib/brand";
+import { Clock, Headset, Mail, MapPin, MessageCircle } from "lucide-react";
+import { BRAND, altEmailFor, telHref } from "@/lib/brand";
 import { getSettings } from "@/lib/pricing";
 import { currentUser } from "@/lib/auth";
 import { toDay } from "@/lib/format";
@@ -32,6 +32,8 @@ export async function EnquiryPage({
   const [sp, s, user] = await Promise.all([searchParams, getSettings().catch(() => ({}) as Record<string, string>), currentUser().catch(() => null)]);
   const d = typeof sp.d === "string" ? sp.d.slice(0, 60) : undefined;
   const phone = s["brand.supportPhone"] ?? BRAND.phone;
+  const email = s["brand.supportEmail"] ?? BRAND.email;
+  const alt = altEmailFor(email);
   return (
     <div className="min-h-dvh bg-ink-50 pb-20">
       <section className="hero-mesh relative overflow-hidden pb-28 pt-10 text-white sm:pt-14">
@@ -80,7 +82,14 @@ export async function EnquiryPage({
             <a href={telHref(phone)} className="mt-2 block text-lg font-extrabold text-brand-700 hover:underline">
               {phone}
             </a>
-            <p className="mt-2 flex items-center gap-2 text-ink-500">
+            <p className="mt-2 flex items-start gap-2 text-ink-500">
+              <Mail className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <span className="min-w-0 break-all">
+                <a href={`mailto:${email}`} className="font-semibold text-ink-700 hover:text-brand-700">{email}</a>
+                {alt && <>{" · "}<a href={`mailto:${alt}`} className="hover:text-brand-700">{alt}</a></>}
+              </span>
+            </p>
+            <p className="mt-1 flex items-center gap-2 text-ink-500">
               <Clock className="h-4 w-4" aria-hidden /> {BRAND.hours}
             </p>
             <p className="mt-1 flex items-start gap-2 text-ink-500">

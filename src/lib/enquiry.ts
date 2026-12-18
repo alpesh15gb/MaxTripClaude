@@ -137,6 +137,7 @@ async function notify(ref: string, e: EnquiryInput) {
   const s = await getSettings().catch(() => ({}) as Record<string, string>);
   const desk = process.env.ENQUIRY_NOTIFY_EMAIL || s["brand.supportEmail"] || BRAND.email;
   const phone = s["brand.supportPhone"] || BRAND.phone;
+  const replyDesk = s["brand.supportEmail"] || BRAND.email;
   const what = e.kind === "TOUR" ? "Tour package" : "Visa";
   const rows: [string, string][] = [["Reference", ref], ["Name", e.name], ["Mobile", `+91 ${e.phone}`], ["Email", e.email], ["City", e.city ?? "—"], ...detailRows(e)];
   await sendMail(
@@ -144,11 +145,13 @@ async function notify(ref: string, e: EnquiryInput) {
     `New ${what.toLowerCase()} enquiry ${ref} · ${e.name}`,
     `<div style="font-family:Arial,sans-serif;color:#1c1f33"><p><b>${esc(what)} enquiry ${esc(ref)}</b> from the website. Please call back.</p>${table(rows)}</div>`,
     `${what} enquiry ${ref}\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}`,
+    e.email, // so the desk can reply straight to the customer
   );
   await sendMail(
     e.email,
     `We've got your ${what.toLowerCase()} enquiry · ${ref}`,
-    `<div style="font-family:Arial,sans-serif;color:#1c1f33"><p>Hi ${esc(e.name)},</p><p>Thanks for asking ${esc(BRAND.name)} about ${esc(e.kind === "TOUR" ? e.destination : `a ${e.country} visa`)}. Our travel desk will call you on +91 ${esc(e.phone)}, usually within a few working hours (${esc(BRAND.hours)}).</p><p>Your reference is <b>${esc(ref)}</b>. You can also call us on ${esc(phone)}.</p>${table(detailRows(e))}</div>`,
-    `Hi ${e.name},\nThanks for your enquiry. Our travel desk will call you on +91 ${e.phone} (${BRAND.hours}).\nReference: ${ref}\nCall us: ${phone}`,
+    `<div style="font-family:Arial,sans-serif;color:#1c1f33"><p>Hi ${esc(e.name)},</p><p>Thanks for asking ${esc(BRAND.name)} about ${esc(e.kind === "TOUR" ? e.destination : `a ${e.country} visa`)}. Our travel desk will call you on +91 ${esc(e.phone)}, usually within a few working hours (${esc(BRAND.hours)}).</p><p>Your reference is <b>${esc(ref)}</b>. You can also call us on ${esc(phone)} or write to ${esc(replyDesk)}.</p>${table(detailRows(e))}</div>`,
+    `Hi ${e.name},\nThanks for your enquiry. Our travel desk will call you on +91 ${e.phone} (${BRAND.hours}).\nReference: ${ref}\nCall us: ${phone}\nEmail us: ${replyDesk}`,
+    replyDesk,
   );
 }
