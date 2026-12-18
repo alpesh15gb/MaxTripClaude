@@ -6,7 +6,7 @@ import { BedDouble, Hotel as HotelIcon } from "lucide-react";
 import { HotelSearchForm } from "@/components/search/hotel-search-form";
 import { HotelResults, type PricedHotel } from "@/components/hotels/hotel-results";
 import { ProductHero, ResultsBar } from "@/components/booking/product-hero";
-import { Art } from "@/components/art";
+import { DestinationImage } from "@/components/destination-image";
 import { EmptyState, LinkButton, SectionTitle } from "@/components/ui";
 import type { HotelSearch, HotelSummary } from "@/lib/providers";
 import { searchHotels } from "@/lib/search/hotels";
@@ -143,7 +143,7 @@ function Landing() {
               <li key={c.code}>
                 <Link href={`/hotels?city=${c.code}`} className="group block overflow-hidden rounded-2xl ring-1 ring-ink-100 transition hover:-translate-y-0.5 hover:shadow-lift">
                   <div className="relative h-32 sm:h-40">
-                    <Art variant={c.art} label={c.name} />
+                    <DestinationImage code={c.code} art={c.art} name={c.name} sizes="(min-width: 1024px) 20vw, (min-width: 640px) 33vw, 50vw" />
                     <div className="absolute inset-0 bg-gradient-to-t from-ink-950/75 via-ink-950/10 to-transparent" />
                     <div className="absolute inset-x-3 bottom-3 text-white">
                       <p className="font-bold leading-tight">{c.name}</p>

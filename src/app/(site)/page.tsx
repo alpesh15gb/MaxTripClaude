@@ -15,7 +15,7 @@ import {
   Wallet,
   Zap,
 } from "lucide-react";
-import { Art } from "@/components/art";
+import { DestinationImage } from "@/components/destination-image";
 import { SearchTabs } from "@/components/search/search-tabs";
 import { CopyCode } from "@/components/site/copy-code";
 import { SectionTitle } from "@/components/ui";
@@ -220,7 +220,7 @@ export default async function Home() {
                 className="group relative block h-full overflow-hidden rounded-2xl shadow-soft ring-1 ring-ink-100"
               >
                 <div className={i === 0 ? "aspect-[4/3] h-full w-full sm:aspect-auto sm:min-h-[22rem]" : "aspect-[4/3]"}>
-                  <Art variant={c.art} label={c.name} className="transition duration-500 group-hover:scale-105" />
+                  <DestinationImage code={c.code} art={c.art} name={c.name} sizes={i === 0 ? "(min-width: 1024px) 50vw, 100vw" : "(min-width: 1024px) 25vw, 50vw"} className="transition duration-500 group-hover:scale-105" />
                 </div>
                 <div className="absolute inset-0 bg-gradient-to-t from-ink-950/80 via-ink-950/10 to-transparent" />
                 <div className="absolute inset-x-0 bottom-0 p-3 text-white sm:p-4">
