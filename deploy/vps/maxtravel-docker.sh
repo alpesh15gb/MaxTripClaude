@@ -807,9 +807,32 @@ builder() {  # builder RELEASE_DIR COMMAND... : run in a memory-capped node cont
     "$BASE_IMAGE" "$@"
 }
 
+# A copy of this script downloaded for an earlier build can't read settings the newer code needs
+# (it once turned Razorpay into sandbox payments), so build refuses to run from an old copy.
+script_is_current() {
+  [[ -z "$SOURCE" ]] || return 0
+  case "$REPO_URL" in https://github.com/*) ;; *) return 0 ;; esac
+  local slug="${REPO_URL#https://github.com/}"; slug="${slug%.git}"
+  local url="https://raw.githubusercontent.com/$slug/$REF/deploy/vps/maxtravel-docker.sh"
+  if ! curl -fsSL --max-time 20 "$url" -o "$TMPD/latest-script.sh" 2>/dev/null; then
+    warn "couldn't check whether this script is the newest version"
+    return 0
+  fi
+  cmp -s "$TMPD/latest-script.sh" "${BASH_SOURCE[0]}" && return 0
+  # GitHub can serve an older copy for a few minutes after a change; never block on that.
+  grep -q '^script_is_current()' "$TMPD/latest-script.sh" || return 0
+  if [[ "${1:-}" == warn ]]; then
+    warn "this copy of the script is older than the code it would deploy. Download it again before build: curl -fsSLO $url"
+    return 0
+  fi
+  die "this copy of the script is older than the code it would deploy. Nothing was changed. Download it again, then run the same command:
+    curl -fsSLO $url"
+}
+
 cmd_build() {
   need_root
   discover
+  script_is_current
   env_preview
   local blockers_ok=1 b
   for b in "${BLOCKERS[@]}"; do
@@ -1279,7 +1302,7 @@ cmd_status() {
 
 main() {
   case "$MODE" in
-    check) start_log; need_root; discover; env_preview; report_check || exit 1 ;;
+    check) start_log; need_root; discover; script_is_current warn; env_preview; report_check || exit 1 ;;
     build) start_log; cmd_build ;;
     stage) start_log; cmd_stage ;;
     unstage) start_log; cmd_unstage ;;
