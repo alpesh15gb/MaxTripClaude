@@ -9,3 +9,4 @@ next-env.d.ts
 *.tsbuildinfo
 .next-*
 prisma/postgres/
+.cache/

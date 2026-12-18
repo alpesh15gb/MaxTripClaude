@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, Plane } from "lucide-react";
 import { FlightSearchForm } from "@/components/search/flight-search-form";
+import { AirlineLogo } from "@/components/ui";
 import { AIRLINE_BY_CODE, AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
 import { POPULAR_ROUTES, parseRouteSlug, routePath } from "@/lib/site/routes";
 import { fareCalendar } from "@/lib/search/fare-calendar";
@@ -65,9 +66,12 @@ export default async function RoutePage({ params }: P) {
                 {cheapest.map((d) => (
                   <li key={d.date}>
                     <Link href={search(d.date)} className="flex min-h-12 items-center justify-between rounded-xl border border-ink-100 px-4 py-2 hover:border-brand-300 hover:bg-brand-50/40">
-                      <span>
+                      <span className="flex items-center gap-3">
+                        {d.airline && <AirlineLogo code={d.airline} size={28} className="rounded-lg" />}
+                        <span>
                         <span className="block text-sm font-semibold text-ink-900">{fmtDate(d.date)}</span>
                         {d.airline && <span className="block text-xs text-ink-500">{AIRLINE_BY_CODE[d.airline]?.name ?? d.airline}</span>}
+                        </span>
                       </span>
                       <span className="text-sm font-extrabold text-brand-700">{money(d.price)}</span>
                     </Link>

@@ -7,7 +7,7 @@ import { canAccessBooking } from "@/app/actions/booking";
 import type { Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
 import { LogoImage } from "@/components/logo";
 import { PrintButton } from "@/components/booking/print-button";
-import { EmptyState, LinkButton } from "@/components/ui";
+import { AirlineLogo, EmptyState, LinkButton } from "@/components/ui";
 import { fmtDate, fmtTime, minutesToDuration, safeJson } from "@/lib/format";
 import { BRAND } from "@/lib/brand";
 import { getSettings } from "@/lib/pricing";
@@ -79,7 +79,7 @@ export default async function TicketPage({ params }: { params: Promise<{ id: str
                   {o.segments.map((seg) => (
                     <div key={seg.id} className="rounded-xl border border-ink-100 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-500">
-                        <span className="font-semibold text-ink-800">{seg.airlineName} {seg.airline}-{seg.flightNo}</span>
+                        <span className="flex items-center gap-2 font-semibold text-ink-800"><AirlineLogo code={seg.airline} size={24} className="rounded-md" /> {seg.airlineName} {seg.airline}-{seg.flightNo}</span>
                         <span>{it.fare.cabin} · {it.fare.fareType}{seg.aircraft ? ` · ${seg.aircraft}` : ""}</span>
                       </div>
                       <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
