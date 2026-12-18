@@ -65,9 +65,9 @@ export async function sendBookingConfirmation(bookingId: string) {
 ${rows.map(([k, v]) => `<tr><td style="color:#636a8a;font-size:13px">${esc(k)}</td><td style="font-weight:bold;font-size:14px;text-align:right">${esc(v)}</td></tr>`).join("")}
 </table>
 <p style="margin:20px 0"><a href="${link}" style="background:#4f2bd9;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:bold;display:inline-block">View booking</a>
-&nbsp; <a href="${link}/invoice" style="color:#4f2bd9">Download invoice</a></p>
+&nbsp; <a href="${link}/ticket" style="color:#4f2bd9">Print ${DOC[b.product]}</a> &nbsp; <a href="${link}/invoice" style="color:#4f2bd9">Download invoice</a></p>
 <p style="color:#636a8a;font-size:12px;margin:0">Need help? Reply to this email or write to <a href="mailto:${esc(desk)}" style="color:#5b3df5">${esc(desk)}</a>, quoting ${esc(b.ref)}.</p></td></tr></table></td></tr></table></body></html>`;
-  const text = `Your MaxTravel booking is confirmed.\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\nView booking: ${link}\nInvoice: ${link}/invoice\nNeed help? Write to ${desk} quoting ${b.ref}.`;
+  const text = `Your MaxTravel booking is confirmed.\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\nView booking: ${link}\nPrint ${DOC[b.product]}: ${link}/ticket\nInvoice: ${link}/invoice\nNeed help? Write to ${desk} quoting ${b.ref}.`;
   return sendMail(b.contactEmail, `Booking confirmed · ${b.ref} · ${b.title}`, html, text, desk);
 }
 

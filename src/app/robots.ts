@@ -3,6 +3,8 @@ import { siteUrl } from "@/lib/site/url";
 
 // Search engines may read the public pages but not the booking, account and admin areas, and not
 // search results with a query string (each one is a live supplier search).
+export const dynamic = "force-dynamic";
+
 export default function robots(): MetadataRoute.Robots {
   const base = siteUrl();
   return {

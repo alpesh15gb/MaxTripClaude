@@ -25,7 +25,7 @@ export default async function CorporateLoginPage() {
             <CorporateLoginForm />
           </div>
           <p className="mt-6 text-center text-sm text-ink-500">
-            Forgot your password? Ask your company&apos;s travel admin to reset it.
+            Forgot your password? <Link href="/forgot-password" className="font-bold text-brand-700 hover:underline">Reset it by email</Link>, or ask your company&apos;s travel admin.
           </p>
           <div className="mt-8 rounded-2xl border border-ink-100 bg-ink-50 p-4 text-sm">
             <p className="font-semibold text-ink-900">New to MaxTravel Business?</p>

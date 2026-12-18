@@ -117,6 +117,16 @@ export function cancelBlocker(b: Pick<Booking, "status" | "product" | "travelDat
   return null;
 }
 
+/** Why a customer can't cancel online (null when they can): the general rules plus the online cut-off. */
+export function selfCancelBlocker(b: Pick<Booking, "status" | "product" | "travelDate">): string | null {
+  const block = cancelBlocker(b);
+  if (block) return block;
+  if (b.product === "FLIGHT" && b.travelDate && b.travelDate.getTime() - Date.now() < 4 * 3600_000) {
+    return "Flights can be cancelled online until 4 hours before departure. Please call us now and we'll help.";
+  }
+  return null;
+}
+
 /** Asks the supplier what cancelling would cost now, and saves the preview on the booking. */
 export async function quoteCancellation(bookingId: string): Promise<CancelPreview> {
   const b = await load(bookingId);

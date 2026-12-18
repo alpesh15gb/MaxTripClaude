@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 
 const WINDOW_MS = 15 * 60_000;
 const LOCK_MS = 15 * 60_000;
-const LIMITS: Record<string, number> = { email: 5, ip: 25, code: 5, otp: 5 };
+const LIMITS: Record<string, number> = { email: 5, ip: 25, code: 5, otp: 5, otpip: 20 };
 
 export async function clientIp() {
   try {

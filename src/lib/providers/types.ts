@@ -374,6 +374,23 @@ export interface Amendable {
   status?(supplierRef: string): Promise<BookResult>;
 }
 
+/** One line of an airline's fare rules: what cancelling or changing costs in a time window. */
+export interface FareRuleItem {
+  kind: "CANCELLATION" | "DATE_CHANGE" | "NO_SHOW";
+  /** e.g. "More than 72 hours before departure"; empty for a single rule. */
+  window?: string;
+  /** Airline fee per passenger. */
+  amount?: number;
+  /** Booking partner's own fee on top, per passenger. */
+  fee?: number;
+  /** The airline's wording, when it gives one. */
+  text?: string;
+}
+export interface FareRules {
+  routes: { route: string; items: FareRuleItem[] }[];
+  note?: string;
+}
+
 export interface FlightProvider extends Amendable {
   name: string;
   search(q: FlightSearch): Promise<FlightSearchResult>;
@@ -381,6 +398,8 @@ export interface FlightProvider extends Amendable {
   book(r: BookRequest): Promise<BookResult>;
   /** Seat maps for a reviewed itinerary (keyed by the review's supplierRef). Empty when the airline offers none. */
   seatMap?(supplierRef: string, option: FlightOption): Promise<SegmentSeatMap[]>;
+  /** The airline's cancellation and date change rules for a fare (before or after review). */
+  fareRules?(priceId: string, ctx: { reviewRef?: string; fare?: FareOption; route?: string }): Promise<FareRules>;
 }
 export interface HotelProvider extends Amendable {
   name: string;

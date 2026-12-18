@@ -22,6 +22,7 @@ import {
 import type { CheckoutInput } from "@/lib/booking/types";
 import { allowLookup, findGuestBooking, grantGuestAccess, hasGuestAccess, lookupClient } from "@/lib/booking/guest-access";
 import { SupplierError } from "@/lib/providers/types";
+import { saveTravellers } from "@/lib/saved-travellers";
 
 export type ActionState = { error?: string; ok?: boolean; message?: string } | undefined;
 
@@ -98,6 +99,10 @@ export async function submitCheckoutAction(_prev: ActionState, fd: FormData): Pr
       if (emp) await db.booking.update({ where: { id: b.id }, data: { travellerUserId: emp.id } });
     }
     const saved = await saveDetails(bookingId, input);
+    if (fd.get("saveTravellers") === "1") {
+      const user = await currentUser();
+      if (user) await saveTravellers(user.id, input.travellers).catch((e) => console.warn("[saved-travellers]", (e as Error).message));
+    }
     await track({ product: saved.product, stage: "TRAVELLERS", bookingId, email: saved.contactEmail, phone: saved.contactPhone, name: saved.contactName, itemPrice: saved.total });
     const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1" });
     if (out.kind === "redirect") {

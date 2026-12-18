@@ -32,7 +32,7 @@ import { marginOf, PRODUCT_SINGULAR, REFUND_MARK, signed, STAGE_LABEL } from "@/
 import { Badge, buttonClass } from "@/components/ui";
 import { ConfirmAction } from "@/components/admin/client";
 import { Dl, PageHeader, Panel, ProductIcon, StageDots, StatusBadge } from "@/components/admin/ui";
-import { cancelBookingAction, markIssuedAction, markRefundDoneAction, quoteCancellationAction, recheckSupplierAction, refundAndCloseAction, resendConfirmationAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
+import { cancelBookingAction, closeChangeRequestAction, markIssuedAction, markRefundDoneAction, quoteCancellationAction, recheckSupplierAction, refundAndCloseAction, resendConfirmationAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
 import { cancellationOf } from "@/lib/booking/cancellation";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -53,6 +53,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
       user: { select: { id: true, name: true, email: true, role: true } },
       traveller: { select: { name: true, email: true, employeeCode: true, department: true } },
       approvedBy: { select: { name: true } },
+      changeRequests: { orderBy: { createdAt: "desc" } },
     },
   });
   if (!b) notFound();
@@ -252,6 +253,35 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
           </>
         }
       />
+
+      {b.changeRequests.length > 0 && (
+        <div className="mb-5 space-y-2">
+          {b.changeRequests.map((cr) => {
+            const d = safeJson<{ date?: string; returnDate?: string | null; note?: string }>(cr.details, {});
+            return (
+              <div key={cr.id} className={`flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 text-sm ${cr.status === "OPEN" ? "border-amber-200 bg-amber-50 text-amber-950" : "border-ink-100 bg-white text-ink-600"}`}>
+                <div className="min-w-0 flex-1">
+                  <span className="font-semibold">{cr.status === "OPEN" ? "Customer asked for new dates: " : `Date change ${cr.status === "DONE" ? "done" : "declined"}: `}</span>
+                  {d.date ? fmtDate(d.date) : ""}
+                  {d.returnDate ? ` to ${fmtDate(d.returnDate)}` : ""}
+                  {d.note ? ` · "${d.note}"` : ""}
+                  <span className="block text-xs opacity-75">Asked {fmtDateTime(cr.createdAt)}{cr.staffNote ? ` · ${cr.staffNote}` : ""}</span>
+                </div>
+                {cr.status === "OPEN" && (
+                  <div className="flex gap-2">
+                    <ConfirmAction action={closeChangeRequestAction} fields={{ id: cr.id, status: "DONE" }} title="Mark this change as done?" body="Do this after you've changed the booking with the supplier and taken any extra payment." confirmLabel="Mark done">
+                      Done
+                    </ConfirmAction>
+                    <ConfirmAction action={closeChangeRequestAction} fields={{ id: cr.id, status: "DECLINED" }} title="Decline this change?" body="Write a short note and we'll email it to the customer. Leave it empty to close without an email." confirmLabel="Decline" reason={{ label: "Note to the customer (optional)", placeholder: "e.g. The hotel is full on those dates" }}>
+                      Decline
+                    </ConfirmAction>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {refundIssues.length > 0 && (
         <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">

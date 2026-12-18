@@ -1,5 +1,7 @@
 "use client";
 // Checkout: traveller + contact + GST details on the left, live fare summary + promo + CTA on the right.
+import { FareRulesBox } from "./fare-rules-box";
+import type { SavedPick } from "@/lib/saved-travellers";
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, BadgeCheck, Building2, Car, Headset, Lock, Mail, Phone, ShieldCheck, User, Wallet, Zap, Luggage, Utensils, CreditCard, ChevronUp } from "lucide-react";
 import { submitCheckoutAction, type ActionState } from "@/app/actions/booking";
@@ -89,6 +91,8 @@ export function CheckoutForm(props: {
   nights?: number;
   summary?: React.ReactNode;
   cover?: CoverProps | null;
+  /** Signed-in shoppers: travellers saved earlier (undefined when signed out). */
+  saved?: SavedPick[];
 }) {
   const { bookingId, it, prices, slots, corporate, travelDate } = props;
   const isFlight = it.kind === "FLIGHT";
@@ -128,6 +132,7 @@ export function CheckoutForm(props: {
   const [gst, setGst] = useState<GstForm>(props.initialGst ?? { number: "", name: "", email: "", phone: "", address: "" });
   const [travellerUserId, setTravellerUserId] = useState<string>(corporate?.defaultTravellerId ?? "");
   const [payByCard, setPayByCard] = useState(false);
+  const [saveOn, setSaveOn] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showFare, setShowFare] = useState(false);
   const [state, formAction, pending] = useActionState<ActionState, FormData>(submitCheckoutAction, undefined);
@@ -308,6 +313,7 @@ export function CheckoutForm(props: {
         <input type="hidden" name="payload" value={JSON.stringify(payload)} />
         <input type="hidden" name="travellerUserId" value={travellerUserId} />
         <input type="hidden" name="payByCard" value={payByCard ? "1" : ""} />
+        <input type="hidden" name="saveTravellers" value={props.saved && saveOn ? "1" : ""} />
 
         {/* Corporate: who's travelling + policy */}
         {corporate && (
@@ -365,6 +371,39 @@ export function CheckoutForm(props: {
                     <span className="grid h-6 w-6 place-items-center rounded-full bg-brand-600 text-xs text-white">{i + 1}</span>
                     {s.label}
                   </legend>
+                  {(() => {
+                    const used = new Set(travellers.filter((_, j) => j !== i).map((x) => `${x.firstName}|${x.lastName}`.toLowerCase()));
+                    const picks = (props.saved ?? []).filter((p) => p.type === s.type && !used.has(`${p.firstName}|${p.lastName}`.toLowerCase()));
+                    if (!picks.length) return null;
+                    return (
+                      <div className="-mt-1 mb-3 flex flex-wrap gap-2">
+                        {picks.slice(0, 6).map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() =>
+                              setT(i, {
+                                title: p.title,
+                                firstName: p.firstName,
+                                lastName: p.lastName,
+                                dob: p.dob ?? t.dob,
+                                gender: p.gender ?? t.gender,
+                                nationality: p.nationality ?? t.nationality,
+                                passportNo: p.passportNo ?? t.passportNo,
+                                passportExpiry: p.passportExpiry ?? t.passportExpiry,
+                              })
+                            }
+                            className={cn(
+                              "min-h-9 rounded-full border px-3 text-xs font-semibold transition",
+                              `${t.firstName}|${t.lastName}`.toLowerCase() === `${p.firstName}|${p.lastName}`.toLowerCase() ? "border-brand-600 bg-brand-50 text-brand-700" : "border-ink-200 text-ink-700 hover:border-brand-300",
+                            )}
+                          >
+                            {p.firstName} {p.lastName}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   <div className="grid gap-3 sm:grid-cols-[110px_1fr_1fr]">
                     <Field label="Title" error={errors[`t${i}.title`]}>
                       <Select data-err={`t${i}.title`} value={t.title} onChange={(e) => setT(i, { title: e.target.value })} aria-label={`Title, ${s.label}`} aria-invalid={!!errors[`t${i}.title`]}>
@@ -442,6 +481,12 @@ export function CheckoutForm(props: {
                 </fieldset>
               );
             })}
+            {props.saved && (
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 border-t border-ink-100 pt-4 text-sm text-ink-700">
+                <input type="checkbox" checked={saveOn} onChange={(e) => setSaveOn(e.target.checked)} className="h-5 w-5 rounded accent-brand-600" />
+                Save these travellers to my account for faster booking next time
+              </label>
+            )}
           </div>
         </Section>
 
@@ -562,6 +607,8 @@ export function CheckoutForm(props: {
             )}
           </Section>
         )}
+
+        {it.kind === "FLIGHT" && <FareRulesBox bookingId={bookingId} refundable={it.fare.refundable} />}
 
         <p className="px-1 text-xs text-ink-500">
           By continuing you agree to MaxTravel&apos;s{" "}

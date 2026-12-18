@@ -6,12 +6,13 @@ import { Alert, Field, Input } from "@/components/ui";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { loginAction } from "./actions";
 
-export function LoginForm({ next }: { next?: string }) {
+export function LoginForm({ next, notice }: { next?: string; notice?: string }) {
   const [state, action] = useActionState(loginAction, undefined);
   const [show, setShow] = useState(false);
   return (
     <form action={action} className="space-y-4">
       {next && <input type="hidden" name="next" value={next} />}
+      {notice && !state?.error && <Alert tone="success">{notice}</Alert>}
       {state?.error && <Alert tone="error">{state.error}</Alert>}
       <Field label="Email">
         <Input name="email" type="email" autoComplete="email" required defaultValue={state?.fields?.email} placeholder="you@example.com" />
@@ -29,6 +30,9 @@ export function LoginForm({ next }: { next?: string }) {
           </button>
         </div>
       </Field>
+      <div className="-mt-1 text-right">
+        <Link href="/forgot-password" className="text-sm font-semibold text-brand-700 hover:underline">Forgot password?</Link>
+      </div>
       <SubmitButton className="w-full" size="lg" pendingText="Logging in…">
         Log in
       </SubmitButton>

@@ -8,7 +8,15 @@ export const metadata: Metadata = {
   description: `Visit or call ${BRAND.name} in Ramgopalpet, Secunderabad. Open ${BRAND.hours}.`,
 };
 
+export const dynamic = "force-dynamic";
+
+function googleReviewUrl(): string | null {
+  const u = process.env.GOOGLE_BUSINESS_URL?.trim();
+  return u && /^https:\/\/(g\.page|maps\.app\.goo\.gl|(www\.)?google\.[a-z.]+|search\.google\.com)\//.test(u) ? u : null;
+}
+
 export default async function ContactPage() {
+  const googleReview = googleReviewUrl();
   const s = await getSettings().catch(() => ({}) as Record<string, string>);
   const phone = s["brand.supportPhone"] ?? BRAND.phone;
   const email = s["brand.supportEmail"] ?? BRAND.email;
@@ -65,6 +73,11 @@ export default async function ContactPage() {
           <p className="mt-5 flex items-center gap-1.5 text-sm text-ink-500">
             <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden /> {BRAND.rating.value.toFixed(1)} on {BRAND.rating.source}
           </p>
+          {googleReview ? (
+            <a href={googleReview} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm font-semibold text-brand-700 hover:underline">
+              Review us on Google
+            </a>
+          ) : null}
         </section>
 
         <section className="rounded-2xl border border-ink-100 bg-white p-2 shadow-soft">

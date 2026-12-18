@@ -1,3 +1,4 @@
+import { savedTravellers } from "@/lib/saved-travellers";
 import type { Metadata } from "next";
 import { FareHold } from "@/components/checkout/fare-hold";
 import { notFound, redirect } from "next/navigation";
@@ -161,6 +162,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
             travelDate={travelDate}
             nights={it.kind === "HOTEL" ? it.nights : undefined}
             cover={cover}
+            saved={user ? await savedTravellers(user.id) : undefined}
           />
         </div>
       </div>

@@ -15,6 +15,7 @@ import type {
   SegmentSeatMap,
 } from "../types";
 import { isUncertain, SupplierError } from "../types";
+import { parseFareRules } from "./fare-rules";
 
 /* ---- Raw TripJack shapes (subset we use) ---- */
 interface TjSeg {
@@ -272,6 +273,11 @@ export const tripjackFlights: FlightProvider = {
       const m = bySeg[s.id];
       return m?.sInfo?.length ? [mapSeatMap(s, m)] : [];
     });
+  },
+
+  async fareRules(priceId, ctx) {
+    const body = ctx.reviewRef ? { id: ctx.reviewRef, flowType: "REVIEW" } : { id: priceId, flowType: "SEARCH" };
+    return parseFareRules(await tj<unknown>("/fms/v1/farerule", body, 20000));
   },
 
   async cancelQuote(supplierRef, ctx) {

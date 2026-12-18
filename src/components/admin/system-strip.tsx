@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { AlertTriangle, Landmark, RefreshCw } from "lucide-react";
+import { AlertTriangle, CalendarClock, Landmark, RefreshCw } from "lucide-react";
 import { db } from "@/lib/db";
 import { money, timeAgo } from "@/lib/format";
 import { supplierMode } from "@/lib/providers";
@@ -18,6 +18,9 @@ export function SystemStrip() {
       </span>
       <Suspense fallback={null}>
         <RefundIssues />
+      </Suspense>
+      <Suspense fallback={null}>
+        <ChangeRequests />
       </Suspense>
     </div>
   );
@@ -42,6 +45,17 @@ async function RefundIssues() {
   return (
     <a href="/admin/bookings?status=ATTENTION" className="inline-flex items-center gap-1.5 font-semibold text-rose-600 hover:underline">
       <AlertTriangle className="h-4 w-4" /> {n} refund{n === 1 ? "" : "s"} didn&apos;t go through
+    </a>
+  );
+}
+
+async function ChangeRequests() {
+  const open = await db.changeRequest.findMany({ where: { status: "OPEN" }, orderBy: { createdAt: "asc" }, take: 1, select: { bookingId: true } });
+  if (!open.length) return null;
+  const n = await db.changeRequest.count({ where: { status: "OPEN" } });
+  return (
+    <a href={`/admin/bookings/${open[0].bookingId}`} className="inline-flex items-center gap-1.5 font-semibold text-amber-700 hover:underline">
+      <CalendarClock className="h-4 w-4" /> {n} date change request{n === 1 ? "" : "s"} waiting
     </a>
   );
 }

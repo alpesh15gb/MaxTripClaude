@@ -1,6 +1,7 @@
 import { AIRLINES, AIRPORT_BY_CODE, isDomestic, tzOf, type Airline } from "./data";
 import { between, decodeRef, encodeRef, pick, rng } from "./rng";
 import type {
+  FareRuleItem,
   BookRequest,
   BookResult,
   Cabin,
@@ -278,6 +279,18 @@ export const mockFlights: FlightProvider = {
       pnr,
       ticketNumbers: req.travellers.filter((t) => t.type !== "INFANT").map(() => `098${Math.floor(r() * 9e9 + 1e9)}`),
     };
+  },
+  async fareRules(_priceId, ctx) {
+    const f = ctx.fare;
+    const items: FareRuleItem[] = f?.refundable === false
+      ? [{ kind: "CANCELLATION", amount: undefined, text: "Non-refundable fare. Only airport taxes are returned." }, { kind: "DATE_CHANGE", amount: f?.changeFee ?? 3250, window: "More than 2 hours before departure" }]
+      : [
+          { kind: "CANCELLATION", window: "More than 3 days before departure", amount: Math.round((f?.cancelFee ?? 3000) * 0.75) },
+          { kind: "CANCELLATION", window: "Between 2 hours and 3 days before departure", amount: f?.cancelFee ?? 3000 },
+          { kind: "DATE_CHANGE", window: "More than 2 hours before departure", amount: f?.changeFee ?? 2250, text: "Plus any difference in fare." },
+          { kind: "NO_SHOW", text: "Within 2 hours of departure or not flying: only airport taxes are returned." },
+        ];
+    return { routes: [{ route: ctx.route ?? "", items }] };
   },
   async cancelQuote(_ref, ctx) {
     // Sandbox: the airline keeps ₹3,000 a passenger (₹0 on the flexible fare), never more than was paid.

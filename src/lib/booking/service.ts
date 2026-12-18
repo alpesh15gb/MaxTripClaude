@@ -11,6 +11,7 @@ import { activeRules, computeTotal, evaluatePromo, feeFor, markupFor, pickRule, 
 import { gateway, gatewayFor, paymentMode, type CallbackResult } from "@/lib/payments";
 import { completeJourney } from "@/lib/funnel";
 import { sendBookingConfirmation, sendBookingNote } from "@/lib/email";
+import { sendBookingMessages } from "@/lib/messaging";
 import { fmtDate, money, nightsBetween, parseDay, safeJson } from "@/lib/format";
 import type { CheckoutInput, Itinerary, SelectedAddon, Traveller } from "./types";
 import { needsApproval, policyViolations } from "./policy";
@@ -614,7 +615,7 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
     // Insurance is bought once the ticket is confirmed (a ticket still being issued waits for staff).
     if (it.kind === "FLIGHT" && b.insurance && res.status !== "PENDING") await issueFlightCover(b.id);
     await completeJourney(b.id);
-    if (res.status !== "PENDING") await sendBookingConfirmation(b.id).catch((e) => console.error("confirmation email failed", e));
+    if (res.status !== "PENDING") await notifyConfirmed(b.id);
     return { kind: "confirmed", bookingId: b.id };
   } catch (e) {
     const reason = (e as Error).message;
@@ -707,8 +708,14 @@ export async function markIssued(bookingId: string, confirmationNo: string) {
   if (ref.length < 4) throw new BookingError("Enter the policy or confirmation number.", "VALIDATION");
   await db.booking.update({ where: { id: b.id }, data: { status: "CONFIRMED", pnr: ref, failureReason: null } });
   if (b.product === "FLIGHT" && b.insurance) await issueFlightCover(b.id);
-  await sendBookingConfirmation(b.id).catch((e) => console.error("confirmation email failed", e));
+  await notifyConfirmed(b.id);
   return ref;
+}
+
+/** Confirmation by email, plus SMS and WhatsApp where those are set up. Never throws. */
+async function notifyConfirmed(id: string) {
+  await sendBookingConfirmation(id).catch((e) => console.error("confirmation email failed", e));
+  await sendBookingMessages(id);
 }
 
 function providerFor(product: string) {
@@ -732,7 +739,7 @@ export async function recheckSupplier(bookingId: string) {
       data: { status: "CONFIRMED", pnr: res.pnr ?? res.confirmationNo ?? b.pnr, ticketNumbers: res.ticketNumbers?.join(", ") || b.ticketNumbers, failureReason: null },
     });
     if (b.product === "FLIGHT" && b.insurance) await issueFlightCover(b.id);
-    await sendBookingConfirmation(b.id).catch((e) => console.error("confirmation email failed", e));
+    await notifyConfirmed(b.id);
   } else if (res.status === "FAILED") {
     await failPaidPending(b.id, res.message || "The supplier couldn't confirm the booking");
   }

@@ -4,7 +4,7 @@ import { fulfill, markIssued, recheckSupplier, refundAndClose } from "@/lib/book
 import { cancelBooking, quoteCancellation } from "@/lib/booking/cancellation";
 import { money } from "@/lib/format";
 import { fmtDateTime } from "@/lib/format";
-import { sendBookingConfirmation } from "@/lib/email";
+import { sendBookingConfirmation, sendBookingNote } from "@/lib/email";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 import { REFUND_MARK } from "../constants";
 
@@ -134,6 +134,26 @@ export async function recheckSupplierAction(_p: R, fd: FormData): Promise<R> {
     if (status === "CONFIRMED") return { ok: true, message: "The supplier has confirmed it. The customer has been sent the confirmation." };
     if (status === "FAILED") return { ok: true, message: "The supplier says it failed, so the booking is closed and the customer refunded." };
     return { ok: false, message: "The supplier still shows it as pending. Try again in a few minutes." };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}
+
+/** Closes a customer's date change request as done or declined, with an optional note to the customer. */
+export async function closeChangeRequestAction(_p: R, fd: FormData): Promise<R> {
+  try {
+    await assertAdmin();
+    const id = String(fd.get("id"));
+    const status = String(fd.get("status")) === "DECLINED" ? "DECLINED" : "DONE";
+    const note = String(fd.get("reason") ?? "").trim().slice(0, 500);
+    const cr = await db.changeRequest.findUnique({ where: { id } });
+    if (!cr || cr.status !== "OPEN") return { ok: false, message: "This request is already closed." };
+    await db.changeRequest.update({ where: { id }, data: { status, staffNote: note || null } });
+    if (status === "DECLINED" && note) {
+      await sendBookingNote(cr.bookingId, "About your date change", "About your date change request", [note]).catch(() => {});
+    }
+    refreshAdmin(`/admin/bookings/${cr.bookingId}`, "/admin");
+    return { ok: true, message: status === "DONE" ? "Marked as done." : note ? "Declined and the customer was emailed." : "Declined." };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }

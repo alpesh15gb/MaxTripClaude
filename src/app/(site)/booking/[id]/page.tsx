@@ -2,7 +2,7 @@ import { emailEnabled } from "@/lib/email";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { AlertTriangle, CheckCircle2, CircleX, CreditCard, Download, Headset, Hourglass, Mail, Phone, RefreshCw, Ban, Armchair, Luggage, Utensils, Building2, Wallet, ArrowRight, Loader2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleX, CreditCard, Download, Headset, Hourglass, Mail, Phone, RefreshCw, Ban, Armchair, Luggage, Utensils, Building2, Wallet, ArrowRight, Loader2, Plane } from "lucide-react";
 import type { Payment } from "@prisma/client";
 import { getBooking } from "@/lib/booking/service";
 import { canAccessBooking, retryPaymentAction } from "@/app/actions/booking";
@@ -15,6 +15,10 @@ import { CrossSell } from "@/components/booking/cross-sell";
 import { Confetti } from "@/components/booking/confetti";
 import { CopyButton } from "@/components/booking/copy-button";
 import { AutoRefresh } from "@/components/booking/auto-refresh";
+import { ManageBooking } from "@/components/booking/manage-booking";
+import { checkinOpen, checkinUrl } from "@/lib/booking/checkin";
+import { selfCancelBlocker } from "@/lib/booking/cancellation";
+import { db } from "@/lib/db";
 import { Badge, LinkButton, buttonClass } from "@/components/ui";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { cn, fmtDate, fmtDateTime, money, safeJson } from "@/lib/format";
@@ -56,6 +60,11 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
   const tickets = (b.ticketNumbers ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const firstName = (travellers[0]?.firstName || b.contactName?.split(" ")[0] || "").trim();
   const paid = b.status === "CONFIRMED" || !!b.payments.find((p) => p.status === "SUCCESS");
+  const firstSeg = it.kind === "FLIGHT" ? it.option.segments[0] : undefined;
+  const checkin = b.status === "CONFIRMED" && firstSeg && checkinOpen(firstSeg.depart) ? checkinUrl(firstSeg.airline) : null;
+  const selfServe = b.status === "CONFIRMED" && b.product !== "INSURANCE";
+  const openChange = selfServe ? await db.changeRequest.findFirst({ where: { bookingId: b.id, status: "OPEN" }, orderBy: { createdAt: "desc" } }) : null;
+  const twoDates = it.kind === "HOTEL" || (it.kind === "FLIGHT" && !!it.search.returnDate);
 
   return (
     <div className="min-h-dvh bg-ink-50 pb-16">
@@ -147,8 +156,18 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
                 {success?.status === "REFUNDED" && <Badge tone="info" className="ml-auto">Refunded</Badge>}
               </p>
             )}
+            {b.status === "CONFIRMED" && (
+              <Link href={`/booking/${b.id}/ticket`} className={buttonClass("primary", "md", "mt-4 w-full")}>
+                <Download className="h-4 w-4" /> {it.kind === "FLIGHT" ? "E-ticket" : it.kind === "HOTEL" ? "Hotel voucher" : "Booking confirmation"} (print or PDF)
+              </Link>
+            )}
+            {checkin && (
+              <a href={checkin} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "md", "mt-2 w-full")}>
+                <Plane className="h-4 w-4" /> Web check-in with the airline
+              </a>
+            )}
             {b.status === "CONFIRMED" && b.invoiceNo && (
-              <Link href={`/booking/${b.id}/invoice`} className={buttonClass("outline", "md", "mt-4 w-full")}>
+              <Link href={`/booking/${b.id}/invoice`} className={buttonClass("outline", "md", "mt-2 w-full")}>
                 <Download className="h-4 w-4" /> Download invoice
               </Link>
             )}
@@ -156,7 +175,17 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
 
           <section className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
             <h2 className="font-bold text-ink-900">Manage booking</h2>
-            <p className="mt-1 text-sm text-ink-500">Need to change dates, cancel or add something? Call or write to our Secunderabad desk, open 9 AM to 9 PM every day.</p>
+            {selfServe && (
+              <ManageBooking
+                bookingId={b.id}
+                product={b.product}
+                cancelBlock={selfCancelBlocker(b)}
+                canChange={b.product === "FLIGHT" || b.product === "HOTEL"}
+                twoDates={twoDates}
+                openChange={openChange ? `You asked for a date change on ${fmtDateTime(openChange.createdAt)}. We'll contact you with the cost.` : null}
+              />
+            )}
+            <p className="mt-4 text-sm text-ink-500">{selfServe ? "Anything else, like adding a bag or a name correction?" : "Need help with this booking?"} Call or write to our Secunderabad desk, open 9 AM to 9 PM every day.</p>
             <div className="mt-4 grid gap-2">
               <a href={`tel:${settings["brand.supportPhone"].replace(/\s/g, "")}`} className="flex min-h-11 items-center gap-3 rounded-xl bg-ink-50 px-3 text-sm font-semibold text-ink-800 transition hover:bg-ink-100">
                 <Headset className="h-4 w-4 text-brand-600" /> {settings["brand.supportPhone"]}
@@ -314,6 +343,17 @@ function Hero({ b, firstName, violations, latest, supportPhone }: { b: B; firstN
               </a>
             </div>
           )}
+          {ref}
+        </div>
+      </section>
+    );
+  }
+
+  if (b.status === "CANCELLING") {
+    return (
+      <section className={cn(shell, "bg-gradient-to-br from-ink-700 to-ink-900")}>
+        <div className="container-page relative">
+          <HeroHead icon={<Hourglass className="h-8 w-8" />} eyebrow="Cancellation in progress" title="We've asked for this booking to be cancelled" sub={`${b.title} · We'll email you when ${b.product === "FLIGHT" ? "the airline" : "the supplier"} confirms and your refund is on its way.`} />
           {ref}
         </div>
       </section>
