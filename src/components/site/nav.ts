@@ -6,3 +6,9 @@ export const PRODUCTS = [
   { key: "insurance", label: "Insurance", href: "/insurance" },
 ] as const;
 export type ProductKey = (typeof PRODUCTS)[number]["key"];
+
+// Services we arrange by hand: the page is an enquiry form and the travel desk calls back.
+export const ENQUIRIES = [
+  { key: "tours", label: "Tour Packages", href: "/tours" },
+  { key: "visa", label: "Visa", href: "/visa" },
+] as const;

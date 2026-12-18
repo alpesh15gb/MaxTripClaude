@@ -5,7 +5,7 @@ import { getSettings } from "@/lib/pricing";
 import { BRAND, telHref } from "@/lib/brand";
 
 const COLS = [
-  { title: "Book", links: [["Flights", "/flights"], ["Hotels", "/hotels"], ["Cabs", "/cabs"], ["Travel insurance", "/insurance"]] },
+  { title: "Book", links: [["Flights", "/flights"], ["Hotels", "/hotels"], ["Cabs", "/cabs"], ["Travel insurance", "/insurance"], ["Tour packages", "/tours"], ["Visa help", "/visa"]] },
   { title: "Your account", links: [["My trips", "/trips"], ["Account", "/account"], ["Log in", "/login"], ["Contact us", "/contact"]] },
   { title: "Business", links: [["Corporate travel", "/corporate"], ["Register your company", "/corporate/register"], ["Corporate login", "/corporate/login"]] },
 ] as const;

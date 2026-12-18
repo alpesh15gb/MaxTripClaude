@@ -188,6 +188,10 @@ def label_for(host, kind):
 EXTRA_KEYS = ("TRIPJACK_API_KEY", "TRIPJACK_BASE_URL", "TRIPJACK_PAY_USER_ID", "TRIPJACK_HOTEL_BASE_URL",
               "TRIPJACK_HOTEL_BOOKER_URL", "TRIPJACK_CABS_BASE_URL", "TRIPJACK_CABS_AGENT_EMAIL", "TRIPJACK_CABS_AGENT_PHONE",
               "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET", "SMTP_URL", "MAIL_FROM")
+# Optional switches that only come from extra.env (the old app never had them).
+TUNING_KEYS = ("SEARCH_BACKGROUND", "SEARCH_BACKGROUND_PER_DAY", "SEARCH_PERSIST", "SEARCH_NEIGHBOUR_DAYS", "SEARCH_WARM_TOP",
+               "SEARCH_WARM_ROUTES", "SEARCH_WARM_DAYS", "FLIGHT_INSURANCE", "ENQUIRY_NOTIFY_EMAIL")
+EXTRA_KEYS = EXTRA_KEYS + TUNING_KEYS
 
 def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra_path=""):
     info = json.load(open(inspect_path))[0]
@@ -351,6 +355,8 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra
     else:
         out.append("WARN no SMTP settings in the old app, so the new app won't send emails")
     setv("MAIL_FROM", "MAIL_FROM") or setv("MAIL_FROM", "SMTP_FROM")
+    for k in TUNING_KEYS:
+        if k in extra: setv(k, k)
 
     env["APP_URL"] = app_url
     out.append("SET APP_URL (%s)" % app_url)

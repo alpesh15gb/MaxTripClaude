@@ -9,7 +9,9 @@ import {
   Plane,
   ReceiptText,
   Sparkles,
+  Stamp,
   Star,
+  TreePalm,
   Wallet,
   Zap,
 } from "lucide-react";
@@ -103,7 +105,7 @@ export default async function Home() {
         <div className="container-page relative pt-6 sm:pt-16 lg:pt-20">
           <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-white/90 ring-1 ring-white/15 backdrop-blur">
             <Sparkles className="h-3.5 w-3.5 text-accent-300" aria-hidden />
-            Flights · Hotels · Cabs · Travel insurance
+            Flights · Hotels · Cabs · Insurance · Holidays · Visa
           </p>
           <h1 className="mt-5 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight text-balance sm:text-5xl lg:text-6xl">
             Go further. <span className="bg-gradient-to-r from-accent-300 to-accent-500 bg-clip-text text-transparent">Pay less.</span> Book in a minute.
@@ -234,6 +236,28 @@ export default async function Home() {
             </li>
           ))}
         </ul>
+      </section>
+
+      {/* Holidays and visas: enquiry forms, the travel desk calls back */}
+      <section className="container-page mt-16" aria-labelledby="desk">
+        <SectionTitle eyebrow="Planned by our travel desk" title={<span id="desk">Holidays and visas, sorted for you</span>} sub="Tell us what you need in a minute. We call back with a plan and a price." />
+        <div className="grid gap-4 sm:grid-cols-2">
+          {[
+            { href: "/tours", icon: <TreePalm className="h-6 w-6" />, t: "Tour packages", s: "Dubai, Bali, Thailand, Kashmir, Kerala and more, with flights, hotels and sightseeing in one plan.", cta: "Plan my holiday", tone: "from-amber-500 to-rose-500" },
+            { href: "/visa", icon: <Stamp className="h-6 w-6" />, t: "Visa help", s: "Tourist, business and family visit visas. We check your documents and help with the application.", cta: "Ask about a visa", tone: "from-brand-500 to-brand-800" },
+          ].map((c) => (
+            <Link key={c.href} href={c.href} className="group flex items-start gap-4 rounded-2xl border border-ink-100 bg-white p-5 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift">
+              <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br ${c.tone} text-white`}>{c.icon}</span>
+              <span className="min-w-0">
+                <span className="block text-lg font-extrabold text-ink-900">{c.t}</span>
+                <span className="mt-1 block text-sm text-ink-500">{c.s}</span>
+                <span className="mt-3 inline-flex items-center gap-1 text-sm font-bold text-brand-700 group-hover:text-brand-800">
+                  {c.cta} <ArrowRight className="h-4 w-4" aria-hidden />
+                </span>
+              </span>
+            </Link>
+          ))}
+        </div>
       </section>
 
       {/* Why */}

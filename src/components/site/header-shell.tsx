@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Briefcase, Luggage } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { cn } from "@/lib/format";
-import { PRODUCTS } from "./nav";
+import { ENQUIRIES, PRODUCTS } from "./nav";
 import { ProductIcon } from "./product-icon";
 import { UserMenu } from "./user-menu";
 
@@ -41,16 +41,18 @@ export function HeaderShell({ user }: { user: HeaderUser | null }) {
       <div className="container-page flex h-16 items-center gap-4">
         <Logo light={dark} className="shrink-0" />
 
-        <nav aria-label="Products" className="ml-6 hidden items-center gap-1 md:flex">
-          {PRODUCTS.map((p) => {
+        <nav aria-label="Products" className="ml-4 hidden xl:ml-6 items-center gap-1 md:flex">
+          {[...PRODUCTS, ...ENQUIRIES].map((p, i) => {
             const active = pathname.startsWith(p.href);
+            const extra = i >= PRODUCTS.length;
             return (
               <Link
                 key={p.key}
                 href={p.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "inline-flex h-10 items-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition",
+                  "h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition xl:px-3.5",
+                  extra ? "hidden lg:inline-flex" : "inline-flex",
                   dark
                     ? active
                       ? "bg-white/15 text-white"
@@ -83,7 +85,7 @@ export function HeaderShell({ user }: { user: HeaderUser | null }) {
           <Link
             href="/trips"
             className={cn(
-              "hidden h-10 items-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition md:inline-flex",
+              "hidden h-10 items-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition xl:inline-flex",
               dark ? "text-white/85 hover:bg-white/10 hover:text-white" : "text-ink-700 hover:bg-ink-100",
               pathname.startsWith("/trips") && (dark ? "bg-white/15" : "bg-ink-100"),
             )}

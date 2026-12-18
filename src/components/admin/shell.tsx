@@ -6,6 +6,7 @@ import {
   BadgePercent,
   Building2,
   ChevronDown,
+  Inbox,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -27,6 +28,7 @@ interface Counts {
   abandonedToday: number;
   attention: number;
   pendingApproval: number;
+  newEnquiries: number;
 }
 
 type NavItem = { href: string; label: string; icon: typeof LayoutDashboard; count?: number; tone?: "accent" | "rose" | "amber"; hint?: string };
@@ -38,6 +40,7 @@ function navGroups(c: Counts): { title: string; items: NavItem[] }[] {
       items: [
         { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
         { href: "/admin/bookings", label: "Bookings", icon: Ticket, count: c.attention, tone: "rose", hint: "need attention" },
+        { href: "/admin/enquiries", label: "Enquiries", icon: Inbox, count: c.newEnquiries, tone: "accent", hint: "new" },
         { href: "/admin/funnels", label: "Abandoned carts", icon: ShoppingCart, count: c.abandonedToday, tone: "accent", hint: "abandoned today" },
       ],
     },
