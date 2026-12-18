@@ -1,0 +1,93 @@
+"use server";
+import { db } from "@/lib/db";
+import { adminTwoStepOn } from "@/lib/auth";
+import { checkKeys, KEY_DEFS, type KeyInput } from "@/lib/keys/defs";
+import { saveKeys } from "@/lib/keys/runtime";
+import { assertAdmin, errMsg, refreshAdmin } from "../guard";
+import type { FormState } from "./settings";
+
+/** Only an admin who signed in with the phone code may see tests or change keys. */
+async function assertKeysAdmin() {
+  const u = await assertAdmin();
+  if (!adminTwoStepOn()) throw new Error("Turn the admin phone code back on (ADMIN_2FA) before changing API keys.");
+  const row = await db.user.findUnique({ where: { id: u.id }, select: { totpEnabledAt: true, email: true } });
+  if (!row?.totpEnabledAt) throw new Error("Set up the admin phone code first, then sign in again to change API keys.");
+  return { id: u.id, email: row.email };
+}
+
+export async function saveApiKeysAction(_p: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const actor = await assertKeysAdmin();
+    const input: KeyInput = {};
+    for (const d of KEY_DEFS) {
+      const value = fd.get(d.name);
+      input[d.name] = { value: typeof value === "string" ? value : undefined, clear: fd.get(`${d.name}__clear`) === "on" };
+    }
+    const r = checkKeys(input);
+    if (!r.ok) return { ok: false, errors: r.errors };
+    // Only write what actually changed, so the log shows real changes.
+    const existing = new Map((await db.setting.findMany({ where: { key: { startsWith: "apikey." } } })).map((s) => [s.key.slice(7), s.value]));
+    const { openKey } = await import("@/lib/keys/runtime");
+    const changes: Record<string, string | null> = {};
+    for (const [name, v] of Object.entries(r.changes)) {
+      const had = existing.get(name);
+      let current: string | undefined;
+      try {
+        current = had === undefined ? undefined : openKey(had);
+      } catch {
+        current = undefined;
+      }
+      if (v === null ? had !== undefined : current !== v) changes[name] = v;
+    }
+    if (!Object.keys(changes).length) return { ok: true, message: "Nothing changed." };
+    await saveKeys(changes);
+    const detail = Object.entries(changes).map(([n, v]) => `${n} ${v === null ? "cleared (extra.env applies)" : "set"}`).join(", ");
+    await db.adminAudit.create({ data: { actorId: actor.id, actorEmail: actor.email, action: "api-keys", detail } });
+    refreshAdmin("/admin/settings");
+    return { ok: true, message: "API keys saved and in use now. Use Test connection to check them." };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}
+
+export async function testRazorpayAction(_p: FormState, _fd: FormData): Promise<FormState> {
+  try {
+    const actor = await assertKeysAdmin();
+    const { razorpayConfig } = await import("@/lib/payments/razorpay");
+    const c = razorpayConfig();
+    if (!c.keyId || !c.keySecret) return { ok: false, message: "Save the Razorpay key id and key secret first." };
+    const res = await fetch("https://api.razorpay.com/v1/orders?count=1", {
+      headers: { Authorization: `Basic ${Buffer.from(`${c.keyId}:${c.keySecret}`).toString("base64")}` },
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    });
+    const ok = res.ok;
+    await db.adminAudit.create({ data: { actorId: actor.id, actorEmail: actor.email, action: "test-razorpay", detail: ok ? "connected" : `failed (HTTP ${res.status})` } });
+    if (ok) return { ok: true, message: `Razorpay accepted the keys (${c.keyId.startsWith("rzp_live_") ? "live" : "test"} mode).` };
+    return { ok: false, message: res.status === 401 ? "Razorpay refused the key id or key secret. Check both and save again." : `Razorpay answered with an error (HTTP ${res.status}).` };
+  } catch (e) {
+    return { ok: false, message: `Couldn't reach Razorpay: ${errMsg(e)}` };
+  }
+}
+
+export async function testTripjackAction(_p: FormState, _fd: FormData): Promise<FormState> {
+  try {
+    const actor = await assertKeysAdmin();
+    if (!process.env.TRIPJACK_API_KEY) return { ok: false, message: "Save the TripJack API key first." };
+    const { tripjackFlights } = await import("@/lib/providers/tripjack/flights");
+    const date = new Date(Date.now() + 21 * 86400_000).toISOString().slice(0, 10);
+    const started = Date.now();
+    try {
+      const r = await tripjackFlights.search({ from: "HYD", to: "DEL", date, pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" });
+      const secs = ((Date.now() - started) / 1000).toFixed(1);
+      await db.adminAudit.create({ data: { actorId: actor.id, actorEmail: actor.email, action: "test-tripjack", detail: "connected" } });
+      return { ok: true, message: `TripJack answered a Hyderabad to Delhi search in ${secs}s with ${r.onward.length} flights.` };
+    } catch (e) {
+      await db.adminAudit.create({ data: { actorId: actor.id, actorEmail: actor.email, action: "test-tripjack", detail: "failed" } });
+      return { ok: false, message: `TripJack refused or failed: ${errMsg(e)}` };
+    }
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}

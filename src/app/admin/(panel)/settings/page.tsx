@@ -11,6 +11,11 @@ import { BrandForm } from "@/components/admin/brand-form";
 import { LegalForm } from "@/components/admin/legal-form";
 import { TestEmailButton } from "@/components/admin/test-email-button";
 import { LEGAL_KEYS } from "@/lib/legal/seller";
+import { ApiKeysForm } from "@/components/admin/api-keys-form";
+import { keyStatus } from "@/lib/keys/runtime";
+import { adminTwoStepOn, currentUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { fmtDateTime } from "@/lib/format";
 import { PageHeader, Panel } from "@/components/admin/ui";
 import { Badge } from "@/components/ui";
 
@@ -19,7 +24,17 @@ export const metadata = { title: "Settings" };
 const set = (k: string) => !!process.env[k]?.trim();
 
 export default async function SettingsPage() {
+  // Read the saved API keys first, so the status below shows the values in use.
+  const keys = await keyStatus();
   const settings = await getSettings();
+  const me = await currentUser();
+  const meRow = me ? await db.user.findUnique({ where: { id: me.id }, select: { totpEnabledAt: true } }) : null;
+  const keysLocked = !adminTwoStepOn()
+    ? "API keys can be changed only while the admin phone code is on. Remove ADMIN_2FA=off from extra.env and rebuild."
+    : !meRow?.totpEnabledAt
+      ? "Set up the admin phone code on your account first, then sign in again to change API keys."
+      : undefined;
+  const audit = await db.adminAudit.findMany({ orderBy: { at: "desc" }, take: 8 }).catch(() => []);
   const supplier = supplierMode();
   const payment = paymentMode();
   const base = appUrl();
@@ -192,6 +207,22 @@ export default async function SettingsPage() {
                 </p>
               )}
             </div>
+          </Panel>
+
+          <Panel title="API keys" sub="Razorpay and TripJack keys. Saved secrets are encrypted and shown only as their last four characters. An empty field uses extra.env on the server.">
+            <ApiKeysForm keys={keys} canEdit={!keysLocked} lockedReason={keysLocked} />
+            {audit.length > 0 && (
+              <div className="mt-5 border-t border-ink-100 pt-4">
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-ink-400">Recent changes</p>
+                <ul className="mt-2 space-y-1.5 text-xs text-ink-600">
+                  {audit.map((a) => (
+                    <li key={a.id}>
+                      <span className="font-semibold text-ink-800">{fmtDateTime(a.at)}</span> · {a.actorEmail} · {a.action === "api-keys" ? a.detail : a.action === "test-razorpay" ? `Razorpay test ${a.detail}` : `TripJack test ${a.detail}`}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </Panel>
 
           <Panel title="Support contact" sub="Shown to customers on the site, invoices and abandoned-cart messages.">

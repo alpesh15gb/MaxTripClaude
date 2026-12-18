@@ -11,6 +11,7 @@
 #   sudo bash maxtravel-docker.sh stop       stop the new app (only while maxtravel.in is on the old one)
 #   sudo bash maxtravel-docker.sh backup     back up the new app's database now (kept 14 days)
 #   sudo bash maxtravel-docker.sh backup-schedule   back it up every night at 02:30 IST (asks first)
+#   sudo bash maxtravel-docker.sh admin-password    set a new admin password (shown once on this screen)
 #
 # Rules this script keeps:
 #   * The old app (its Docker project, containers, database and volumes) is never stopped, rebuilt or changed.
@@ -40,6 +41,7 @@ SOURCE=""
 TRIPJACK_URL=""
 PAYGLOCAL_URL=""
 YES=0
+RESET_PHONE_CODE=0
 SKIP_DB_BACKUP=0
 BUILD_MEM="2g"
 MIN_FREE_GB=6
@@ -65,6 +67,7 @@ Options:
   --new-port N           port for the new app on 127.0.0.1 (default: first free from 3150)
   --skip-db-backup       cutover without dumping the old database (not recommended)
   --build-memory SIZE    memory cap for the build container (default 2g)
+  --reset-phone-code     with admin-password: also clear the admin's phone code, so it is set up again at sign-in
   --yes                  answer yes to every question (for unattended runs)
 EOF
 }
@@ -74,6 +77,7 @@ while [[ $# -gt 0 ]]; do
     --domain) DOMAIN="$2"; CLI_DOMAIN="$2"; shift ;;
     --old-port) OLD_PORT="$2"; CLI_OLD_PORT="$2"; shift ;;
     --admin-email) ADMIN_EMAIL="$2"; CLI_ADMIN_EMAIL="$2"; shift ;;
+    --reset-phone-code) RESET_PHONE_CODE=1 ;;
     --stage-host) STAGE_HOST="$2"; CLI_STAGE_HOST="$2"; shift ;;
     --tripjack-url) TRIPJACK_URL="$2"; shift ;;
     --payglocal-url) PAYGLOCAL_URL="$2"; shift ;;
@@ -197,7 +201,7 @@ TUNING_KEYS = ("SEARCH_BACKGROUND", "SEARCH_BACKGROUND_PER_DAY", "SEARCH_PERSIST
                "SELLER_LEGAL_NAME", "SELLER_GSTIN", "SELLER_PAN", "SELLER_CIN", "GRIEVANCE_OFFICER", "GRIEVANCE_EMAIL",
                "SEARCH_LIMIT_PER_MIN", "ADMIN_2FA", "GA_MEASUREMENT_ID", "GOOGLE_SITE_VERIFICATION", "GOOGLE_BUSINESS_URL",
                "SMS_PROVIDER", "MSG91_AUTH_KEY", "MSG91_SENDER_ID", "MSG91_OTP_TEMPLATE_ID", "MSG91_BOOKING_TEMPLATE_ID",
-               "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_BOOKING_TEMPLATE", "WHATSAPP_TEMPLATE_LANG", "OTP_LOGIN", "LEGAL_PAGES_APPROVED", "AIRLINE_LOGO_URL")
+               "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_BOOKING_TEMPLATE", "WHATSAPP_TEMPLATE_LANG", "OTP_LOGIN", "LEGAL_PAGES_APPROVED", "AIRLINE_LOGO_URL", "KEYS_ENCRYPTION_KEY")
 EXTRA_KEYS = EXTRA_KEYS + TUNING_KEYS
 
 def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra_path=""):
@@ -1372,6 +1376,49 @@ cmd_status() {
   else say "  Database backups: none yet (set them up with: sudo bash $0 backup-schedule)"; fi
 }
 
+# ---------------- New admin password ----------------
+# Sets a new random password for an admin login of the new app and shows it once on this terminal only
+# (never in a log or a file). Also clears failed-sign-in lockouts for that login.
+cmd_admin_password() {
+  need_root
+  local cid="${PROJECT}-app-1" email="${CLI_ADMIN_EMAIL:-}" out pw
+  docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null | grep -q true || die "the new app ($cid) isn't running. Build it first: sudo bash $0 build"
+  [[ -w /dev/tty ]] || die "run this in a terminal: the new password is shown only on screen."
+  out="$(docker exec -e "MT_EMAIL=$email" "$cid" node -e '
+    const {PrismaClient}=require("@prisma/client");const d=new PrismaClient();
+    d.user.findMany({where:{role:"ADMIN"},select:{email:true,active:true}}).then(a=>{
+      const want=(process.env.MT_EMAIL||"").trim().toLowerCase();
+      if(want){console.log(a.some(u=>u.email===want)?"ONE "+want:"NONE "+want)}
+      else if(a.length===1){console.log("ONE "+a[0].email)}
+      else if(a.length===0){console.log("ZERO")}
+      else{console.log("MANY "+a.map(u=>u.email).join(" "))}
+      return d.$disconnect()})' 2>/dev/null)" || die "couldn't read the admin logins from the new app."
+  case "$out" in
+    ONE\ *) email="${out#ONE }" ;;
+    NONE\ *) die "there is no admin login ${out#NONE }. Leave out --admin-email to see the ones that exist." ;;
+    ZERO) die "the new app has no admin login yet; the next build creates one." ;;
+    MANY\ *) die "there are several admin logins (${out#MANY }). Pick one with --admin-email EMAIL." ;;
+    *) die "couldn't read the admin logins from the new app." ;;
+  esac
+  say "  Admin login: $email"
+  [[ $RESET_PHONE_CODE -eq 1 ]] && say "  The phone code will be cleared too; you'll set it up again at the next sign-in."
+  confirm "Set a new password for $email? The old one stops working." || die "nothing changed."
+  pw="$(openssl rand -base64 33 | tr -d '\n/+=' | cut -c1-24)"
+  printf '%s' "$pw" | docker exec -i -e "MT_EMAIL=$email" -e "MT_RESET_2FA=$RESET_PHONE_CODE" "$cid" node -e '
+    const {PrismaClient}=require("@prisma/client");const b=require("bcryptjs");const d=new PrismaClient();
+    let pw="";process.stdin.on("data",c=>pw+=c).on("end",async()=>{
+      if(pw.length<16){console.error("no password");process.exit(1)}
+      const e=process.env.MT_EMAIL;const data={passwordHash:await b.hash(pw,12),active:true};
+      if(process.env.MT_RESET_2FA==="1"){data.totpSecret=null;data.totpEnabledAt=null}
+      const u=await d.user.update({where:{email:e},data});
+      if(d.authThrottle)await d.authThrottle.deleteMany({where:{key:"email:"+e}}).catch(()=>{});
+      if(d.passwordReset)await d.passwordReset.deleteMany({where:{userId:u.id}}).catch(()=>{});
+      await d.$disconnect();})' >/dev/null 2>&1 || { pw=""; die "setting the password failed; the old one still works."; }
+  printf '\n  %sNew admin password for %s: %s%s\n  It is shown only now and not saved anywhere. Sign in at https://%s/admin/login\n\n' "$B" "$email" "$pw" "$N" "$DOMAIN" >/dev/tty
+  pw=""
+  ok "password changed for $email"
+}
+
 main() {
   case "$MODE" in
     check) start_log; need_root; discover; script_is_current warn; env_preview; report_check || exit 1 ;;
@@ -1384,6 +1431,7 @@ main() {
     status) start_log; cmd_status ;;
     backup) cmd_backup ;;
     backup-schedule) start_log; cmd_backup_schedule ;;
+    admin-password) cmd_admin_password ;;
     -h|--help|help) usage ;;
     *) usage; exit 2 ;;
   esac

@@ -395,3 +395,15 @@ model AlertLog {
   count  Int      @default(1)
   last   String?
 }
+
+// Who changed what in admin Settings (names of the keys only, never their values).
+model AdminAudit {
+  id         String   @id @default(cuid())
+  at         DateTime @default(now())
+  actorId    String
+  actorEmail String
+  action     String
+  detail     String
+
+  @@index([at])
+}
