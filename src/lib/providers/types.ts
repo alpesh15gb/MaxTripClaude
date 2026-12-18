@@ -192,6 +192,24 @@ export interface HotelDetail extends HotelSummary {
   policies: string[];
   rooms: RoomOption[];
   gallery: number[]; // illustration indexes in sandbox
+  /** Every photo the supplier sends, hero first: a large image and a small one for thumbnails. */
+  photos?: HotelPhoto[];
+  /** The supplier's description split into sections, when it sends one in parts. */
+  about?: HotelAbout;
+}
+
+export interface HotelPhoto {
+  url: string;
+  thumb: string;
+  caption?: string;
+}
+
+export interface HotelAbout {
+  headline?: string;
+  sections: { key: string; title: string; text: string }[];
+  attractions: { name: string; distance: string }[];
+  airports: { name: string; distance: string }[];
+  airportNote?: string;
 }
 
 export interface HotelReview {

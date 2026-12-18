@@ -1,4 +1,6 @@
 import { currentVisitor } from "@/lib/search/limit";
+import { AboutStay } from "@/components/hotels/about-stay";
+import { HotelGallery } from "@/components/hotels/hotel-gallery";
 import type { Metadata } from "next";
 import { cache } from "react";
 import Link from "next/link";
@@ -104,7 +106,6 @@ export default async function HotelDetailPage(p: Props) {
   const from = rooms.length ? Math.min(...rooms.map((r) => r.perNight)) : null;
   const amenities = [...new Set(h.amenities.filter(Boolean))];
   const policies = [...new Set(h.policies.filter(Boolean))];
-  const gallery = h.gallery.length ? h.gallery : [h.art];
   const cityName = CITY_BY_CODE[q.city]?.name ?? h.city;
   const highlights = [
     h.tags.includes("Free cancellation") && { icon: ShieldCheck, t: "Free cancellation on select rooms" },
@@ -120,18 +121,7 @@ export default async function HotelDetailPage(p: Props) {
           <ArrowLeft className="h-4 w-4" /> All stays in {cityName}
         </Link>
 
-        {/* Gallery: swipeable strip on mobile, mosaic on desktop (one set of SVGs so gradient ids stay visible) */}
-        <div className="relative -mx-4 mt-3 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 scrollbar-none md:mx-0 md:grid md:h-[420px] md:grid-cols-4 md:grid-rows-2 md:overflow-hidden md:rounded-3xl md:px-0">
-          {gallery.slice(0, 5).map((v, i) => (
-            <Picture
-              key={i}
-              src={i === 0 ? h.image : undefined}
-              variant={v}
-              alt={`${h.name} photo ${i + 1}`}
-              className={`h-56 w-[85%] shrink-0 snap-center rounded-2xl md:h-auto md:w-auto md:rounded-none ${i === 0 ? "md:col-span-2 md:row-span-2" : ""}`}
-            />
-          ))}
-        </div>
+        <HotelGallery photos={h.photos ?? (h.image ? [{ url: h.image, thumb: h.image }] : [])} name={h.name} art={h.art} fallback={h.gallery} />
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_340px]">
           <div className="min-w-0 space-y-6">
@@ -165,7 +155,11 @@ export default async function HotelDetailPage(p: Props) {
             {/* About */}
             <section className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft sm:p-6">
               <h2 className="text-lg font-bold text-ink-900">About this stay</h2>
-              <p className="mt-2 leading-relaxed text-ink-600">{h.description || `${h.name} is in ${h.area || cityName}. Pick a room below to see what's included.`}</p>
+              {h.about ? (
+                <AboutStay about={h.about} />
+              ) : (
+                <p className="mt-2 leading-relaxed text-ink-600">{h.description || `${h.name} is in ${h.area || cityName}. Pick a room below to see what's included.`}</p>
+              )}
               {amenities.length > 0 && <h3 className="mt-6 text-sm font-bold uppercase tracking-wide text-ink-500">Amenities</h3>}
               <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {amenities.map((a) => (

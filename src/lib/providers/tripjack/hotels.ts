@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tjh } from "./hotel-client";
 import { CITIES, CITY_BY_CODE } from "../mock/data";
-import type { BookResult, HotelDetail, HotelPenalty, HotelProvider, HotelSearch, HotelSummary, RoomOption } from "../types";
+import type { BookResult, HotelDetail, HotelPenalty, HotelProvider, HotelSearch, HotelSummary, RoomOption, HotelAbout } from "../types";
+import { aboutSummary, hotelAbout, hotelPhotos, plainText } from "./hotel-content";
 import { hotelPenaltyAt } from "../penalties";
 import { SupplierError } from "../types";
 import { nightsBetween } from "@/lib/format";
@@ -210,20 +211,13 @@ function photo(h: Obj): string | undefined {
   return undefined;
 }
 
-function description(h: Obj): string {
+function description(h: Obj): { text: string; about?: HotelAbout } {
   const d = obj(h.descriptions);
-  const plain = (s?: string) => s?.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
   const raw = str(d.default, 32000);
-  if (raw?.startsWith("{")) {
-    try {
-      const f = JSON.parse(raw) as Obj;
-      const t = plain(str(f.Overview, 32000) ?? str(f.Snippet, 32000));
-      if (t) return t.slice(0, 4000);
-    } catch {
-      /* fall through */
-    }
-  }
-  return plain(raw)?.slice(0, 4000) || plain(str(d.headline, 2000)) || "";
+  const about = hotelAbout(raw);
+  if (about) return { text: aboutSummary(about), about };
+  const text = plainText(raw).replace(/\n/g, " ").slice(0, 4000) || plainText(str(d.headline, 2000));
+  return { text };
 }
 
 /* ---------------- mapping ---------------- */
@@ -419,12 +413,19 @@ export const tripjackHotels: HotelProvider = {
     if (reviewHash) for (const r of rooms) S.options.set(r.id, { hid: id, reviewHash, correlationId: corr, total: r.total });
     const base = S.summary.get(queryKey(id, q)) ?? mapSummary(id, obj(res), c[id] ?? {}, q, rooms[0]);
     const cc = c[id] ?? {};
+    const desc = description(cc);
     const d: HotelDetail = {
       ...base,
       image: base.image ?? photo(cc),
       fromPrice: rooms[0]?.perNight ?? base.fromPrice,
       totalFrom: rooms[0]?.total ?? base.totalFrom,
-      description: description(cc),
+      description: desc.text,
+      about: desc.about,
+      photos: (() => {
+        const all = hotelPhotos(cc.images);
+        // Keep the listing's own photo first if it isn't in the list.
+        return base.image && !all.some((p) => p.url === base.image) ? [{ url: base.image, thumb: base.image }, ...all] : all;
+      })(),
       checkInTime: str(obj(cc.checkin).begin_time, 20) ?? "",
       checkOutTime: str(obj(cc.checkout).time, 20) ?? "",
       policies: [],
