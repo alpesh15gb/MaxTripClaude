@@ -1,4 +1,5 @@
 import { SearchProgress } from "@/components/search/search-progress";
+import { HotelScan } from "@/components/search/search-scene";
 import { HotelResultsSkeleton } from "@/components/hotels/results-skeleton";
 
 export default function Loading() {
@@ -10,7 +11,9 @@ export default function Loading() {
         </div>
       </div>
       <div className="container-page py-6">
-        <SearchProgress steps={["Finding stays", "Checking room availability", "Comparing prices and offers", "Sorting the best stays for you"]} expectMs={8000} />
+        <SearchProgress steps={["Finding stays", "Checking room availability", "Comparing prices and offers", "Sorting the best stays for you"]} expectMs={8000}>
+          <HotelScan />
+        </SearchProgress>
         <HotelResultsSkeleton />
       </div>
     </div>

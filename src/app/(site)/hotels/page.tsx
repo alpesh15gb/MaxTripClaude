@@ -9,6 +9,7 @@ import { EmptyState, LinkButton, SectionTitle } from "@/components/ui";
 import type { HotelSearch, HotelSummary } from "@/lib/providers";
 import { searchHotels } from "@/lib/search/hotels";
 import { SearchProgress } from "@/components/search/search-progress";
+import { HotelScan } from "@/components/search/search-scene";
 import { PriceFreshness } from "@/components/search/price-freshness";
 import { HotelResultsSkeleton } from "@/components/hotels/results-skeleton";
 import { Suspense } from "react";
@@ -43,7 +44,9 @@ export default async function HotelsPage({ searchParams }: { searchParams: SP })
         key={hotelSearchQuery(q) + (fresh ? "#fresh" : "")}
         fallback={
           <div className="container-page py-6">
-            <SearchProgress steps={[`Finding stays in ${cityName}`, "Checking room availability", "Comparing prices and offers", "Sorting the best stays for you"]} expectMs={8000} />
+            <SearchProgress steps={[`Finding stays in ${cityName}`, "Checking room availability", "Comparing prices and offers", "Sorting the best stays for you"]} expectMs={8000}>
+              <HotelScan city={cityName} />
+            </SearchProgress>
             <HotelResultsSkeleton />
           </div>
         }

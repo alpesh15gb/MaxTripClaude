@@ -120,3 +120,24 @@
   .search-step { display: none; }
   .search-step-last { animation: none; opacity: 1; }
 }
+
+/* Search scenes under the progress bar (see components/search/search-scene.tsx) */
+.scene-still { display: none; }
+@keyframes scene-cloud { from { transform: translateX(120%); } to { transform: translateX(-420%); } }
+.scene-cloud { animation: scene-cloud var(--t, 10s) linear var(--d, 0s) infinite; }
+@keyframes scene-tick { 0% { transform: scale(0); opacity: 0; } 70% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes scene-airline { 0%, 100% { transform: none; } 40% { transform: translateY(-3px); } }
+.scene-airline { animation: scene-airline 0.5s ease-out var(--d) both; }
+.scene-tick { opacity: 0; animation: scene-tick 0.35s ease-out var(--d) forwards; }
+@keyframes scene-window {
+  0%, 100% { fill: var(--color-ink-200); }
+  35%, 70% { fill: var(--color-accent-300); }
+}
+.scene-window { fill: var(--color-ink-200); animation: scene-window 3s ease-in-out var(--d) infinite; }
+@keyframes scene-pin { 0%, 100% { transform: translate(148px, 4px); } 50% { transform: translate(148px, -2px); } }
+.scene-pin { animation: scene-pin 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .scene-moving, .scene-cloud { display: none; }
+  .scene-still { display: inline; }
+  .scene-airline, .scene-tick, .scene-window, .scene-pin { animation: none; opacity: 1; }
+}
