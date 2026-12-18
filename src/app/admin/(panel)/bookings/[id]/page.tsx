@@ -1,3 +1,4 @@
+import { coverStatus } from "@/components/booking/price-breakdown";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -391,6 +392,15 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 v={money2(b.markup)}
               />
               {b.addonsTotal > 0 && <Row k="Add-ons (baggage, meals)" v={money2(b.addonsTotal)} />}
+              {b.insuranceTotal > 0 && (
+                <Row
+                  k={(() => {
+                    const c = safeJson<{ plan: { name: string }; net: number; status: string; reason?: string } | null>(b.insurance, null);
+                    return c ? `TripSafe ${c.plan.name} (net ${money2(c.net)}) · ${coverStatus(c as Parameters<typeof coverStatus>[0])}${c.reason && c.status === "FAILED" ? ` · ${c.reason}` : ""}` : "Travel insurance";
+                  })()}
+                  v={money2(b.insuranceTotal)}
+                />
+              )}
               <Row k="Convenience fee" v={money2(b.convenienceFee)} />
               <Row k="GST on fee & markup" v={money2(b.gstOnFee)} />
               {b.discount > 0 && <Row k={`Discount${b.promoCode ? ` · ${b.promoCode}` : ""}`} v={`−${money2(b.discount)}`} className="text-emerald-700" />}

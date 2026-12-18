@@ -73,7 +73,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const taxable = round2(b.markup + b.convenienceFee);
   const gstAmt = round2(b.gstOnFee);
   const half = round2(gstAmt / 2);
-  const sum = round2(component + taxable + gstAmt - b.discount);
+  const cover = b.insuranceTotal > 0 ? safeJson<{ plan: { name: string }; status: string; refunded?: number } | null>(b.insurance, null) : null;
+  const sum = round2(component + b.insuranceTotal + taxable + gstAmt - b.discount);
   const roundOff = round2(b.total - sum);
   const paidPayment = b.payments.find((p) => p.status === "SUCCESS" || p.status === "REFUNDED");
   const invoiceDate = paidPayment?.updatedAt ?? b.updatedAt;
@@ -198,6 +199,21 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                     <td className="px-3 py-3 text-right tabular text-ink-500">—</td>
                     <td className="px-3 py-3 text-right font-semibold tabular">{money2(component)}</td>
                   </tr>
+                  {cover && (
+                    <tr className="border-b border-ink-100">
+                      <td className="px-3 py-3">1a</td>
+                      <td className="px-3 py-3">
+                        <p className="font-semibold text-ink-900">Travel insurance premium · {cover.plan.name}</p>
+                        <p className="text-xs text-ink-500">
+                          Collected on behalf of the insurer through TripSafe; the insurer&apos;s GST is included and invoiced on the policy.
+                          {cover.status === "FAILED" ? ` Policy not issued; ₹${(cover.refunded ?? 0).toLocaleString("en-IN")} refunded.` : ""}
+                        </p>
+                      </td>
+                      <td className="px-3 py-3 text-ink-500">—</td>
+                      <td className="px-3 py-3 text-right tabular text-ink-500">—</td>
+                      <td className="px-3 py-3 text-right font-semibold tabular">{money2(b.insuranceTotal)}</td>
+                    </tr>
+                  )}
                   <tr className="border-b border-ink-100">
                     <td className="px-3 py-3">2</td>
                     <td className="px-3 py-3">

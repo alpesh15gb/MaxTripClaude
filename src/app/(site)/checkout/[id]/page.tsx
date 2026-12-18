@@ -13,6 +13,7 @@ import { CheckoutSteps } from "@/components/checkout/steps";
 import { CheckoutForm, type CorporateInfo, type TravellerSlot } from "@/components/checkout/checkout-form";
 import { Alert } from "@/components/ui";
 import { money, safeJson, toDay } from "@/lib/format";
+import { coverOffers, type FlightCover } from "@/lib/booking/flight-cover";
 
 export const metadata: Metadata = { title: "Checkout", robots: { index: false } };
 
@@ -91,6 +92,17 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
   };
   const travelDate = it.kind === "FLIGHT" ? it.search.date : it.kind === "HOTEL" ? it.search.checkIn : it.kind === "CAB" ? it.search.date : it.kind === "INSURANCE" ? it.search.startDate : toDay(new Date());
   const priceChanged = (it.kind === "FLIGHT" || it.kind === "HOTEL") && it.priceChanged ? it.priceChanged : null;
+  // TripSafe cover for flights: quoted for this trip; never preselected.
+  const savedCover = safeJson<FlightCover | null>(b.insurance, null);
+  const quote = it.kind === "FLIGHT" ? await coverOffers(it, channel, b.companyId) : null;
+  const cover = quote
+    ? {
+        international: quote.search.tripType === "INTERNATIONAL",
+        destination: quote.search.destination,
+        offers: quote.offers.map((o) => (savedCover?.plan.id === o.id ? { ...o, price: savedCover.sell } : o)),
+        selected: savedCover && quote.offers.some((o) => o.id === savedCover.plan.id) ? savedCover.plan.id : null,
+      }
+    : null;
 
   return (
     <div className="min-h-dvh bg-ink-50">
@@ -132,6 +144,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
               supplierFare: b.supplierFare,
               markup: b.markup,
               addonsTotal: b.addonsTotal,
+              insuranceTotal: b.insuranceTotal,
               convenienceFee: b.convenienceFee,
               gstOnFee: b.gstOnFee,
               discount: b.discount,
@@ -147,6 +160,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
             corporate={corporate}
             travelDate={travelDate}
             nights={it.kind === "HOTEL" ? it.nights : undefined}
+            cover={cover}
           />
         </div>
       </div>

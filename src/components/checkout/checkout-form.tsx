@@ -8,11 +8,13 @@ import { Alert, Button, Field, Input, Select } from "@/components/ui";
 import { Spinner } from "@/components/ui/spinner";
 import { cn, money } from "@/lib/format";
 import { PromoBox, type PromoChip } from "./promo-box";
+import { TripCover, type CoverProps } from "./trip-cover";
 
 export interface CheckoutPrices {
   supplierFare: number;
   markup: number;
   addonsTotal: number;
+  insuranceTotal: number;
   convenienceFee: number;
   gstOnFee: number;
   discount: number;
@@ -85,13 +87,18 @@ export function CheckoutForm(props: {
   travelDate: string; // YYYY-MM-DD
   nights?: number;
   summary?: React.ReactNode;
+  cover?: CoverProps | null;
 }) {
   const { bookingId, it, prices, slots, corporate, travelDate } = props;
   const isFlight = it.kind === "FLIGHT";
   const isInsurance = it.kind === "INSURANCE";
+  const cover = props.cover ?? null;
+  const [coverId, setCoverId] = useState<string | null | undefined>(cover?.selected ?? undefined);
+  const coverPick = cover?.offers.find((o) => o.id === coverId) ?? null;
   // International insurance policies are issued against each traveller's passport and date of birth.
-  const needDob = (t: { type: Traveller["type"] }) => isInsurance || (isFlight && (t.type !== "ADULT" || it.requires.dob));
-  const needPassport = (t: { type: Traveller["type"] }) => isInsurance || (isFlight && it.requires.passport && t.type !== "INFANT");
+  const needDob = (t: { type: Traveller["type"] }) => isInsurance || !!coverPick || (isFlight && (t.type !== "ADULT" || it.requires.dob));
+  const needPassport = (t: { type: Traveller["type"] }) =>
+    isInsurance || (isFlight && t.type !== "INFANT" && (it.requires.passport || (!!coverPick && !!cover?.international)));
   const [cabNotes, setCabNotes] = useState(() => (it.kind === "CAB" ? { flightNo: it.notes?.flightNo ?? "", request: it.notes?.request ?? "" } : { flightNo: "", request: "" }));
 
   const [travellers, setTravellers] = useState<Traveller[]>(() =>
@@ -158,7 +165,8 @@ export function CheckoutForm(props: {
     return out;
   }, [addons, it]);
   const addonsTotal = selectedAddons.reduce((a, x) => a + x.amount, 0);
-  const total = Math.round(prices.total - prices.addonsTotal + addonsTotal);
+  const coverTotal = coverPick?.price ?? 0;
+  const total = Math.round(prices.total - prices.addonsTotal + addonsTotal - prices.insuranceTotal + coverTotal);
 
   const payload: CheckoutInput = {
     travellers: travellers.map((t) => ({
@@ -175,6 +183,7 @@ export function CheckoutForm(props: {
     addons: selectedAddons,
     gst: gstOn ? { ...gst, number: gst.number.trim().toUpperCase() } : null,
     cab: it.kind === "CAB" ? { flightNo: cabNotes.flightNo.trim() || undefined, request: cabNotes.request.trim() || undefined } : undefined,
+    cover: coverPick ? { planId: coverPick.id, shownPrice: coverPick.price } : null,
   };
 
   function validate() {
@@ -252,6 +261,7 @@ export function CheckoutForm(props: {
     <dl className="space-y-2.5 text-sm">
       <Row label={baseLabel} value={money(prices.supplierFare + prices.markup)} />
       {isFlight && <Row label={`Add-ons${selectedAddons.length ? ` (${selectedAddons.length})` : ""}`} value={addonsTotal ? money(addonsTotal) : "₹0"} muted={!addonsTotal} />}
+      {coverPick && <Row label="Travel insurance (TripSafe)" value={money(coverTotal)} />}
       <Row label="Convenience fee" value={money(prices.convenienceFee)} />
       <Row label="GST on fees" value={money(prices.gstOnFee)} />
       {prices.discount > 0 && <Row label={`Promo discount${prices.promoCode ? ` (${prices.promoCode})` : ""}`} value={`− ${money(prices.discount)}`} good />}
@@ -422,6 +432,8 @@ export function CheckoutForm(props: {
             })}
           </div>
         </Section>
+
+        {cover && cover.offers.length > 0 && <TripCover {...cover} value={coverId} onChange={setCoverId} pax={travellers.length} />}
 
         {it.kind === "CAB" && (
           <Section icon={<Car className="h-4 w-4" />} title="Ride details" sub="Optional. Shared with the driver.">

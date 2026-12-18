@@ -35,6 +35,15 @@ export async function sendBookingConfirmation(bookingId: string) {
     ["Booking ref", b.ref],
     ...(b.pnr ? ([[b.product === "FLIGHT" ? "PNR" : "Confirmation no.", b.pnr]] as [string, string][]) : []),
     ["Trip", `${b.title}${b.travelDate ? ` · ${fmtDate(b.travelDate)}` : ""}`],
+    ...(b.insuranceTotal > 0 && b.insurance
+      ? ([[
+          "Travel insurance",
+          (() => {
+            const c = JSON.parse(b.insurance!) as { plan: { name: string }; status: string; policies?: string };
+            return `${c.plan.name} · ${c.status === "ISSUED" ? (c.policies ? `policy ${c.policies}` : "issued") : c.status === "FAILED" ? "not issued, amount refunded" : "being issued"}`;
+          })(),
+        ]] as [string, string][])
+      : []),
     ["Amount paid", money(b.total)],
   ];
   const html = `<!doctype html><html><body style="margin:0;background:#f4f5fa;font-family:Arial,Helvetica,sans-serif;color:#1c1f33">

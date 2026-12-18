@@ -40,6 +40,9 @@ export interface FlightSegment {
   to: string;
   toCity: string;
   toTerminal?: string;
+  /** Country of each airport (TripJack gives the ISO code, e.g. "IN"), when the supplier says. */
+  fromCountry?: string;
+  toCountry?: string;
   depart: string; // ISO local "2026-12-24T06:10"
   arrive: string;
   durationMin: number;

@@ -84,21 +84,27 @@ export interface PriceBreakdown {
   supplierFare: number;
   markup: number;
   addonsTotal: number;
+  insuranceTotal: number;
   convenienceFee: number;
   gstOnFee: number;
   discount: number;
   total: number;
 }
 
-/** Customer-facing total = net + markup + add-ons + fee + GST on (markup + fee) - discount. */
-export function computeTotal(p: { supplierFare: number; markup: number; addonsTotal: number; convenienceFee: number; gstRate: number; discount: number }): PriceBreakdown {
+/**
+ * Customer-facing total = net + markup + add-ons + travel insurance + fee + GST on (markup + fee) - discount.
+ * The insurance premium already includes the insurer's GST.
+ */
+export function computeTotal(p: { supplierFare: number; markup: number; addonsTotal: number; insuranceTotal?: number; convenienceFee: number; gstRate: number; discount: number }): PriceBreakdown {
   const gstOnFee = round2(((p.convenienceFee + p.markup) * p.gstRate) / 100);
-  const gross = p.supplierFare + p.markup + p.addonsTotal + p.convenienceFee + gstOnFee;
+  const insuranceTotal = round2(p.insuranceTotal ?? 0);
+  const gross = p.supplierFare + p.markup + p.addonsTotal + insuranceTotal + p.convenienceFee + gstOnFee;
   const discount = Math.min(p.discount, gross - 1);
   return {
     supplierFare: round2(p.supplierFare),
     markup: round2(p.markup),
     addonsTotal: round2(p.addonsTotal),
+    insuranceTotal,
     convenienceFee: round2(p.convenienceFee),
     gstOnFee,
     discount: round2(discount),

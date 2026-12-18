@@ -52,6 +52,8 @@ export interface CheckoutInput {
   addons?: SelectedAddon[];
   gst?: { number: string; name: string; email: string; phone: string; address: string } | null;
   cab?: CabNotes;
+  /** TripSafe cover added to a flight (plan id and the price the shopper saw), or null for none. */
+  cover?: { planId: string; shownPrice?: number } | null;
 }
 
 export const STATUS_LABEL: Record<string, string> = {

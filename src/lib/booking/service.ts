@@ -14,6 +14,7 @@ import { fmtDate, money, nightsBetween, parseDay, safeJson } from "@/lib/format"
 import type { CheckoutInput, Itinerary, SelectedAddon, Traveller } from "./types";
 import { needsApproval, policyViolations } from "./policy";
 import { rematchPriceIds, shownNet } from "@/lib/search/flights";
+import { coverSearchFor, defaultAges, priceCover, type FlightCover } from "./flight-cover";
 
 export interface Actor {
   userId?: string | null;
@@ -227,18 +228,19 @@ export async function createInsuranceDraft(actor: Actor, search: InsuranceSearch
 
 /* ---------------- Totals, details, promo ---------------- */
 
-async function recompute(b: Booking, patch: Partial<Pick<Booking, "addonsTotal" | "discount" | "promoCode">> = {}) {
+async function recompute(b: Booking, patch: Partial<Pick<Booking, "addonsTotal" | "insuranceTotal" | "discount" | "promoCode">> = {}) {
   const { gstRate } = await feeFor(b.product, b.channel as "B2C" | "CORPORATE");
   const next = { ...b, ...patch };
   const t = computeTotal({
     supplierFare: next.supplierFare,
     markup: next.markup,
     addonsTotal: next.addonsTotal,
+    insuranceTotal: next.insuranceTotal,
     convenienceFee: next.convenienceFee,
     gstRate,
     discount: next.discount,
   });
-  return { addonsTotal: t.addonsTotal, gstOnFee: t.gstOnFee, discount: t.discount, total: t.total, promoCode: next.promoCode };
+  return { addonsTotal: t.addonsTotal, insuranceTotal: t.insuranceTotal, gstOnFee: t.gstOnFee, discount: t.discount, total: t.total, promoCode: next.promoCode };
 }
 
 export async function getBooking(id: string) {
@@ -264,6 +266,13 @@ export function validateDetails(it: Itinerary, input: CheckoutInput): string[] {
     if (it.kind === "INSURANCE" && !t.dob) errs.push(`Traveller ${i + 1}: date of birth is required for the policy.`);
     if (it.kind === "INSURANCE" && !t.passportNo) errs.push(`Traveller ${i + 1}: passport number is required for the policy.`);
   });
+  if (it.kind === "FLIGHT" && input.cover?.planId) {
+    const abroad = coverSearchFor(it, defaultAges(it))?.tripType === "INTERNATIONAL";
+    input.travellers.forEach((t, i) => {
+      if (!t.dob) errs.push(`Traveller ${i + 1}: date of birth is needed for the travel insurance.`);
+      if (abroad && t.type !== "INFANT" && !t.passportNo) errs.push(`Traveller ${i + 1}: passport number is needed for the travel insurance.`);
+    });
+  }
   if (input.cab?.flightNo && !/^[A-Za-z0-9]{2}\s?-?\d{1,5}[A-Za-z]?$/.test(input.cab.flightNo.trim())) errs.push("Enter a valid flight number, e.g. 6E 2134.");
   if (input.cab?.request && input.cab.request.length > 200) errs.push("Keep the special request under 200 characters.");
   if (input.gst?.number && !/^[0-9]{2}[A-Z0-9]{13}$/.test(input.gst.number.toUpperCase())) errs.push("GSTIN should be 15 characters, e.g. 27ABCDE1234F1Z5.");
@@ -296,9 +305,18 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
     meal: addons.find((a) => a.traveller === i && a.type === "meal")?.code,
   }));
   const addonsTotal = addons.reduce((a, x) => a + x.amount, 0);
-  const totals = await recompute(b, { addonsTotal });
+  // Travel insurance with the flight: priced again for the real travellers' ages.
+  let cover: FlightCover | null = null;
+  if (it.kind === "FLIGHT" && input.cover?.planId) {
+    try {
+      cover = await priceCover(it, travellers, input.cover.planId, b.channel as "B2C" | "CORPORATE", b.companyId);
+    } catch (e) {
+      throw new BookingError(e instanceof SupplierError ? e.message : "We couldn't add the travel insurance right now. Please try again or continue without it.", "COVER");
+    }
+  }
+  const totals = await recompute(b, { addonsTotal, insuranceTotal: cover?.sell ?? 0 });
   const notes = it.kind === "CAB" ? { flightNo: input.cab?.flightNo?.trim().toUpperCase() || undefined, request: input.cab?.request?.trim() || undefined } : undefined;
-  return db.booking.update({
+  const saved = await db.booking.update({
     where: { id: b.id },
     data: {
       ...(notes ? { itinerary: JSON.stringify({ ...it, notes }) } : {}),
@@ -308,9 +326,18 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
       contactEmail: input.contact.email.trim().toLowerCase(),
       contactPhone: input.contact.phone.trim(),
       gstDetails: input.gst?.number ? JSON.stringify({ gst: input.gst }) : null,
+      insurance: cover ? JSON.stringify(cover) : null,
       ...totals,
     },
   });
+  const shown = input.cover?.shownPrice;
+  if (cover && shown != null && Math.abs(cover.sell - shown) >= 1) {
+    throw new BookingError(
+      `For your travellers' ages, ${cover.plan.name} costs ${money(cover.sell)} instead of ${money(shown)}. Please check the new total and continue.`,
+      "FARE_CHANGED",
+    );
+  }
+  return saved;
 }
 
 export async function applyPromo(bookingId: string, rawCode: string, userId?: string | null) {
@@ -528,6 +555,8 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
       },
     });
     if (b.promoCode) await db.promoCode.update({ where: { code: b.promoCode }, data: { usedCount: { increment: 1 } } }).catch(() => null);
+    // Insurance is bought once the ticket is confirmed (a ticket still being issued waits for staff).
+    if (it.kind === "FLIGHT" && b.insurance && res.status !== "PENDING") await issueFlightCover(b.id);
     await completeJourney(b.id);
     if (res.status !== "PENDING") await sendBookingConfirmation(b.id).catch((e) => console.error("confirmation email failed", e));
     return { kind: "confirmed", bookingId: b.id };
@@ -539,12 +568,67 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
   }
 }
 
+/**
+ * After the flight is booked: buys the TripSafe policy picked at checkout. If TripSafe can't issue
+ * it, the flight stays booked and only the insurance amount is refunded.
+ */
+export async function issueFlightCover(bookingId: string) {
+  const b = await db.booking.findUnique({ where: { id: bookingId } });
+  const cover = safeJson<FlightCover | null>(b?.insurance ?? null, null);
+  if (!b || !cover || cover.status !== "SELECTED") return cover;
+  const save = (c: FlightCover) => db.booking.update({ where: { id: b.id }, data: { insurance: JSON.stringify(c) } });
+  try {
+    const res = await insurance().book({
+      supplierRef: `INS${b.ref}`,
+      amount: cover.net,
+      travellers: safeJson<Traveller[]>(b.travellers, []),
+      contact: { email: b.contactEmail ?? "", phone: b.contactPhone ?? "", name: b.contactName ?? "" },
+      extra: { plan: cover.plan, search: cover.search },
+    });
+    if (!res.ok || res.status === "FAILED") throw new SupplierError(res.message || "TripSafe couldn't issue the policy");
+    const next: FlightCover = {
+      ...cover,
+      status: res.status === "PENDING" ? "PENDING" : "ISSUED",
+      supplierRef: res.supplierRef,
+      policies: res.confirmationNo,
+      reason: res.status === "PENDING" ? res.message : undefined,
+    };
+    await save(next);
+    return next;
+  } catch (e) {
+    const next: FlightCover = { ...cover, status: "FAILED", reason: (e as Error).message, refunded: b.insuranceTotal };
+    await save(next);
+    await refundPart(b.id, b.insuranceTotal, `Refund for travel insurance that couldn't be issued (${b.ref})`);
+    console.warn(`[cover] ${b.ref}: policy not issued, refunded ${b.insuranceTotal}:`, (e as Error).message);
+    return next;
+  }
+}
+
+/** Refunds part of a paid booking (the booking itself stays paid and confirmed). */
+export async function refundPart(bookingId: string, amount: number, note: string) {
+  if (!(amount > 0)) return;
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true, company: true } });
+  const p = b?.payments.find((x) => x.status === "SUCCESS");
+  if (!b || !p) return;
+  const amt = Math.min(amount, p.amount);
+  if (p.provider === "WALLET" && b.company) {
+    const c = await db.company.update({ where: { id: b.company.id }, data: { walletBalance: { increment: amt } } });
+    await db.walletTxn.create({ data: { companyId: c.id, type: "REFUND", amount: amt, balanceAfter: c.walletBalance, bookingId: b.id, note } });
+  } else if (p.provider === "CREDIT" && b.company) {
+    await db.company.update({ where: { id: b.company.id }, data: { creditUsed: { decrement: amt } } });
+  } else if (p.gid) {
+    await (gatewayFor(p.provider) ?? gateway()).refund(p.gid, amt).catch((e) => console.error("partial refund failed", e));
+  }
+}
+
 /** Returns money to wherever it came from (gateway, wallet, or credit line). */
 export async function refundBooking(bookingId: string, note: string, amount?: number) {
   const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true, company: true } });
   if (!b) return;
+  // Insurance money already sent back (policy not issued) isn't refunded a second time.
+  const already = safeJson<FlightCover | null>(b.insurance, null)?.refunded ?? 0;
   for (const p of b.payments.filter((x) => x.status === "SUCCESS")) {
-    const amt = amount ?? p.amount;
+    const amt = amount ?? Math.max(0, p.amount - already);
     if (p.provider === "WALLET" && b.company) {
       const c = await db.company.update({ where: { id: b.company.id }, data: { walletBalance: { increment: amt } } });
       await db.walletTxn.create({ data: { companyId: c.id, type: "REFUND", amount: amt, balanceAfter: c.walletBalance, bookingId: b.id, note } });
@@ -565,7 +649,10 @@ export async function cancelBooking(bookingId: string, reason = "Cancelled") {
     const res = p?.cancel ? await p.cancel(b.supplierRef ?? "") : { ok: true, charges: 0 };
     if (!res.ok) throw new BookingError(res.message || "The supplier could not cancel this booking. Please contact them directly.", "SUPPLIER");
     const charges = res.charges ?? 0;
-    await refundBooking(b.id, `Refund for cancelled booking ${b.ref}`, Math.max(0, b.total - charges - b.convenienceFee - b.gstOnFee));
+    // An issued (or already refunded) travel insurance policy isn't part of the flight refund.
+    const cover = safeJson<FlightCover | null>(b.insurance, null);
+    const keep = cover && cover.status !== "SELECTED" ? b.insuranceTotal : 0;
+    await refundBooking(b.id, `Refund for cancelled booking ${b.ref}`, Math.max(0, b.total - charges - b.convenienceFee - b.gstOnFee - keep));
   }
   return db.booking.update({ where: { id: b.id }, data: { status: "CANCELLED", failureReason: reason } });
 }
@@ -584,6 +671,7 @@ export async function markIssued(bookingId: string, confirmationNo: string) {
   const ref = confirmationNo.trim();
   if (ref.length < 4) throw new BookingError("Enter the policy or confirmation number.", "VALIDATION");
   await db.booking.update({ where: { id: b.id }, data: { status: "CONFIRMED", pnr: ref, failureReason: null } });
+  if (b.product === "FLIGHT" && b.insurance) await issueFlightCover(b.id);
   await sendBookingConfirmation(b.id).catch((e) => console.error("confirmation email failed", e));
   return ref;
 }

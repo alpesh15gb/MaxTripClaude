@@ -18,8 +18,8 @@ import { SupplierError } from "../types";
 interface TjSeg {
   id: string;
   fD: { aI: { code: string; name: string; isLcc?: boolean }; fN: string; eT?: string };
-  da: { code: string; city?: string; terminal?: string };
-  aa: { code: string; city?: string; terminal?: string };
+  da: { code: string; city?: string; terminal?: string; country?: string; countryCode?: string };
+  aa: { code: string; city?: string; terminal?: string; country?: string; countryCode?: string };
   dt: string;
   at: string;
   duration: number;
@@ -68,6 +68,8 @@ function mapSeg(s: TjSeg): FlightSegment {
     to: s.aa.code,
     toCity: s.aa.city || AIRPORT_BY_CODE[s.aa.code]?.city || s.aa.code,
     toTerminal: s.aa.terminal,
+    fromCountry: s.da.countryCode || s.da.country,
+    toCountry: s.aa.countryCode || s.aa.country,
     depart: s.dt.slice(0, 16),
     arrive: s.at.slice(0, 16),
     durationMin: s.duration,

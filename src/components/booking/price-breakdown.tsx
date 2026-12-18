@@ -1,15 +1,28 @@
 import type { Booking } from "@prisma/client";
 import type { Itinerary, SelectedAddon } from "@/lib/booking/types";
-import { cn, money } from "@/lib/format";
+import { cn, money, safeJson } from "@/lib/format";
+
+type Cover = { plan: { name: string }; status: string; policies?: string; refunded?: number };
+
+/** One line on what happened to the travel insurance bought with a flight. */
+export function coverStatus(c: Cover) {
+  if (c.status === "ISSUED") return c.policies ? `Policy ${c.policies}` : "Policy issued";
+  if (c.status === "PENDING") return "Policy being issued";
+  if (c.status === "FAILED") return `Not issued · ${money(c.refunded ?? 0)} refunded`;
+  return "Issued after your ticket is confirmed";
+}
 
 export function PriceBreakdown({ b, it, addons, paid }: { b: Booking; it: Itinerary; addons: SelectedAddon[]; paid: boolean }) {
   const base = it.kind === "FLIGHT" ? "Base fare & taxes" : it.kind === "HOTEL" ? `Room charges & taxes (${it.nights} night${it.nights > 1 ? "s" : ""})` : it.kind === "CAB" ? "Cab fare" : "Premium incl. GST";
+  const cover = safeJson<Cover | null>(b.insurance, null);
   return (
     <dl className="space-y-2.5 text-sm">
       <Row label={base} value={money(b.supplierFare + b.markup)} />
       {addons.map((a, i) => (
         <Row key={i} label={`${a.label} · traveller ${a.traveller + 1}`} value={money(a.amount)} sub />
       ))}
+      {cover && b.insuranceTotal > 0 && <Row label={`Travel insurance · ${cover.plan.name}`} value={money(b.insuranceTotal)} />}
+      {cover && b.insuranceTotal > 0 && <Row label={coverStatus(cover)} value="" sub />}
       <Row label="Convenience fee" value={money(b.convenienceFee)} />
       <Row label="GST on fees" value={money(b.gstOnFee)} />
       {b.discount > 0 && <Row label={`Promo discount${b.promoCode ? ` (${b.promoCode})` : ""}`} value={`− ${money(b.discount)}`} good />}
