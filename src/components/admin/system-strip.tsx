@@ -1,0 +1,47 @@
+import { Suspense } from "react";
+import { AlertTriangle, Landmark, RefreshCw } from "lucide-react";
+import { db } from "@/lib/db";
+import { money, timeAgo } from "@/lib/format";
+import { supplierMode } from "@/lib/providers";
+import { lastRun } from "@/lib/jobs";
+
+/** One line on the dashboard: TripJack wallet, background checks, and refunds that didn't go through. */
+export function SystemStrip() {
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl border border-ink-100 bg-white px-4 py-3 text-sm shadow-soft">
+      <Suspense fallback={<span className="text-ink-400">TripJack wallet: checking…</span>}>
+        <Wallet />
+      </Suspense>
+      <span className="inline-flex items-center gap-1.5 text-ink-600">
+        <RefreshCw className="h-4 w-4 text-ink-400" />
+        Background checks: {lastRun.at ? `${timeAgo(lastRun.at)}${lastRun.ok === false ? " (with errors, see server log)" : ""}` : "not run yet since the last restart"}
+      </span>
+      <Suspense fallback={null}>
+        <RefundIssues />
+      </Suspense>
+    </div>
+  );
+}
+
+async function Wallet() {
+  if (supplierMode() !== "TRIPJACK") return <span className="inline-flex items-center gap-1.5 text-ink-500"><Landmark className="h-4 w-4 text-ink-400" /> TripJack wallet: sample mode</span>;
+  const { tripjackBalance } = await import("@/lib/providers/tripjack/balance");
+  const r = await tripjackBalance();
+  const floor = Number(process.env.WALLET_ALERT_BELOW || 25000);
+  if (!r.ok) return <span className="inline-flex items-center gap-1.5 text-ink-500" title={r.reason}><Landmark className="h-4 w-4 text-ink-400" /> TripJack wallet: not available ({r.reason.slice(0, 90)})</span>;
+  return (
+    <span className={`inline-flex items-center gap-1.5 font-semibold ${r.balance < floor ? "text-rose-600" : "text-ink-800"}`}>
+      <Landmark className="h-4 w-4" /> TripJack wallet: {money(r.balance)}{r.balance < floor ? ` (below ${money(floor)})` : ""}
+    </span>
+  );
+}
+
+async function RefundIssues() {
+  const n = await db.payment.count({ where: { status: "SUCCESS", refundError: { not: null } } });
+  if (!n) return null;
+  return (
+    <a href="/admin/bookings?status=ATTENTION" className="inline-flex items-center gap-1.5 font-semibold text-rose-600 hover:underline">
+      <AlertTriangle className="h-4 w-4" /> {n} refund{n === 1 ? "" : "s"} didn&apos;t go through
+    </a>
+  );
+}

@@ -30,7 +30,9 @@ export function SignupForm({ next }: { next?: string }) {
       <SubmitButton className="w-full" size="lg" pendingText="Creating account…">
         Create account
       </SubmitButton>
-      <p className="text-center text-xs text-ink-500">By creating an account you agree to MaxTravel&apos;s terms of use and privacy policy.</p>
+      <p className="text-center text-xs text-ink-500">By creating an account you agree to MaxTravel&apos;s{" "}
+        <Link href="/terms" className="font-semibold text-ink-700 underline">terms of use</Link> and{" "}
+        <Link href="/privacy" className="font-semibold text-ink-700 underline">privacy policy</Link>.</p>
       <p className="text-center text-sm text-ink-500">
         Already have an account?{" "}
         <Link href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"} className="font-bold text-brand-700 hover:underline">

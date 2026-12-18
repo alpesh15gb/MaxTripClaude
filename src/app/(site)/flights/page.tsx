@@ -1,3 +1,4 @@
+import { currentVisitor } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Plane } from "lucide-react";
@@ -73,7 +74,8 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
   let stale = false;
   let fees: string | undefined;
   try {
-    const [res, actor] = await Promise.all([searchFlights(q, { fresh }), currentActor()]);
+    const visitor = await currentVisitor();
+    const [res, actor] = await Promise.all([searchFlights(q, { fresh, visitor }), currentActor()]);
     at = res.at;
     stale = res.source === "stale";
     // Learn which routes shoppers search (keeps the popular ones ready) and fill the date strip.

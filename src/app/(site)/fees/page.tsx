@@ -1,0 +1,82 @@
+import type { Metadata } from "next";
+import { ContactBlock, LegalPage } from "@/components/legal/legal-page";
+import { sellerDetails } from "@/lib/legal/seller";
+
+export const metadata: Metadata = { title: "Fees and charges", description: "Max Travel's booking fees, GST and cancellation charges, in full." };
+
+const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+
+export default async function FeesPage() {
+  const s = await sellerDetails();
+  const set = s.settings;
+  const gst = Number(set["gst.rate"]) || 18;
+  const fee = (k: string) => Number(set[k]) || 0;
+  const rows: [string, number][] = [
+    ["Flights", fee("fee.FLIGHT")],
+    ["Hotels", fee("fee.HOTEL")],
+    ["Cabs", fee("fee.CAB")],
+    ["Travel insurance", fee("fee.INSURANCE")],
+  ];
+  const cancel = fee("fee.cancellation");
+  return (
+    <LegalPage
+      path="/fees"
+      title="Fees and charges"
+      intro={<p>Every price on this site includes the airline&apos;s, hotel&apos;s or operator&apos;s taxes. The only extra is our booking fee, shown before you pay. Nothing is added after that.</p>}
+      sections={[
+        {
+          title: "Booking fee",
+          body: (
+            <>
+              <p>One fee per booking, whatever the number of travellers, plus GST at {gst}%:</p>
+              <div className="overflow-hidden rounded-xl border border-ink-100">
+                <table className="w-full text-sm">
+                  <thead className="bg-ink-50 text-left text-ink-500">
+                    <tr><th className="px-4 py-2 font-semibold">Booking</th><th className="px-4 py-2 font-semibold">Fee</th><th className="px-4 py-2 font-semibold">With GST</th></tr>
+                  </thead>
+                  <tbody>
+                    {rows.map(([label, f]) => (
+                      <tr key={label} className="border-t border-ink-100">
+                        <td className="px-4 py-2 font-medium text-ink-800">{label}</td>
+                        <td className="px-4 py-2">{f > 0 ? inr(f) : "None"}</td>
+                        <td className="px-4 py-2">{f > 0 ? inr(Math.round(f * (1 + gst / 100))) : "None"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p>Business accounts may have different fees, shown at checkout.</p>
+            </>
+          ),
+        },
+        {
+          title: "Payment charges",
+          body: <p>We don&apos;t add a charge for paying by card, UPI, net banking or wallet.</p>,
+        },
+        {
+          title: "Cancellation charges",
+          body: (
+            <ul>
+              <li>The airline, hotel or operator&apos;s own charge, as shown in its rules.</li>
+              <li>{cancel > 0 ? `Our cancellation charge of ${inr(cancel)} per booking, plus GST.` : "We don't add a cancellation charge of our own."}</li>
+              <li>The booking fee is not refunded when you cancel.</li>
+            </ul>
+          ),
+        },
+        {
+          title: "Extras you choose",
+          body: <p>Seats, meals, extra baggage and travel insurance are optional. Their prices come from the airline or insurer and are shown before you add them.</p>,
+        },
+        {
+          title: "Invoices",
+          body: (
+            <>
+              <p>We email a GST invoice for our fee with every booking. Business customers can add their GSTIN at checkout.</p>
+              <ContactBlock s={s} />
+            </>
+          ),
+        },
+      ]}
+    />
+  );
+}

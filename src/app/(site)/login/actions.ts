@@ -1,6 +1,6 @@
 "use server";
 import { redirect } from "next/navigation";
-import { authenticate, createSession, CORP_ROLES, hashPassword, type Role } from "@/lib/auth";
+import { createSession, CORP_ROLES, hashPassword, signInWithPassword, type Role } from "@/lib/auth";
 import { db } from "@/lib/db";
 
 export type AuthState = { error?: string; fields?: Record<string, string> } | undefined;
@@ -21,8 +21,10 @@ export async function loginAction(_prev: AuthState, fd: FormData): Promise<AuthS
   const email = String(fd.get("email") ?? "").trim().toLowerCase();
   const password = String(fd.get("password") ?? "");
   if (!email || !password) return { error: "Enter your email and password.", fields: { email } };
-  const user = await authenticate(email, password);
-  if (!user) return { error: "That email and password don't match. Please try again.", fields: { email } };
+  const r = await signInWithPassword(email, password);
+  if (!r.user) return { error: r.error ?? "That email and password don't match. Please try again.", fields: { email } };
+  const user = r.user;
+  if (user.role === "ADMIN") return { error: "Admin accounts sign in on the admin page.", fields: { email } };
   await createSession({ uid: user.id, role: user.role as Role, cid: user.companyId });
   const next = safeNext(fd.get("next"));
   // Admin and corporate users land in their own area unless they were sent here from a specific page.

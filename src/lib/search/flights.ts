@@ -1,4 +1,5 @@
 import "server-only";
+import { canSearchLive, takeLiveSearch, type Visitor } from "./limit";
 // Cached flight search on top of whichever supplier is active (TripJack live, or the sandbox).
 import { answeredAt, cached, peek, warm, type CachePolicy, type Cached } from "@/lib/search-cache";
 import { db } from "@/lib/db";
@@ -69,8 +70,14 @@ async function supplierSearch(q: FlightSearch) {
   return res;
 }
 
-export function searchFlights(q: FlightSearch, opts: { fresh?: boolean } = {}): Promise<Cached<FlightSearchResult>> {
-  return cached(flightKey(q), flightPolicy(q), () => supplierSearch(q), { bypass: opts.fresh });
+/** Pass the shopper as `visitor` so live calls are limited per visitor (cached answers never are). */
+export function searchFlights(q: FlightSearch, opts: { fresh?: boolean; visitor?: Visitor | null } = {}): Promise<Cached<FlightSearchResult>> {
+  const v = opts.visitor ?? null;
+  const fetcher = () => {
+    takeLiveSearch(v);
+    return supplierSearch(q);
+  };
+  return cached(flightKey(q), flightPolicy(q), fetcher, { bypass: opts.fresh && canSearchLive(v) });
 }
 
 /** Starts the search in the background (prefetch while the shopper is still on the form). */

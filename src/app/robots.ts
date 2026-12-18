@@ -1,0 +1,19 @@
+import type { MetadataRoute } from "next";
+import { siteUrl } from "@/lib/site/url";
+
+// Search engines may read the public pages but not the booking, account and admin areas, and not
+// search results with a query string (each one is a live supplier search).
+export default function robots(): MetadataRoute.Robots {
+  const base = siteUrl();
+  return {
+    rules: [
+      {
+        userAgent: "*",
+        allow: "/",
+        disallow: ["/admin", "/corporate", "/api/", "/checkout", "/booking", "/account", "/trips", "/pay", "/login", "/signup", "/forgot-password", "/reset-password", "/*?*"],
+      },
+    ],
+    sitemap: `${base}/sitemap.xml`,
+    host: base,
+  };
+}

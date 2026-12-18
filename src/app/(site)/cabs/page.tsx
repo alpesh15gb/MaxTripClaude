@@ -1,3 +1,4 @@
+import { currentVisitor, takeLiveSearch } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import { Car, Check, Clock, Fuel, Luggage, MapPin, Plane, Route, Star, Timer, Users, X, BadgeCheck, CalendarDays } from "lucide-react";
 import { CabSearchForm } from "@/components/search/cab-search-form";
@@ -29,6 +30,7 @@ export default async function CabsPage({ searchParams }: { searchParams: SP }) {
   let list: CabOption[] = [];
   let error: string | null = null;
   try {
+    takeLiveSearch(await currentVisitor());
     list = await cabs().search(q);
   } catch (e) {
     error = (e as Error).message;

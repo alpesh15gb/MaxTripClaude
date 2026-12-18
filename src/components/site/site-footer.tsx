@@ -3,6 +3,7 @@ import { AtSign, Briefcase, Clock, Headset, Lock, Mail, MapPin } from "lucide-re
 import { Logo } from "@/components/logo";
 import { getSettings } from "@/lib/pricing";
 import { BRAND, altEmailFor, telHref } from "@/lib/brand";
+import { LEGAL_PAGES } from "@/lib/legal/seller";
 
 const COLS = [
   { title: "Book", links: [["Flights", "/flights"], ["Hotels", "/hotels"], ["Cabs", "/cabs"], ["Travel insurance", "/insurance"], ["Tour packages", "/tours"], ["Visa help", "/visa"]] },
@@ -64,6 +65,11 @@ export async function SiteFooter() {
         ))}
       </div>
       <div className="border-t border-ink-100">
+        <nav aria-label="Policies" className="container-page flex flex-wrap gap-x-5 gap-y-2 pt-5 text-xs">
+          {LEGAL_PAGES.map(([label, href]) => (
+            <Link key={href} href={href} className="font-semibold text-ink-600 hover:text-brand-700">{label}</Link>
+          ))}
+        </nav>
         <div className="container-page flex flex-col gap-3 py-5 text-xs text-ink-500 sm:flex-row sm:items-center sm:justify-between">
           <p>© {new Date().getFullYear()} {BRAND.name}, Secunderabad. All prices in INR, inclusive of taxes and fees shown at checkout.</p>
           <div className="flex flex-wrap items-center gap-4">

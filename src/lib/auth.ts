@@ -74,3 +74,53 @@ export async function authenticate(email: string, password: string) {
   if (!user || !user.active || !(await checkPassword(password, user.passwordHash))) return null;
   return user;
 }
+
+/**
+ * Password sign-in with a lock after repeated wrong attempts (per account and per address).
+ * Returns the user, or the message to show.
+ */
+export async function signInWithPassword(email: string, password: string) {
+  const { clientIp, clearFailures, lockedFor, lockMessage, recordFailure } = await import("./auth-throttle");
+  const e = email.trim().toLowerCase();
+  const ip = await clientIp();
+  // An unknown address (no proxy header) isn't counted, so one shared key can't lock everyone out.
+  const keys = [`email:${e}`, ...(ip !== "unknown" ? [`ip:${ip}`] : [])];
+  const mins = await lockedFor(keys);
+  if (mins) return { error: lockMessage(mins) } as const;
+  const user = await authenticate(e, password);
+  if (!user) {
+    await recordFailure(keys);
+    return { error: null } as const;
+  }
+  await clearFailures([keys[0]]);
+  return { user } as const;
+}
+
+/* ---------------- Admin two-step sign-in ---------------- */
+
+const TWO_STEP_COOKIE = "mt_2step";
+
+/** Two-step sign-in is on for admins unless ADMIN_2FA=off (an escape hatch for a lost phone). */
+export const adminTwoStepOn = () => (process.env.ADMIN_2FA || "required").toLowerCase() !== "off";
+
+/** After the password: remembers who is half signed in for 10 minutes, until the code is entered. */
+export async function startTwoStep(uid: string, stage: "code" | "setup") {
+  const token = await new SignJWT({ uid, stage, k: "2step" }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("10m").sign(secret());
+  (await cookies()).set(TWO_STEP_COOKIE, token, { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/admin", maxAge: 600 });
+}
+
+export async function readTwoStep(): Promise<{ uid: string; stage: "code" | "setup" } | null> {
+  const token = (await cookies()).get(TWO_STEP_COOKIE)?.value;
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, secret());
+    if (payload.k !== "2step" || typeof payload.uid !== "string") return null;
+    return { uid: payload.uid, stage: payload.stage === "setup" ? "setup" : "code" };
+  } catch {
+    return null;
+  }
+}
+
+export async function endTwoStep() {
+  (await cookies()).delete({ name: TWO_STEP_COOKIE, path: "/admin" });
+}

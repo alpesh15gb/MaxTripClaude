@@ -564,7 +564,9 @@ export function CheckoutForm(props: {
         )}
 
         <p className="px-1 text-xs text-ink-500">
-          By continuing you agree to MaxTravel&apos;s booking terms and the {it.kind === "FLIGHT" ? "airline's fare rules" : it.kind === "HOTEL" ? "property's policies" : it.kind === "CAB" ? "partner's ride policy" : "insurer's policy wording"}.
+          By continuing you agree to MaxTravel&apos;s{" "}
+          <a href="/terms" target="_blank" className="font-semibold text-ink-700 underline">terms</a> and{" "}
+          <a href="/refund-policy" target="_blank" className="font-semibold text-ink-700 underline">cancellation policy</a>, and the {it.kind === "FLIGHT" ? "airline's fare rules" : it.kind === "HOTEL" ? "property's policies" : it.kind === "CAB" ? "partner's ride policy" : "insurer's policy wording"}.
         </p>
       </form>
       </div>

@@ -1,7 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { authenticate, createSession, hashPassword, CORP_ROLES, type Role } from "@/lib/auth";
+import { createSession, hashPassword, signInWithPassword, CORP_ROLES, type Role } from "@/lib/auth";
 import { db } from "@/lib/db";
 
 export type LoginState = { error?: string; email?: string } | undefined;
@@ -15,8 +15,9 @@ export async function corporateLoginAction(_: LoginState, fd: FormData): Promise
   const parsed = loginSchema.safeParse({ email: fd.get("email"), password: fd.get("password") });
   const email = String(fd.get("email") ?? "");
   if (!parsed.success) return { error: parsed.error.issues[0].message, email };
-  const user = await authenticate(parsed.data.email, parsed.data.password);
-  if (!user) return { error: "That email and password don't match. Check them and try again.", email };
+  const r = await signInWithPassword(parsed.data.email, parsed.data.password);
+  if (!r.user) return { error: r.error ?? "That email and password don't match. Check them and try again.", email };
+  const user = r.user;
   if (!CORP_ROLES.includes(user.role as Role) || !user.companyId) {
     return { error: "This account isn't linked to a company. Use the MaxTravel customer login instead, or ask your travel admin to add you.", email };
   }

@@ -9,6 +9,8 @@
 #   sudo bash maxtravel-docker.sh status     where things stand
 #   sudo bash maxtravel-docker.sh unstage    remove the test address
 #   sudo bash maxtravel-docker.sh stop       stop the new app (only while maxtravel.in is on the old one)
+#   sudo bash maxtravel-docker.sh backup     back up the new app's database now (kept 14 days)
+#   sudo bash maxtravel-docker.sh backup-schedule   back it up every night at 02:30 IST (asks first)
 #
 # Rules this script keeps:
 #   * The old app (its Docker project, containers, database and volumes) is never stopped, rebuilt or changed.
@@ -47,7 +49,7 @@ MODE="check"
 if [[ $# -gt 0 && "$1" != -* ]]; then MODE="$1"; shift; fi
 
 usage() {
-  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 Options:
@@ -190,7 +192,12 @@ EXTRA_KEYS = ("TRIPJACK_API_KEY", "TRIPJACK_BASE_URL", "TRIPJACK_PAY_USER_ID", "
               "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET", "SMTP_URL", "MAIL_FROM")
 # Optional switches that only come from extra.env (the old app never had them).
 TUNING_KEYS = ("SEARCH_BACKGROUND", "SEARCH_BACKGROUND_PER_DAY", "SEARCH_PERSIST", "SEARCH_NEIGHBOUR_DAYS", "SEARCH_WARM_TOP",
-               "SEARCH_WARM_ROUTES", "SEARCH_WARM_DAYS", "SEARCH_CALENDAR_FILL", "FLIGHT_INSURANCE", "ENQUIRY_NOTIFY_EMAIL")
+               "SEARCH_WARM_ROUTES", "SEARCH_WARM_DAYS", "SEARCH_CALENDAR_FILL", "FLIGHT_INSURANCE", "ENQUIRY_NOTIFY_EMAIL",
+               "ALERT_EMAIL", "ALERT_WEBHOOK_URL", "WALLET_ALERT_BELOW", "TRIPJACK_BALANCE_PATH", "JOBS", "JOBS_EVERY_SECONDS",
+               "SELLER_LEGAL_NAME", "SELLER_GSTIN", "SELLER_PAN", "SELLER_CIN", "GRIEVANCE_OFFICER", "GRIEVANCE_EMAIL",
+               "SEARCH_LIMIT_PER_MIN", "ADMIN_2FA", "GA_MEASUREMENT_ID", "GOOGLE_SITE_VERIFICATION", "GOOGLE_BUSINESS_URL",
+               "SMS_PROVIDER", "MSG91_AUTH_KEY", "MSG91_SENDER_ID", "MSG91_OTP_TEMPLATE_ID", "MSG91_BOOKING_TEMPLATE_ID",
+               "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_BOOKING_TEMPLATE", "WHATSAPP_TEMPLATE_LANG", "OTP_LOGIN", "LEGAL_PAGES_APPROVED")
 EXTRA_KEYS = EXTRA_KEYS + TUNING_KEYS
 
 def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra_path=""):
@@ -717,7 +724,7 @@ verify_others() {
 # ---------------------------------------------------------------------------------------------------------
 health_paths() {
   local d; d="$(date -u -d '+14 days' +%Y-%m-%d)"
-  printf '%s\n' "/" "/flights?from=DEL&to=BOM&date=$d" "/hotels" "/cabs" "/insurance" "/login" "/admin/login" "/corporate/login"
+  printf '%s\n' "/" "/api/health" "/flights?from=DEL&to=BOM&date=$d" "/hotels" "/cabs" "/insurance" "/login" "/admin/login" "/corporate/login"
 }
 wait_http() {
   local url="$1"
@@ -1293,6 +1300,63 @@ cmd_stop() {
   dc stop >/dev/null && ok "new app and its database stopped (start again with: sudo docker compose -p $PROJECT -f $COMPOSE up -d)"
 }
 
+# ---------------- Nightly backups of the new app's database ----------------
+# Settings (all optional) in $SECRETS/extra.env:
+#   BACKUP_KEEP_DAYS=14                      how many days of nightly backups to keep on this server
+#   BACKUP_REMOTE=user@host:/path/           also copy each backup off the server with rsync over ssh
+#                                            (root's ssh key must already be allowed on that server)
+#   ALERT_WEBHOOK_URL=https://...            told when a backup fails (same webhook the app uses)
+extra_get() { [[ -r "$SECRETS/extra.env" ]] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$SECRETS/extra.env" | tail -1 | sed -e 's/^["'\'']//' -e 's/["'\'']$//' || true; }
+
+cmd_backup() {
+  need_root
+  local cid="${PROJECT}-db-1" dir="$BACKUP_ROOT/nightly" keep remote hook file items size
+  docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null | grep -q true || backup_fail "the new app's database ($cid) isn't running"
+  keep="$(extra_get BACKUP_KEEP_DAYS)"; [[ "$keep" =~ ^[0-9]+$ && "$keep" -gt 0 ]] || keep=14
+  mkdir -p "$dir"; chmod 700 "$BACKUP_ROOT" "$dir"
+  file="$dir/maxtravel-$(date -u +%Y%m%d-%H%M%S).dump"
+  docker exec "$cid" sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' >"$file.part" || { rm -f "$file.part"; backup_fail "pg_dump failed"; }
+  items="$(docker exec -i "$cid" pg_restore -l <"$file.part" 2>/dev/null | grep -vc '^;' || true)"
+  [[ "${items:-0}" -gt 0 ]] || { rm -f "$file.part"; backup_fail "the backup file looked empty or broken"; }
+  mv "$file.part" "$file"; chmod 600 "$file"
+  size="$(du -h "$file" | cut -f1)"
+  ok "database saved: $file ($size, $items items, checked)"
+  find "$dir" -maxdepth 1 -name 'maxtravel-*.dump' -mtime +"$keep" -print -delete | sed 's/^/  removed old backup: /'
+  remote="$(extra_get BACKUP_REMOTE)"
+  if [[ -n "$remote" ]]; then
+    if command -v rsync >/dev/null && rsync -a -e "ssh -o BatchMode=yes -o ConnectTimeout=20" "$file" "$remote"; then ok "copied off the server to $remote"
+    else backup_fail "the backup was saved here, but copying it to $remote failed"; fi
+  fi
+  date -u '+%Y-%m-%dT%H:%M:%SZ' >"$dir/last-ok"
+}
+
+backup_fail() {
+  local msg="MaxTravel database backup problem on $(hostname): $1"
+  bad "$msg"
+  local hook; hook="$(extra_get ALERT_WEBHOOK_URL)"
+  if [[ "$hook" == https://* ]]; then
+    curl -s --max-time 15 -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; t=sys.argv[1]; print(json.dumps({"text": t, "content": t}))' "$msg")" "$hook" >/dev/null || true
+  fi
+  exit 1
+}
+
+cmd_backup_schedule() {
+  need_root
+  local bin="$BASE_DIR/bin/maxtravel-docker.sh" cron="/etc/cron.d/maxtravel-v2-backup"
+  head1 "Nightly database backup"
+  say "  This copies this script to $bin and adds $cron, which backs up the new app's database"
+  say "  every night at 02:30 IST into $BACKUP_ROOT/nightly (kept $(extra_get BACKUP_KEEP_DAYS | grep -E '^[0-9]+$' || echo 14) days)."
+  confirm "Set up the nightly backup?" || die "nothing changed."
+  mkdir -p "$BASE_DIR/bin"; install -m 700 "${BASH_SOURCE[0]}" "$bin"
+  printf '%s\n' "# MaxTravel: nightly database backup (added by maxtravel-docker.sh backup-schedule)" \
+    "SHELL=/bin/bash" "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    "0 21 * * * root $bin backup --base-dir $BASE_DIR --backup-dir $BACKUP_ROOT >>$LOG_DIR/backup.log 2>&1" >"$cron"
+  chmod 644 "$cron"
+  ok "scheduled: $cron (21:00 UTC is 02:30 IST)"
+  say "  Running one backup now to check it works:"
+  cmd_backup
+}
+
 cmd_status() {
   need_root; write_helper; load_state
   head1 "Status"
@@ -1304,6 +1368,8 @@ cmd_status() {
   [[ "${STAGED:-0}" == 1 && -f "$STAGE_CONF" ]] && say "  Test address: $STAGE_HOST"
   local code; code="$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 30 "http://127.0.0.1:$NEW_PORT/" || echo 000)"
   say "  New app answers: $code"
+  if [[ -f "$BACKUP_ROOT/nightly/last-ok" ]]; then say "  Last database backup: $(cat "$BACKUP_ROOT/nightly/last-ok")"
+  else say "  Database backups: none yet (set them up with: sudo bash $0 backup-schedule)"; fi
 }
 
 main() {
@@ -1316,6 +1382,8 @@ main() {
     rollback) start_log; cmd_rollback ;;
     stop) start_log; cmd_stop ;;
     status) start_log; cmd_status ;;
+    backup) cmd_backup ;;
+    backup-schedule) start_log; cmd_backup_schedule ;;
     -h|--help|help) usage ;;
     *) usage; exit 2 ;;
   esac

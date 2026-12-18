@@ -1,3 +1,4 @@
+import { currentVisitor } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BedDouble, Hotel as HotelIcon } from "lucide-react";
@@ -66,7 +67,7 @@ async function HotelResultsSection({ q, fresh }: { q: HotelSearch; fresh: boolea
   let stale = false;
   let error: string | null = null;
   try {
-    const res = await searchHotels(q, { fresh });
+    const res = await searchHotels(q, { fresh, visitor: await currentVisitor() });
     list = res.value;
     at = res.at;
     stale = res.source === "stale";

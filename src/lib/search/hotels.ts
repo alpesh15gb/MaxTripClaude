@@ -1,4 +1,5 @@
 import "server-only";
+import { canSearchLive, takeLiveSearch, type Visitor } from "./limit";
 // Cached hotel search and room pricing on top of the active supplier.
 import { answeredAt, cached, warm, type CachePolicy } from "@/lib/search-cache";
 import { hotels, supplierMode, type HotelSearch } from "@/lib/providers";
@@ -28,9 +29,20 @@ async function supplierSearch(q: HotelSearch) {
   return res;
 }
 
-export const searchHotels = (q: HotelSearch, opts: { fresh?: boolean } = {}) => cached(hotelKey(q), LIST, () => supplierSearch(q), { bypass: opts.fresh });
+export const searchHotels = (q: HotelSearch, opts: { fresh?: boolean; visitor?: Visitor | null } = {}) => {
+  const v = opts.visitor ?? null;
+  const fetcher = () => {
+    takeLiveSearch(v);
+    return supplierSearch(q);
+  };
+  return cached(hotelKey(q), LIST, fetcher, { bypass: opts.fresh && canSearchLive(v) });
+};
 export const warmHotels = (q: HotelSearch) => warm(hotelKey(q), LIST, () => supplierSearch(q));
 export const hotelAnsweredAt = (q: HotelSearch) => answeredAt(hotelKey(q));
 
-export const hotelDetail = (id: string, q: HotelSearch) => cached(detailKey(id, q), ROOMS, () => hotels().detail(id, q));
+export const hotelDetail = (id: string, q: HotelSearch, visitor: Visitor | null = null) =>
+  cached(detailKey(id, q), ROOMS, () => {
+    takeLiveSearch(visitor);
+    return hotels().detail(id, q);
+  });
 export const warmHotelDetail = (id: string, q: HotelSearch) => warm(detailKey(id, q), ROOMS, () => hotels().detail(id, q));

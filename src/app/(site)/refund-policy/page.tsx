@@ -1,0 +1,101 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ContactBlock, LegalPage } from "@/components/legal/legal-page";
+import { sellerDetails } from "@/lib/legal/seller";
+
+export const metadata: Metadata = { title: "Cancellation and refunds", description: "How to cancel a Max Travel booking, what you get back and how long refunds take." };
+
+const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+
+export default async function RefundPolicyPage() {
+  const s = await sellerDetails();
+  const ourFee = Number(s.settings["fee.cancellation"]) || 0;
+  return (
+    <LegalPage
+      path="/refund-policy"
+      title="Cancellation and refunds"
+      intro={
+        <p>
+          This policy explains how to cancel, what you get back and when. In short: you get back what the airline, hotel or operator returns to us, minus our booking fee
+          {ourFee > 0 ? ` and our ${inr(ourFee)} cancellation charge` : ""}. We show you the amount before you confirm a cancellation.
+        </p>
+      }
+      sections={[
+        {
+          title: "How to cancel",
+          body: (
+            <ul>
+              <li>Open <Link href="/trips">My trips</Link>, choose the booking and tap Cancel. You&apos;ll see the charges and your refund before you confirm.</li>
+              <li>Or call us on {s.phone} ({s.hours}) or email <a href={`mailto:${s.email}`}>{s.email}</a> with your booking reference.</li>
+              <li>Cancel flights at least 4 hours before departure (or the airline&apos;s own cut-off, if earlier). After that, airlines usually treat it as a no-show.</li>
+            </ul>
+          ),
+        },
+        {
+          title: "What you get back",
+          body: (
+            <>
+              <p>Your refund is the amount you paid, minus:</p>
+              <ul>
+                <li><strong>The service provider&apos;s charges:</strong> the airline&apos;s cancellation fee under your fare rules, the hotel&apos;s penalty under its cancellation policy, or the cab operator&apos;s charge.</li>
+                <li><strong>Our booking fee and the GST on it,</strong> which pay for making the booking and are not refundable.</li>
+                <li><strong>Travel insurance premium,</strong> once the policy has been issued, unless the insurer allows it to be cancelled.</li>
+                {ourFee > 0 ? <li><strong>Our cancellation charge</strong> of {inr(ourFee)} per booking, plus GST.</li> : <li>We do not add a cancellation charge of our own.</li>}
+              </ul>
+              <p>Non-refundable fares and rooms return nothing except, for flights, the airport taxes the airline agrees to refund.</p>
+            </>
+          ),
+        },
+        {
+          title: "Flights",
+          body: (
+            <ul>
+              <li>The airline sets the cancellation fee, which depends on the fare type and how close to departure you cancel. We show the fare rules before you pay.</li>
+              <li>The figure we show when you cancel is the airline&apos;s quote. The final refund follows the amount the airline settles, which is usually the same.</li>
+              <li><strong>If the airline cancels your flight</strong> or changes it by a lot, you can take the airline&apos;s alternative or a full refund of the fare.</li>
+              <li>For partial cancellations, such as one traveller out of three, the airline&apos;s fee applies to the travellers you cancel.</li>
+            </ul>
+          ),
+        },
+        {
+          title: "Hotels",
+          body: (
+            <ul>
+              <li>Each room shows its cancellation policy before you book, such as free cancellation until a date, then a penalty.</li>
+              <li>Cancelling inside the penalty period, or not arriving, costs what the policy says, up to the full amount.</li>
+              <li>Changing dates or guests usually means cancelling and booking again at the new price.</li>
+            </ul>
+          ),
+        },
+        {
+          title: "Cabs",
+          body: <p>Cancellation charges depend on how close to pick-up you cancel and are shown before you book and when you cancel.</p>,
+        },
+        {
+          title: "Date and name changes",
+          body: <p>Ask for a date change from My trips or by calling us. We get the airline&apos;s change fee and fare difference and confirm them with you before making any change. Most airlines allow only small spelling corrections to names, not a change of traveller.</p>,
+        },
+        {
+          title: "When you get the money",
+          body: (
+            <ul>
+              <li>We start your refund as soon as the service provider confirms the cancellation. For most bookings that is the same day; some airlines take a few days.</li>
+              <li>Refunds go back the way you paid. Banks usually show them within 5 to 7 working days of us starting the refund. UPI and wallet refunds are often faster.</li>
+              <li>If a payment went through but your booking couldn&apos;t be confirmed, we refund the full amount automatically.</li>
+              <li>We email you when a refund starts, with the amount.</li>
+            </ul>
+          ),
+        },
+        {
+          title: "Questions about a refund",
+          body: (
+            <>
+              <p>If a refund hasn&apos;t reached you after 10 working days, write to us with your booking reference and we will send you the bank reference to trace it.</p>
+              <ContactBlock s={s} />
+            </>
+          ),
+        },
+      ]}
+    />
+  );
+}

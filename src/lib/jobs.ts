@@ -12,7 +12,11 @@ import { supplierMode } from "@/lib/providers";
 const EVERY_MS = Number(process.env.JOBS_EVERY_SECONDS || 300) * 1000;
 let lastWalletCheck = 0;
 
-export const lastRun: { at?: Date; ok?: boolean; note?: string } = {};
+// Kept on globalThis: instrumentation and the app's routes are bundled apart, so a plain module
+// variable would not be shared between the job loop and the pages that show its last run.
+type RunInfo = { at?: Date; ok?: boolean; note?: string };
+const g = globalThis as { __mtJobsLastRun?: RunInfo };
+export const lastRun: RunInfo = (g.__mtJobsLastRun ??= {});
 
 export async function runJobsOnce() {
   const notes: string[] = [];
@@ -59,11 +63,11 @@ async function checkWallet() {
 }
 
 export function startJobs() {
-  const g = globalThis as { __mtJobs?: NodeJS.Timeout };
-  if (g.__mtJobs || process.env.JOBS === "off") return;
+  const t = globalThis as { __mtJobs?: NodeJS.Timeout };
+  if (t.__mtJobs || process.env.JOBS === "off") return;
   // First run a minute after start, so the server is warm; then every few minutes.
   setTimeout(() => void runJobsOnce(), 60_000).unref?.();
-  g.__mtJobs = setInterval(() => void runJobsOnce(), EVERY_MS);
-  g.__mtJobs.unref?.();
+  t.__mtJobs = setInterval(() => void runJobsOnce(), EVERY_MS);
+  t.__mtJobs.unref?.();
   console.log(`[jobs] background checks every ${Math.round(EVERY_MS / 1000)}s`);
 }

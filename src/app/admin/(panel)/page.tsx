@@ -8,6 +8,7 @@ import { BarList, Donut, FunnelChart, RevenueChart } from "@/components/admin/ch
 import { Kpi, PageHeader, Panel, ProductIcon, StatusBadge } from "@/components/admin/ui";
 import { cn } from "@/lib/format";
 import { signed } from "@/lib/admin/constants";
+import { SystemStrip } from "@/components/admin/system-strip";
 
 export const metadata = { title: "Dashboard" };
 
@@ -45,6 +46,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </div>
         }
       />
+
+      <SystemStrip />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-6">
         <Kpi label="Gross bookings value" value={money(cur.gbv)} delta={delta(cur.gbv, prev.gbv)} sub="confirmed" icon={<IndianRupee className="h-4 w-4" />} />

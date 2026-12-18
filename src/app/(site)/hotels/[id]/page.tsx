@@ -1,3 +1,4 @@
+import { currentVisitor } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import { cache } from "react";
 import Link from "next/link";
@@ -18,14 +19,14 @@ import { fmtDate, money, nightsBetween } from "@/lib/format";
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 // Our own friendly SupplierError messages; anything else (TripJack's raw text, timeouts) gets a plain sentence.
-const FRIENDLY = new Set(["WARMING", "NO_REVIEW_HASH", "ROOM_EXPIRED"]);
+const FRIENDLY = new Set(["WARMING", "NO_REVIEW_HASH", "ROOM_EXPIRED", "SEARCH_LIMIT"]);
 
 // Cached per request (page + metadata) and for a few minutes across requests (search-cache), so going
 // back and forth between hotels doesn't re-price every time.
 const getDetail = cache(async (id: string, qKey: string) => {
   const q = JSON.parse(qKey) as HotelSearch;
   try {
-    const { value: h } = await hotelDetail(id, q);
+    const { value: h } = await hotelDetail(id, q, await currentVisitor());
     return h ? { h } : { missing: true as const };
   } catch (e) {
     const err = e as Partial<SupplierError> & Error;
