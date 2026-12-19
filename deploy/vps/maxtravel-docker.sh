@@ -12,6 +12,7 @@
 #   sudo bash maxtravel-docker.sh backup     back up the new app's database now (kept 14 days)
 #   sudo bash maxtravel-docker.sh backup-schedule   back it up every night at 02:30 IST (asks first)
 #   sudo bash maxtravel-docker.sh admin-password    set a new admin password (shown once on this screen)
+#   sudo bash maxtravel-docker.sh admin-check       why an admin sign-in fails (read-only; can test a password)
 #
 # Rules this script keeps:
 #   * The old app (its Docker project, containers, database and volumes) is never stopped, rebuilt or changed.
@@ -42,6 +43,7 @@ TRIPJACK_URL=""
 PAYGLOCAL_URL=""
 YES=0
 RESET_PHONE_CODE=0
+CHOOSE_PASSWORD=0
 SKIP_DB_BACKUP=0
 BUILD_MEM="2g"
 MIN_FREE_GB=6
@@ -51,7 +53,7 @@ MODE="check"
 if [[ $# -gt 0 && "$1" != -* ]]; then MODE="$1"; shift; fi
 
 usage() {
-  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 Options:
@@ -68,6 +70,7 @@ Options:
   --skip-db-backup       cutover without dumping the old database (not recommended)
   --build-memory SIZE    memory cap for the build container (default 2g)
   --reset-phone-code     with admin-password: also clear the admin's phone code, so it is set up again at sign-in
+  --choose-password      with admin-password: type your own password (hidden) instead of getting a random one
   --yes                  answer yes to every question (for unattended runs)
 EOF
 }
@@ -78,6 +81,7 @@ while [[ $# -gt 0 ]]; do
     --old-port) OLD_PORT="$2"; CLI_OLD_PORT="$2"; shift ;;
     --admin-email) ADMIN_EMAIL="$2"; CLI_ADMIN_EMAIL="$2"; shift ;;
     --reset-phone-code) RESET_PHONE_CODE=1 ;;
+    --choose-password) CHOOSE_PASSWORD=1 ;;
     --stage-host) STAGE_HOST="$2"; CLI_STAGE_HOST="$2"; shift ;;
     --tripjack-url) TRIPJACK_URL="$2"; shift ;;
     --payglocal-url) PAYGLOCAL_URL="$2"; shift ;;
@@ -1377,22 +1381,66 @@ cmd_status() {
 }
 
 # ---------------- New admin password ----------------
-# Sets a new random password for an admin login of the new app and shows it once on this terminal only
-# (never in a log or a file). Also clears failed-sign-in lockouts for that login.
-cmd_admin_password() {
-  need_root
-  local cid="${PROJECT}-app-1" email="${CLI_ADMIN_EMAIL:-}" out pw
-  docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null | grep -q true || die "the new app ($cid) isn't running. Build it first: sudo bash $0 build"
-  [[ -w /dev/tty ]] || die "run this in a terminal: the new password is shown only on screen."
-  out="$(docker exec -e "MT_EMAIL=$email" "$cid" node -e '
+# The address where the new app's admin sign-in can be reached right now, or nothing.
+admin_login_url() {
+  if [[ "${LIVE:-old}" == new ]]; then printf 'https://%s/admin/login' "$DOMAIN"
+  elif [[ "${STAGED:-0}" == 1 && -n "${STAGE_HOST:-}" ]]; then
+    local s=http; [[ -f /etc/letsencrypt/live/maxtravel-v2-stage/fullchain.pem ]] && s=https
+    printf '%s://%s/admin/login' "$s" "$STAGE_HOST"
+  fi
+}
+
+# Says which app answers where, because maxtravel.in keeps showing the old app (with its own,
+# separate logins) until cutover, and the password set here is only for the new app.
+admin_where() {
+  local url; url="$(admin_login_url)"
+  if [[ "${LIVE:-old}" == new ]]; then
+    say "  $DOMAIN shows the new app, so sign in at $url"
+  else
+    say "  ${Y}$DOMAIN still shows the OLD app.${N} Its sign-in checks the old app's own logins, so the new app's admin password won't work there."
+    if [[ -n "$url" ]]; then
+      say "  Sign in to the new app at its test address: ${B}$url${N}"
+      [[ "$url" == http:* ]] && say "  That address is on plain HTTP, and signing in needs HTTPS. Run: sudo bash $0 stage   (it tries to get a certificate)"
+    else
+      say "  The new app has no web address yet. Either show it at a test address:  sudo bash $0 stage"
+      say "  or point $DOMAIN at it (backs up first):                             sudo bash $0 cutover"
+    fi
+  fi
+  return 0
+}
+
+# Lists the new app's admin logins and picks one: prints ONE/NONE/ZERO/MANY.
+admin_pick() {
+  local cid="$1" email="$2"
+  docker exec -e "MT_EMAIL=$email" "$cid" node -e '
     const {PrismaClient}=require("@prisma/client");const d=new PrismaClient();
-    d.user.findMany({where:{role:"ADMIN"},select:{email:true,active:true}}).then(a=>{
+    d.user.findMany({where:{role:"ADMIN"},select:{email:true}}).then(a=>{
       const want=(process.env.MT_EMAIL||"").trim().toLowerCase();
       if(want){console.log(a.some(u=>u.email===want)?"ONE "+want:"NONE "+want)}
       else if(a.length===1){console.log("ONE "+a[0].email)}
       else if(a.length===0){console.log("ZERO")}
       else{console.log("MANY "+a.map(u=>u.email).join(" "))}
-      return d.$disconnect()})' 2>/dev/null)" || die "couldn't read the admin logins from the new app."
+      return d.$disconnect()})' 2>/dev/null
+}
+
+# Reads a password from the terminal without showing it.
+read_hidden() {
+  local prompt="$1" v=""
+  printf '%s' "$prompt" >/dev/tty
+  IFS= read -rs v </dev/tty || true
+  printf '\n' >/dev/tty
+  printf '%s' "$v"
+}
+
+# Sets a new password for an admin login of the new app. A random one is shown once on this terminal
+# only (never in a log or a file); with --choose-password you type your own instead. Checks the saved
+# password afterwards and clears failed-sign-in lockouts for that login.
+cmd_admin_password() {
+  need_root; load_state
+  local cid="${PROJECT}-app-1" email="${CLI_ADMIN_EMAIL:-}" out pw pw2 chosen=0
+  docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null | grep -q true || die "the new app ($cid) isn't running. Build it first: sudo bash $0 build"
+  [[ -w /dev/tty ]] || die "run this in a terminal: the new password is shown only on screen."
+  out="$(admin_pick "$cid" "$email")" || die "couldn't read the admin logins from the new app."
   case "$out" in
     ONE\ *) email="${out#ONE }" ;;
     NONE\ *) die "there is no admin login ${out#NONE }. Leave out --admin-email to see the ones that exist." ;;
@@ -1403,20 +1451,88 @@ cmd_admin_password() {
   say "  Admin login: $email"
   [[ $RESET_PHONE_CODE -eq 1 ]] && say "  The phone code will be cleared too; you'll set it up again at the next sign-in."
   confirm "Set a new password for $email? The old one stops working." || die "nothing changed."
-  pw="$(openssl rand -base64 33 | tr -d '\n/+=' | cut -c1-24)"
-  printf '%s' "$pw" | docker exec -i -e "MT_EMAIL=$email" -e "MT_RESET_2FA=$RESET_PHONE_CODE" "$cid" node -e '
+  if [[ $CHOOSE_PASSWORD -eq 1 ]]; then
+    pw="$(read_hidden "  New password (at least 12 characters, not shown): ")"
+    [[ ${#pw} -ge 12 ]] || { pw=""; die "that password is shorter than 12 characters; nothing changed."; }
+    pw2="$(read_hidden "  Type it again: ")"
+    [[ "$pw" == "$pw2" ]] || { pw=""; pw2=""; die "the two passwords don't match; nothing changed."; }
+    pw2=""; chosen=1
+  else
+    pw="$(openssl rand -base64 33 | tr -d '\n/+=' | cut -c1-24)"
+  fi
+  out="$(printf '%s' "$pw" | docker exec -i -e "MT_EMAIL=$email" -e "MT_RESET_2FA=$RESET_PHONE_CODE" "$cid" node -e '
     const {PrismaClient}=require("@prisma/client");const b=require("bcryptjs");const d=new PrismaClient();
     let pw="";process.stdin.on("data",c=>pw+=c).on("end",async()=>{
-      if(pw.length<16){console.error("no password");process.exit(1)}
+      if(pw.length<12){console.error("no password");process.exit(1)}
       const e=process.env.MT_EMAIL;const data={passwordHash:await b.hash(pw,12),active:true};
       if(process.env.MT_RESET_2FA==="1"){data.totpSecret=null;data.totpEnabledAt=null}
       const u=await d.user.update({where:{email:e},data});
-      if(d.authThrottle)await d.authThrottle.deleteMany({where:{key:"email:"+e}}).catch(()=>{});
-      if(d.passwordReset)await d.passwordReset.deleteMany({where:{userId:u.id}}).catch(()=>{});
-      await d.$disconnect();})' >/dev/null 2>&1 || { pw=""; die "setting the password failed; the old one still works."; }
-  printf '\n  %sNew admin password for %s: %s%s\n  It is shown only now and not saved anywhere. Sign in at https://%s/admin/login\n\n' "$B" "$email" "$pw" "$N" "$DOMAIN" >/dev/tty
+      await d.authThrottle.deleteMany({where:{OR:[{key:"email:"+e},{key:{startsWith:"ip:"}}]}}).catch(()=>{});
+      await d.passwordReset.deleteMany({where:{userId:u.id}}).catch(()=>{});
+      const back=await d.user.findUnique({where:{email:e}});
+      console.log(back&&back.active&&await b.compare(pw,back.passwordHash||"")?"VERIFIED":"MISMATCH");
+      await d.$disconnect();})' 2>/dev/null)" || { pw=""; die "setting the password failed; the old one still works."; }
+  [[ "$out" == *VERIFIED* ]] || { pw=""; die "the password was saved but didn't check out when read back. Run: sudo bash $0 admin-check"; }
+  if [[ $chosen -eq 1 ]]; then
+    printf '\n  %sPassword changed for %s.%s\n' "$B" "$email" "$N" >/dev/tty
+  else
+    printf '\n  %sNew admin password for %s: %s%s\n  It is shown only now and not saved anywhere. Copy and paste it rather than retyping it.\n' "$B" "$email" "$pw" "$N" >/dev/tty
+  fi
   pw=""
-  ok "password changed for $email"
+  ok "password changed for $email and checked against the new app's database; sign-in lockouts cleared"
+  admin_where
+}
+
+# Read-only look at why an admin sign-in fails. Optionally tests a password you type (not shown,
+# not stored) against the new app's database.
+cmd_admin_check() {
+  need_root; load_state
+  local cid="${PROJECT}-app-1" email="${CLI_ADMIN_EMAIL:-}" out pw=""
+  say "${B}Admin sign-in check${N}"
+  docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null | grep -q true || die "the new app ($cid) isn't running. Build it first: sudo bash $0 build"
+  ok "new app is running ($cid)"
+  admin_where
+  local twofa; twofa="$(docker exec "$cid" printenv ADMIN_2FA 2>/dev/null || true)"
+  if [[ "${twofa,,}" == off ]]; then say "  Phone code step: off (ADMIN_2FA=off)"; else say "  Phone code step: on. After the password, you'll be asked to scan a QR code (first time) or enter a 6-digit code."; fi
+  out="$(docker exec "$cid" node -e '
+    const {PrismaClient}=require("@prisma/client");const d=new PrismaClient();(async()=>{
+      const a=await d.user.findMany({where:{role:"ADMIN"},select:{email:true,active:true,passwordHash:true,totpEnabledAt:true}});
+      const now=Date.now();
+      for(const u of a){
+        const t=await d.authThrottle.findUnique({where:{key:"email:"+u.email}}).catch(()=>null);
+        const lock=t&&t.lockedUntil&&t.lockedUntil.getTime()>now?Math.ceil((t.lockedUntil.getTime()-now)/60000):0;
+        console.log("  - "+u.email+": "+(u.active?"active":"SWITCHED OFF")+", "+(u.passwordHash?"has a password":"NO PASSWORD")+", phone code "+(u.totpEnabledAt?"set up":"not set up yet")+(lock?", LOCKED for "+lock+" more min (too many wrong tries)":""));
+      }
+      const ipl=await d.authThrottle.count({where:{key:{startsWith:"ip:"},lockedUntil:{gt:new Date()}}}).catch(()=>0);
+      if(ipl)console.log("  "+ipl+" network address(es) locked for too many wrong tries");
+      if(!a.length)console.log("  (no admin logins)");
+      await d.$disconnect();})()' 2>/dev/null)" || die "couldn't read the admin logins from the new app."
+  say "  Admin logins in the new app's database:"
+  say "$out"
+  say "  Sign in with the email exactly as listed above (capital letters don't matter)."
+  [[ -w /dev/tty ]] || return 0
+  confirm "Test a password against one of these logins? It is typed hidden and not stored." || return 0
+  out="$(admin_pick "$cid" "$email")" || die "couldn't read the admin logins from the new app."
+  case "$out" in
+    ONE\ *) email="${out#ONE }" ;;
+    MANY\ *) die "there are several admin logins. Pick one with --admin-email EMAIL and run this again." ;;
+    *) die "no such admin login." ;;
+  esac
+  pw="$(read_hidden "  Password for $email (not shown): ")"
+  out="$(printf '%s' "$pw" | docker exec -i -e "MT_EMAIL=$email" "$cid" node -e '
+    const {PrismaClient}=require("@prisma/client");const b=require("bcryptjs");const d=new PrismaClient();
+    let pw="";process.stdin.on("data",c=>pw+=c).on("end",async()=>{
+      const u=await d.user.findUnique({where:{email:process.env.MT_EMAIL}});
+      const okp=!!u&&await b.compare(pw,u.passwordHash||"");
+      const okt=!okp&&!!u&&await b.compare(pw.trim(),u.passwordHash||"");
+      console.log(okp?"MATCH":okt?"SPACES":"NOMATCH");await d.$disconnect();})' 2>/dev/null)"
+  pw=""
+  case "$out" in
+    *NOMATCH*) warn "that password does NOT match $email in the new app. Set a new one: sudo bash $0 admin-password --choose-password" ;;
+    *MATCH*) ok "that password matches $email in the new app's database. If the website still says it's wrong, you're on the old app's sign-in (see above)." ;;
+    *SPACES*) warn "it matches only without the spaces at the start or end. Type it without them." ;;
+    *) warn "couldn't test the password." ;;
+  esac
 }
 
 main() {
@@ -1432,6 +1548,7 @@ main() {
     backup) cmd_backup ;;
     backup-schedule) start_log; cmd_backup_schedule ;;
     admin-password) cmd_admin_password ;;
+    admin-check) cmd_admin_check ;;
     -h|--help|help) usage ;;
     *) usage; exit 2 ;;
   esac
