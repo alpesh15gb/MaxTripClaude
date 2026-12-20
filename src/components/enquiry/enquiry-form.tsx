@@ -13,6 +13,8 @@ export interface EnquiryPrefill {
   name?: string;
   email?: string;
   phone?: string;
+  /** Nights to start the Nights box on, from a holiday idea card. */
+  nights?: string;
   topic?: string;
 }
 
@@ -106,7 +108,7 @@ export function EnquiryForm({ kind, prefill, deskPhone, deskTel, today }: { kind
               <Checkbox name="flexible" label="My dates are flexible" defaultChecked={v("flexible") === "on"} />
               <div className="grid grid-cols-3 gap-3">
                 <Field label="Nights" error={err("nights")}>
-                  <Select name="nights" defaultValue={v("nights", "4")}>
+                  <Select name="nights" defaultValue={v("nights", prefill.nights ?? "4")}>
                     {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => (
                       <option key={n} value={n}>
                         {n}

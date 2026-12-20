@@ -1,4 +1,5 @@
 import "server-only";
+import { amountOnly, tidyCoverText, withoutCruise } from "@/lib/insurance-text";
 // TripSafe travel insurance offered inside a flight booking (the way MakeMyTrip, Akasa and others
 // add "secure your trip" at checkout). The quote comes from the same TripSafe API as the standalone
 // insurance page, using the flight's dates and destination. It is never preselected.
@@ -120,9 +121,10 @@ export async function coverOffers(it: FlightIt, channel: "B2C" | "CORPORATE", co
         name: p.name,
         insurer: p.insurer,
         price: await sellPrice(p.premium, search, channel, companyId),
-        sumInsured: p.sumInsuredLabel,
-        highlights: p.highlights.slice(0, 3),
-        covers: p.covers.slice(0, 4).map((c) => ({ label: c.label, amount: c.amount })),
+        sumInsured: p.sumInsuredLabel ? amountOnly(p.sumInsuredLabel) : undefined,
+        // A cruise benefit means nothing on a flight, so it isn't one of the points shown there.
+        highlights: withoutCruise(p.highlights).slice(0, 3),
+        covers: p.covers.filter((c) => !/cruise/i.test(c.label)).slice(0, 4).map((c) => ({ label: tidyCoverText(c.label), amount: amountOnly(c.amount) })),
         recommended: !!p.recommended,
       })),
     );
@@ -147,3 +149,4 @@ export async function priceCover(it: FlightIt, travellers: Traveller[], planId: 
   if (!plan) throw new SupplierError("That insurance plan isn't available for these travellers. Please pick another or continue without it.", "PLAN_GONE");
   return { plan, search, net: plan.premium, sell: await sellPrice(plan.premium, search, channel, companyId), status: "SELECTED" };
 }
+

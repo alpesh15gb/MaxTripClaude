@@ -44,6 +44,17 @@ function Times({ f, size = "lg" }: { f: VFlight; size?: "lg" | "sm" }) {
   );
 }
 
+/** "Departs from DXN, not DEL" when a result uses a different airport from the search. */
+export function otherAirportNote(f: VFlight, expect?: { from: string; to: string }) {
+  if (!expect || f.segments.length === 0) return null;
+  const from = f.segments[0].from;
+  const to = f.segments[f.segments.length - 1].to;
+  const parts: string[] = [];
+  if (expect.from && from && from !== expect.from) parts.push(`departs from ${from}, not ${expect.from}`);
+  if (expect.to && to && to !== expect.to) parts.push(`lands at ${to}, not ${expect.to}`);
+  return parts.length ? `Other airport: this flight ${parts.join(" and ")}.` : null;
+}
+
 function flightNos(f: VFlight) {
   return f.segments.map((s) => s.flightNo).join(" · ");
 }
@@ -56,6 +67,7 @@ export function FlightCard({
   onDetails,
   renderFares,
   badge,
+  expect,
 }: {
   f: VFlight;
   pax: number;
@@ -64,13 +76,17 @@ export function FlightCard({
   onDetails: () => void;
   renderFares: () => React.ReactNode;
   badge?: string | null;
+  /** The airports the traveller searched, to flag a flight from or to a nearby airport. */
+  expect?: { from: string; to: string };
 }) {
+  const airportNote = otherAirportNote(f, expect);
   const refundable = f.fares.some((x) => x.refundable);
   const seats = f.fares[0]?.seatsLeft;
   const meal = f.fares[0]?.mealIncluded;
   return (
     <article className={cn("overflow-hidden rounded-2xl border bg-white shadow-soft transition", open ? "border-brand-300 shadow-lift" : "border-ink-100 hover:border-ink-200")}>
       {badge && <p className="bg-gradient-to-r from-emerald-50 to-transparent px-4 py-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700 sm:px-5">{badge}</p>}
+      {airportNote && <p className="border-b border-amber-100 bg-amber-50 px-4 py-1.5 text-xs font-semibold text-amber-800 sm:px-5">{airportNote}</p>}
       <div className="grid items-center gap-4 p-4 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:gap-6 sm:p-5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -177,9 +193,14 @@ export function FareOptions({
   return (
     <div>
       <p className="mb-2.5 px-1 text-xs font-bold uppercase tracking-wider text-ink-500">Choose your fare</p>
-      <ul className="relative -mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-1 scrollbar-none sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
+      <ul
+        className={cn(
+          "relative -mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-1 scrollbar-none sm:mx-0 sm:grid sm:overflow-visible sm:px-0",
+          f.fares.length === 1 ? "sm:max-w-sm sm:grid-cols-1" : f.fares.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3",
+        )}
+      >
         {f.fares.map((fare, i) => (
-          <li key={fare.id} className="w-[78%] shrink-0 snap-start sm:w-auto">
+          <li key={fare.id} className={cn("shrink-0 snap-start sm:w-auto", f.fares.length === 1 ? "w-full" : "w-[78%]")}>
             <div className={cn("flex h-full flex-col rounded-xl border bg-white p-4", i === 0 ? "border-ink-200" : "border-ink-100")}>
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -237,8 +258,10 @@ export function LegRow({
   onSelect,
   onFare,
   onDetails,
+  expect,
 }: {
   f: VFlight;
+  expect?: { from: string; to: string };
   selected: boolean;
   fareId: string | null;
   onSelect: () => void;
@@ -264,7 +287,11 @@ export function LegRow({
         </div>
       </button>
       <div className="flex items-center justify-between border-t border-dashed border-ink-100 px-3 py-1 sm:px-4">
-        <span className="truncate text-[11px] font-semibold text-ink-500">{f.fares.some((x) => x.refundable) ? "Refundable options" : "Non-refundable"}</span>
+        {otherAirportNote(f, expect) ? (
+          <span className="truncate text-[11px] font-semibold text-amber-700" title={otherAirportNote(f, expect) ?? undefined}>Other airport</span>
+        ) : (
+          <span className="truncate text-[11px] font-semibold text-ink-500">{f.fares.some((x) => x.refundable) ? "Refundable options" : "Non-refundable"}</span>
+        )}
         <button type="button" onClick={onDetails} className="h-8 shrink-0 rounded-lg px-2 text-[11px] font-bold text-brand-700 hover:bg-brand-50">
           Details
         </button>

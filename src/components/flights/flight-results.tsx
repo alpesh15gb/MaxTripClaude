@@ -178,6 +178,7 @@ export function FlightResults({ q, onward, ret }: { q: FlightSearch; onward: VFl
                   onToggle={() => setOpenId((o) => (o === f.id ? null : f.id))}
                   onDetails={() => setDetail(f)}
                   badge={f.id === cheapestId ? "Cheapest" : f.id === fastestId ? "Fastest" : null}
+                  expect={{ from: q.from, to: q.to }}
                   renderFares={() => (
                     <FareOptions f={f} pax={pax} pendingId={pendingId} disabled={isPending} formAction={formAction} searchJson={searchJson} onSubmitFare={setPendingId} />
                   )}
@@ -198,6 +199,7 @@ export function FlightResults({ q, onward, ret }: { q: FlightSearch; onward: VFl
                 date={q.date}
                 list={fOnward}
                 pick={pickO}
+                expect={{ from: q.from, to: q.to }}
                 onPick={setPickO}
                 onDetails={setDetail}
                 onClear={() => setFilters(EMPTY_FILTERS)}
@@ -207,6 +209,7 @@ export function FlightResults({ q, onward, ret }: { q: FlightSearch; onward: VFl
                 date={q.returnDate!}
                 list={fReturn}
                 pick={pickR}
+                expect={{ from: q.to, to: q.from }}
                 onPick={setPickR}
                 onDetails={setDetail}
                 onClear={() => setFilters(EMPTY_FILTERS)}
@@ -278,6 +281,7 @@ function Leg({
   date,
   list,
   pick,
+  expect,
   onPick,
   onDetails,
   onClear,
@@ -286,6 +290,7 @@ function Leg({
   date: string;
   list: VFlight[];
   pick: { id: string; fare: string };
+  expect: { from: string; to: string };
   onPick: (p: { id: string; fare: string }) => void;
   onDetails: (f: VFlight) => void;
   onClear: () => void;
@@ -312,6 +317,7 @@ function Leg({
               onSelect={() => onPick({ id: f.id, fare: pick.id === f.id ? pick.fare : f.fares[0].id })}
               onFare={(id) => onPick({ id: f.id, fare: id })}
               onDetails={() => onDetails(f)}
+              expect={expect}
             />
           ))}
           {list.length > limit && (

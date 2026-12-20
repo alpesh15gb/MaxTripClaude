@@ -73,7 +73,7 @@ export async function SiteFooter() {
         </nav>
         <div className="container-page flex flex-col gap-3 py-5 text-xs text-ink-500 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
-            <p>© {new Date().getFullYear()} {legal.legalName && legal.legalName !== BRAND.name ? `${legal.legalName} (trading as ${BRAND.name})` : BRAND.name}, Secunderabad. All prices in INR, inclusive of taxes and fees shown at checkout.</p>
+            <p>© {new Date().getFullYear()} {`${legal.legalName?.trim() && legal.legalName.trim() !== BRAND.name ? `${legal.legalName.trim()} (trading as ${BRAND.name.trim()})` : BRAND.name.trim()}, Secunderabad.`} All prices in INR, inclusive of taxes and fees shown at checkout.</p>
             {(legal.gstin || legal.cin) && (
               <p>{[legal.gstin && `GSTIN ${legal.gstin}`, legal.cin && `CIN ${legal.cin}`].filter(Boolean).join(" · ")}</p>
             )}

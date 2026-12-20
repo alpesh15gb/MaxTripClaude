@@ -2,6 +2,7 @@
 // Flow: city -> TripJack region ids -> hotel ids (static mapping) -> listing (live prices)
 // -> pricing (room options + reviewHash) -> review (bookingId) -> book -> booking details.
 // Field names follow the v3 responses the earlier MaxTravel app handled in production.
+import { cleanText, fixFreeWording, placeLine, splitAmenities, tidyPlace } from "@/lib/hotels/text";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import { join } from "node:path";
 import { tjh } from "./hotel-client";
 import { CITIES, CITY_BY_CODE } from "../mock/data";
 import type { BookResult, HotelDetail, HotelPenalty, HotelProvider, HotelSearch, HotelSummary, RoomOption, HotelAbout } from "../types";
-import { aboutSummary, contentRooms, hotelAbout, hotelPhotos, plainText, roomPhotos } from "./hotel-content";
+import { aboutSummary, contentRooms, hotelAbout, hotelPhotos, photoKey, plainText, roomPhotos } from "./hotel-content";
 import { hotelPenaltyAt } from "../penalties";
 import { SupplierError } from "../types";
 import { nightsBetween } from "@/lib/format";
@@ -215,9 +216,13 @@ function description(h: Obj): { text: string; about?: HotelAbout } {
   const d = obj(h.descriptions);
   const raw = str(d.default, 32000);
   const about = hotelAbout(raw);
-  if (about) return { text: aboutSummary(about), about };
+  if (about) {
+    for (const s of about.sections) s.text = fixFreeWording(s.text);
+    if (about.headline) about.headline = fixFreeWording(about.headline);
+    return { text: fixFreeWording(aboutSummary(about)), about };
+  }
   const text = plainText(raw).replace(/\n/g, " ").slice(0, 4000) || plainText(str(d.headline, 2000));
-  return { text };
+  return { text: fixFreeWording(text) };
 }
 
 /* ---------------- mapping ---------------- */
@@ -270,7 +275,10 @@ function freeCancelEnd(o: Obj): number | undefined {
 const prettyMeal = (m?: string) => (m ? m.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) : "Room only");
 
 function inclusions(o: Obj): string[] {
-  return [...new Set(arr(o.inclusions).map((x) => str(x, 200)).filter((x): x is string => !!x && x.length <= 180 && !/^[{[]/.test(x)))].slice(0, 10);
+  const out = arr(o.inclusions)
+    .map((x) => fixFreeWording(cleanText(typeof x === "string" ? x.slice(0, 2000) : x)))
+    .filter((x) => !!x && x.length <= 180);
+  return [...new Set(out)].slice(0, 10);
 }
 
 function usable(o: Obj) {
@@ -306,9 +314,11 @@ function mapSummary(id: string, listing: Obj, c: Obj, q: HotelSearch, cheapest?:
   const src = (k: string) => listing[k] ?? c[k];
   const address = obj(obj(obj(src("locale")).address));
   const stars = num(src("star_rating")) ?? num(src("rt")) ?? 0;
-  const amen = Object.values(obj(src("amenities")))
-    .map((a) => str(obj(a).name, 80))
-    .filter(Boolean) as string[];
+  const { offered, notOffered } = splitAmenities(
+    Object.values(obj(src("amenities")))
+      .map((a) => str(obj(a).name, 80))
+      .filter(Boolean) as string[],
+  );
   const geo = obj(obj(src("locale")).coordinates ?? src("geolocation") ?? src("gl"));
   const lat = num(geo.latitude ?? geo.lat ?? geo.lt);
   const lng = num(geo.longitude ?? geo.lng ?? geo.ln);
@@ -324,14 +334,14 @@ function mapSummary(id: string, listing: Obj, c: Obj, q: HotelSearch, cheapest?:
     stars: Math.min(5, Math.max(0, Math.round(stars))),
     rating: 0,
     reviews: 0,
-    area: full.split(",").slice(-3, -2)[0]?.trim() || city,
-    city,
-    address: full,
+    area: tidyPlace(full.split(",").slice(-3, -2)[0]) || tidyPlace(city),
+    city: tidyPlace(city),
+    address: placeLine(full),
     lat,
     lng,
     image: photo(listing) ?? photo(c),
     art: Number(id.slice(-2)) % 16 || 0,
-    amenities: [...new Set(amen)].slice(0, 10),
+    amenities: [...offered.slice(0, 10), ...notOffered.slice(0, 4)],
     tags,
     fromPrice: Math.round(total / nights),
     totalFrom: total,
@@ -419,7 +429,7 @@ export const tripjackHotels: HotelProvider = {
       const all = hotelPhotos(cc.images);
       // Keep the listing's own photo first if it isn't in the list.
       const img = base.image ?? photo(cc);
-      return img && !all.some((p) => p.url === img) ? [{ url: img, thumb: img }, ...all] : all;
+      return img && !all.some((p) => photoKey(p.url) === photoKey(img)) ? [{ url: img, thumb: img }, ...all] : all;
     })();
     const types = contentRooms(cc.rooms);
     for (const r of rooms) {

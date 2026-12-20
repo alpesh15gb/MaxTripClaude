@@ -916,7 +916,7 @@ cmd_build() {
   cat >"$rel/Dockerfile" <<'EOF'
 FROM maxtravel-v2-base:1
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 TZ=Asia/Kolkata
 COPY --chown=node:node . .
 USER node
 EXPOSE 3000

@@ -123,11 +123,11 @@ export default async function Home() {
             { icon: <Lock className="h-4 w-4" />, t: "Secure payments", s: "Powered by Razorpay" },
             { icon: <Headset className="h-4 w-4" />, t: "Real travel desk", s: "Secunderabad, 9 AM–9 PM" },
           ].map((x) => (
-            <li key={x.t} className="flex items-center gap-3 rounded-2xl bg-white/70 px-3 py-3 ring-1 ring-ink-100">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">{x.icon}</span>
+            <li key={x.t} className="flex items-start gap-2.5 rounded-2xl bg-white/70 px-3 py-3 ring-1 ring-ink-100 sm:items-center sm:gap-3">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 sm:h-9 sm:w-9">{x.icon}</span>
               <span className="min-w-0">
-                <span className="block truncate text-sm font-bold text-ink-900">{x.t}</span>
-                <span className="block truncate text-xs text-ink-500">{x.s}</span>
+                <span className="block text-[13px] font-bold leading-snug text-ink-900 sm:truncate sm:text-sm">{x.t}</span>
+                <span className="block text-[11px] leading-snug text-ink-500 sm:truncate sm:text-xs">{x.s}</span>
               </span>
             </li>
           ))}
@@ -163,7 +163,7 @@ export default async function Home() {
         <SectionTitle
           eyebrow="Fly for less"
           title={<span id="routes">Popular flight routes</span>}
-          sub="Lowest one-way fares for next week, updated live."
+          sub={routes.some((r) => r.price != null) ? "Lowest one-way fares for next week." : "Tap a route to see next week's fares."}
           action={
             <Link href="/flights" className="hidden items-center gap-1 text-sm font-bold text-brand-700 hover:text-brand-800 sm:inline-flex">
               Search all flights <ArrowRight className="h-4 w-4" />

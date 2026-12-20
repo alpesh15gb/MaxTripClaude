@@ -136,7 +136,7 @@ export function FlightSearchForm({ initial, compact }: { initial?: Partial<Fligh
       className={cn(
         "grid gap-2.5",
         compact
-          ? "grid-cols-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto] md:gap-2"
+          ? "grid-cols-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)] md:gap-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto]"
           : "grid-cols-2 lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)]",
       )}
     >
@@ -248,7 +248,7 @@ export function FlightSearchForm({ initial, compact }: { initial?: Partial<Fligh
           </div>
         </div>
       </PopoverTile>
-      {compact && <SearchButton pending={pending} compact className="col-span-2 md:col-span-1" onIntent={() => prefetch()}>Update</SearchButton>}
+      {compact && <SearchButton pending={pending} compact className="col-span-2 md:col-span-4 lg:col-span-1" onIntent={() => prefetch()}>Update</SearchButton>}
     </div>
   );
 
@@ -258,7 +258,7 @@ export function FlightSearchForm({ initial, compact }: { initial?: Partial<Fligh
         summary={
           <>
             <span className="block truncate text-sm font-extrabold text-ink-900">{s.route}</span>
-            <span className="block truncate text-xs text-ink-500">
+            <span className="block text-xs leading-snug text-ink-500">
               {s.dates} · {s.pax}
             </span>
           </>

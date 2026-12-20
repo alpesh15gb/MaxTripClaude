@@ -8,7 +8,7 @@ import type { Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
 import { LogoImage } from "@/components/logo";
 import { PrintButton } from "@/components/booking/print-button";
 import { AirlineLogo, EmptyState, LinkButton } from "@/components/ui";
-import { fmtDate, fmtTime, minutesToDuration, safeJson } from "@/lib/format";
+import { fmtDate, fmtTime, minutesToDuration, safeJson, terminalName } from "@/lib/format";
 import { BRAND } from "@/lib/brand";
 import { getSettings } from "@/lib/pricing";
 import { checkinUrl } from "@/lib/booking/checkin";
@@ -85,13 +85,13 @@ export default async function TicketPage({ params }: { params: Promise<{ id: str
                       <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
                         <div>
                           <p className="text-2xl font-extrabold text-ink-900">{fmtTime(seg.depart)}</p>
-                          <p className="font-semibold">{seg.fromCity} ({seg.from}){seg.fromTerminal ? ` · T${seg.fromTerminal.replace(/^T/i, "")}` : ""}</p>
+                          <p className="font-semibold">{seg.fromCity} ({seg.from}){terminalName(seg.fromTerminal) ? ` · T${terminalName(seg.fromTerminal)}` : ""}</p>
                           <p className="text-xs text-ink-500">{day(seg.depart)}</p>
                         </div>
                         <p className="text-center text-xs text-ink-500">{minutesToDuration(seg.durationMin)}</p>
                         <div className="text-right">
                           <p className="text-2xl font-extrabold text-ink-900">{fmtTime(seg.arrive)}</p>
-                          <p className="font-semibold">{seg.toCity} ({seg.to}){seg.toTerminal ? ` · T${seg.toTerminal.replace(/^T/i, "")}` : ""}</p>
+                          <p className="font-semibold">{seg.toCity} ({seg.to}){terminalName(seg.toTerminal) ? ` · T${terminalName(seg.toTerminal)}` : ""}</p>
                           <p className="text-xs text-ink-500">{day(seg.arrive)}</p>
                         </div>
                       </div>

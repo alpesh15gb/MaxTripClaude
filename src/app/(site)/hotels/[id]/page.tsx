@@ -6,10 +6,11 @@ import type { Metadata } from "next";
 import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CalendarDays, Clock, MapPin, ShieldCheck, Sparkles, Users, Info } from "lucide-react";
+import { ArrowLeft, CalendarDays, Clock, MapPin, ShieldCheck, Sparkles, Users, Info, X } from "lucide-react";
 import { Picture } from "@/components/art";
 import { RatingPill, Stars } from "@/components/ui";
 import { AmenityIcon } from "@/components/hotels/amenity-icon";
+import { isNegativeTrait } from "@/lib/hotels/text";
 import { RoomList, type PricedRoom } from "@/components/hotels/room-list";
 import { hotelDetail } from "@/lib/search/hotels";
 import { SupplierError, type HotelSearch } from "@/lib/providers/types";
@@ -105,7 +106,8 @@ export default async function HotelDetailPage(p: Props) {
   );
   const rooms: PricedRoom[] = h.rooms.map((room, i) => ({ room, total: totals[i], perNight: Math.round(totals[i] / nights / roomsCount) }));
   const from = rooms.length ? Math.min(...rooms.map((r) => r.perNight)) : null;
-  const amenities = [...new Set(h.amenities.filter(Boolean))];
+  const amenities = [...new Set(h.amenities.filter(Boolean))].filter((a) => !isNegativeTrait(a));
+  const notOffered = [...new Set(h.amenities.filter(Boolean))].filter(isNegativeTrait);
   const policies = [...new Set(h.policies.filter(Boolean))];
   const cityName = CITY_BY_CODE[q.city]?.name ?? h.city;
   const highlights = [
@@ -172,6 +174,18 @@ export default async function HotelDetailPage(p: Props) {
                   </li>
                 ))}
               </ul>
+              {notOffered.length > 0 && (
+                <>
+                  <h3 className="mt-6 text-sm font-bold uppercase tracking-wide text-ink-500">Not available here</h3>
+                  <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-ink-500">
+                    {notOffered.map((a) => (
+                      <li key={a} className="flex items-center gap-1.5">
+                        <X className="h-3.5 w-3.5 text-ink-400" aria-hidden /> {a.replace(/^\s*(no|not|without)\s+/i, "").replace(/^\w/, (c) => c.toUpperCase())}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </section>
 
             {/* Rooms */}
@@ -271,7 +285,7 @@ export default async function HotelDetailPage(p: Props) {
       </div>
 
       {/* Mobile sticky bar */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-100 bg-white/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgb(19_23_47/0.08)] backdrop-blur lg:hidden">
+      <div data-bottom-bar className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-100 bg-white/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgb(19_23_47/0.08)] backdrop-blur lg:hidden">
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs text-ink-500">{from !== null ? "Rooms from" : "Availability"}</p>

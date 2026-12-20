@@ -147,6 +147,19 @@ const num = (v: unknown, d = 0) => {
 };
 const slug = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
+/**
+ * The lowest all-in rupee fare that can be real for a trip of this length. TripJack sends fares in
+ * rupees with no currency field; its test server (and a misconfigured vendor) can send ₹21 for 37 km,
+ * which is a placeholder or a foreign-currency number, never a bookable Indian cab fare. Quotes under
+ * this floor are dropped rather than shown.
+ */
+export function cabFareFloor(distanceKm: number, journeyType?: string, legs = 1) {
+  if (journeyType === "local") return 400;
+  return Math.max(200, Math.round(distanceKm * 6 * Math.max(1, legs)));
+}
+
+let floorWarned = 0;
+
 /** Turns a /cabs/v2/quotes response into normalised cab options. Exported for tests. */
 export function mapQuotes(d: TjQuoteData): CabOption[] {
   const distanceKm = Math.round(num(String(d.journeyInfo?.distance ?? "").replace(/[^\d.]/g, "")));
@@ -157,6 +170,14 @@ export function mapQuotes(d: TjQuoteData): CabOption[] {
       const fb = q.fareBreakup ?? {};
       const total = num(fb.totalFare, num(fb.onwardFare) + num(fb.backwardFare));
       if (!total) continue;
+      const floor = cabFareFloor(distanceKm, d.journeyInfo?.journeyType, d.journeyInfo?.tripType === "roundtrip" && !fb.backwardFare ? 2 : 1);
+      if (total < floor) {
+        if (Date.now() - floorWarned > 10 * 60_000) {
+          floorWarned = Date.now();
+          console.warn(`[cabs] dropped a ₹${total} quote for ${distanceKm} km (below the ₹${floor} sanity floor; test or unconverted fare)`);
+        }
+        continue;
+      }
       const rules = (q.policies?.cancellationPolicy ?? []).slice().sort((a, b) => b.minHours - a.minHours);
       const fullRefund = rules.filter((r) => num(r.refundPercentage) >= 100).sort((a, b) => a.minHours - b.minHours)[0];
       out.push({

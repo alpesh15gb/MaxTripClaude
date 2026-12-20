@@ -108,6 +108,8 @@ export function computeTotal(p: { supplierFare: number; markup: number; addonsTo
     convenienceFee: round2(p.convenienceFee),
     gstOnFee,
     discount: round2(discount),
-    total: Math.round(gross - discount),
+    // The total is the sum of the whole-rupee lines the customer sees, so the receipt always adds up
+    // (rounding each line and then the sum separately can differ by ₹1).
+    total: Math.max(1, Math.round(p.supplierFare + p.markup) + Math.round(p.addonsTotal) + Math.round(insuranceTotal) + Math.round(p.convenienceFee) + Math.round(gstOnFee) - Math.round(discount)),
   };
 }

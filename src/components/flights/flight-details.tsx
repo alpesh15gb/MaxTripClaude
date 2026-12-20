@@ -5,7 +5,7 @@ import { Clock3, Plane, X } from "lucide-react";
 import { AirlineLogo } from "@/components/ui";
 import { CABIN_LABEL, type Cabin } from "@/lib/providers/types";
 import { AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
-import { cn, fmtDate, fmtTime, minutesToDuration } from "@/lib/format";
+import { cn, fmtDate, fmtTime, minutesToDuration, terminalLabel } from "@/lib/format";
 import { FareFacts } from "./flight-card";
 import { stopsLabel, type VFlight } from "./model";
 
@@ -133,7 +133,7 @@ function Stop({ time, code, terminal }: { time: string; code: string; terminal?:
       </p>
       <p className="text-xs text-ink-500">
         {a?.name ?? ""}
-        {terminal ? ` · Terminal ${terminal.replace(/^T/, "")}` : ""}
+        {terminalLabel(terminal) ? ` · ${terminalLabel(terminal)}` : ""}
       </p>
     </div>
   );

@@ -155,15 +155,19 @@ export async function retryPaymentAction(fd: FormData) {
 }
 
 /** "Find a booking": booking reference + the email or mobile it was booked with. */
-export type FindBookingState = { error?: string; fields?: { ref: string; contact: string } } | undefined;
+export type FindBookingState = { error?: string; errors?: Record<string, string>; fields?: { ref: string; contact: string } } | undefined;
 export async function findBookingAction(_prev: FindBookingState, fd: FormData): Promise<FindBookingState> {
   const ref = String(fd.get("ref") ?? "").slice(0, 40);
   const contact = String(fd.get("contact") ?? "").slice(0, 120);
   const fields = { ref, contact };
-  if (!ref.trim() || !contact.trim()) return { error: "Enter your booking reference and the email or mobile you booked with.", fields };
+  const errors: Record<string, string> = {};
+  if (!ref.trim()) errors.ref = "Enter the booking reference from your confirmation email.";
+  if (!contact.trim()) errors.contact = "Enter the email or mobile number you booked with.";
+  else if (!/@/.test(contact) && contact.replace(/\D/g, "").length < 10) errors.contact = "Enter a valid email address or 10-digit mobile number.";
+  if (Object.keys(errors).length) return { errors, fields };
   if (!allowLookup(await lookupClient())) return { error: "Too many tries. Please wait a few minutes and try again.", fields };
   const b = await findGuestBooking(ref, contact);
   if (!b) return { error: "We couldn't find a booking with those details. Check the reference on your confirmation email or ticket.", fields };
   await grantGuestAccess(b.id);
-  redirect(b.status === "PAYMENT_FAILED" ? `/checkout/${b.id}` : `/booking/${b.id}`);
+  redirect(["DRAFT", "PENDING_PAYMENT", "PAYMENT_FAILED"].includes(b.status) ? `/checkout/${b.id}` : `/booking/${b.id}`);
 }

@@ -1,5 +1,6 @@
 // Rooms grouped by room type; each meal / refund option is its own row with a Reserve button.
-import { BedDouble, Check, Maximize2, Users, BadgeCheck, CircleX, Flame } from "lucide-react";
+import { BedDouble, Check, Maximize2, Users, BadgeCheck, CircleX, Flame, X } from "lucide-react";
+import { roomInclusions } from "@/lib/hotels/text";
 import type { RoomOption } from "@/lib/providers/types";
 import { RoomPhoto } from "./room-photo";
 import { StartBookingButton } from "@/components/checkout/start-booking-button";
@@ -63,9 +64,9 @@ export function RoomList({ rooms, hotelId, searchJson, nights, roomsCount, art }
                         {cancelText(o)}
                       </p>
                       <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-600">
-                        {o.inclusions.map((inc) => (
-                          <li key={inc} className="flex items-center gap-1">
-                            <Check className="h-3.5 w-3.5 text-emerald-600" /> {inc}
+                        {roomInclusions(o.inclusions).map(({ text, no }) => (
+                          <li key={text} className={cn("flex items-center gap-1", no && "text-ink-400")}>
+                            {no ? <X className="h-3.5 w-3.5" aria-label="Not included" /> : <Check className="h-3.5 w-3.5 text-emerald-600" />} {text}
                           </li>
                         ))}
                       </ul>

@@ -6,7 +6,9 @@ import { CABIN_LABEL } from "@/lib/providers/types";
 import { AirlineLogo, Stars } from "@/components/ui";
 import { Picture } from "@/components/art";
 import { CabArt, CAB_LABEL, TRIP_LABEL } from "@/components/cabs/cab-art";
-import { cn, fmtDate, fmtTime, minutesToDuration, money } from "@/lib/format";
+import { cn, fmtDate, fmtTime, minutesToDuration, money, terminalLabel } from "@/lib/format";
+import { roomInclusions } from "@/lib/hotels/text";
+import { amountOnly } from "@/lib/insurance-text";
 
 export function ItinerarySummary({ it, className }: { it: Itinerary; className?: string }) {
   return (
@@ -74,7 +76,7 @@ function Journey({ label, segs, border }: { label: string; segs: FlightSegment[]
                   <p className="text-lg font-extrabold text-ink-900 tabular">{fmtTime(s.depart)}</p>
                   <p className="truncate text-xs text-ink-500">
                     {s.from}
-                    {s.fromTerminal ? ` · ${s.fromTerminal}` : ""}
+                    {terminalLabel(s.fromTerminal) ? ` · ${terminalLabel(s.fromTerminal)}` : ""}
                   </p>
                 </div>
                 <div className="flex flex-col items-center px-1 text-[11px] text-ink-500">
@@ -88,7 +90,7 @@ function Journey({ label, segs, border }: { label: string; segs: FlightSegment[]
                   <p className="text-lg font-extrabold text-ink-900 tabular">{fmtTime(s.arrive)}</p>
                   <p className="truncate text-xs text-ink-500">
                     {s.to}
-                    {s.toTerminal ? ` · ${s.toTerminal}` : ""}
+                    {terminalLabel(s.toTerminal) ? ` · ${terminalLabel(s.toTerminal)}` : ""}
                   </p>
                 </div>
               </div>
@@ -144,9 +146,9 @@ function HotelSummaryCard({ it }: { it: HotelIt }) {
         </p>
         {room.inclusions.length > 0 && (
           <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-ink-600">
-            {room.inclusions.map((x) => (
-              <li key={x} className="flex items-center gap-1">
-                <Check className="h-3.5 w-3.5 text-emerald-600" /> {x}
+            {roomInclusions(room.inclusions).map(({ text, no }) => (
+              <li key={text} className={cn("flex items-center gap-1", no && "text-ink-400")}>
+                {no ? <CircleX className="h-3.5 w-3.5" aria-label="Not included" /> : <Check className="h-3.5 w-3.5 text-emerald-600" />} {text}
               </li>
             ))}
           </ul>
@@ -226,7 +228,7 @@ function InsuranceSummary({ it }: { it: InsIt }) {
           <p className="text-xs font-semibold text-ink-500">{p.product ?? p.insurer}</p>
           <h3 className="text-lg font-bold text-ink-900">{p.name}</h3>
           <p className="text-sm text-ink-500">
-            {p.sumInsuredLabel ? `In-patient care up to ${p.sumInsuredLabel}` : `Sum insured ₹${p.sumInsured.toLocaleString("en-IN")}`}
+            {p.sumInsuredLabel ? `In-patient care up to ${amountOnly(p.sumInsuredLabel)}` : `Sum insured ₹${p.sumInsured.toLocaleString("en-IN")}`}
             {p.product ? ` · insured by ${p.insurer}` : ""}
           </p>
         </div>

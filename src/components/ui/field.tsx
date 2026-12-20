@@ -1,5 +1,6 @@
 import { cn } from "@/lib/format";
 import type { ComponentProps, ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 
 export const inputClass =
   "block w-full rounded-xl border border-ink-200 bg-white px-3.5 h-11 text-sm text-ink-900 placeholder:text-ink-400 transition focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15 disabled:bg-ink-50";
@@ -26,10 +27,16 @@ export function Input({ className, ...p }: ComponentProps<"input">) {
   return <input className={cn(inputClass, className)} {...p} />;
 }
 export function Select({ className, children, ...p }: ComponentProps<"select">) {
+  // The chevron is its own element on the right, so it never wraps or overlaps the text.
+  const all = (className ?? "").split(/\s+/).filter(Boolean);
+  const isBox = (c: string) => /^(?:[a-z]+:)*(?:w-|max-w-|min-w-|flex-|shrink|grow|basis-|col-|row-|self-|justify-self-|order-|m[trblxy]?-|-m[trblxy]?-)/.test(c);
   return (
-    <select className={cn(inputClass, "appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22%23636a8a%22><path d=%22M5.5 7.5 10 12l4.5-4.5%22 stroke=%22%23636a8a%22 stroke-width=%221.6%22 fill=%22none%22 stroke-linecap=%22round%22/></svg>')] bg-[length:18px] bg-[right_10px_center] bg-no-repeat pr-9", className)} {...p}>
-      {children}
-    </select>
+    <span className={cn("relative block", all.filter(isBox).join(" "))}>
+      <select className={cn(inputClass, "appearance-none truncate pr-10", all.filter((c) => !isBox(c)).join(" "))} {...p}>
+        {children}
+      </select>
+      <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+    </span>
   );
 }
 export function Textarea({ className, ...p }: ComponentProps<"textarea">) {

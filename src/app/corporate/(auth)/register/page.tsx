@@ -18,7 +18,7 @@ export default function CorporateRegisterPage() {
     <div className="min-h-dvh bg-ink-50">
       <header className="border-b border-ink-100 bg-white">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <Logo tagline suffix="Business" href="/corporate/login" />
+          <Logo suffix="Business" href="/corporate/login" />
           <p className="text-sm text-ink-500">
             <span className="hidden sm:inline">Already registered? </span>
             <Link href="/corporate/login" className="font-semibold text-brand-700 hover:underline">

@@ -62,7 +62,7 @@ export interface CheckoutInput {
 }
 
 export const STATUS_LABEL: Record<string, string> = {
-  DRAFT: "Not paid",
+  DRAFT: "Payment pending",
   PENDING_APPROVAL: "Awaiting approval",
   PENDING_PAYMENT: "Payment pending",
   PAYMENT_FAILED: "Payment failed",

@@ -115,7 +115,7 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
         ) : (
           <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {list.map((b) => {
-              const href = b.status === "DRAFT" || b.status === "PAYMENT_FAILED" ? `/checkout/${b.id}` : `/booking/${b.id}`;
+              const href = ["DRAFT", "PENDING_PAYMENT", "PAYMENT_FAILED"].includes(b.status) ? `/checkout/${b.id}` : `/booking/${b.id}`;
               return (
                 <li key={b.id}>
                   <Link href={href} className="group flex h-full items-start gap-4 rounded-2xl border border-ink-100 bg-white p-4 shadow-soft transition hover:border-brand-200 hover:shadow-lift sm:p-5">

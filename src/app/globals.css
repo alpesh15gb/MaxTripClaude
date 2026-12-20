@@ -141,3 +141,9 @@
   .scene-still { display: inline; }
   .scene-airline, .scene-tick, .scene-window, .scene-pin { animation: none; opacity: 1; }
 }
+
+/* A page with a fixed action bar at the bottom (checkout, hotel rooms) keeps the footer's last
+   lines clear of it on phones and tablets. */
+@media (max-width: 1023.98px) {
+  body:has([data-bottom-bar]) footer { padding-bottom: 6.5rem; }
+}

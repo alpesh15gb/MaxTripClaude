@@ -1,3 +1,4 @@
+import { amountOnly, tidyCoverText } from "@/lib/insurance-text";
 import { forCustomer } from "@/lib/site/customer-text";
 import type { Metadata } from "next";
 import { Check, HeartPulse, Minus, PlaneTakeoff, ShieldCheck, Luggage, Users, CalendarDays, Globe2, Headset, Smartphone, BadgeCheck } from "lucide-react";
@@ -67,7 +68,7 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
               </div>
             </div>
 
-            <ul className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:items-stretch">
+            <ul className={cn("mt-6 grid gap-5 lg:items-stretch", plans.length === 1 ? "max-w-md" : plans.length === 2 ? "sm:grid-cols-2 lg:max-w-4xl" : "sm:grid-cols-2 lg:grid-cols-3")}>
               {plans.map((p, i) => (
                 <li key={p.id} className={cn("animate-fade-up", p.recommended ? "lg:-my-2" : "")} style={{ animationDelay: `${i * 60}ms` }}>
                   <PlanCard p={p} price={prices[i]} travellers={q.travellers} searchJson={searchJson} />
@@ -111,7 +112,7 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
                           return (
                             <td key={p.id} className={cn("px-4 py-3", p.recommended && "bg-brand-50/50")}>
                               {has ? (
-                                <span className="inline-flex items-start gap-1.5 font-semibold text-ink-800"><Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> {c!.amount}</span>
+                                <span className="inline-flex items-start gap-1.5 font-semibold text-ink-800"><Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> {tidyCoverText(c!.amount)}</span>
                               ) : (
                                 <span className="inline-flex items-center text-ink-300"><Minus className="h-4 w-4" aria-hidden /><span className="sr-only">Not included</span></span>
                               )}
@@ -188,7 +189,7 @@ function PlanCard({ p, price, travellers, searchJson }: { p: InsurancePlan; pric
       <h2 className="mt-1 text-xl font-extrabold tracking-tight text-ink-900">{p.name}</h2>
       <div className="mt-4 rounded-2xl bg-ink-50 p-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">{p.sumInsuredLabel ? "In-patient care, per traveller" : "Sum insured"}</p>
-        <p className="text-2xl font-extrabold text-ink-900 tabular">{p.sumInsuredLabel ?? lakh(p.sumInsured)}</p>
+        <p className="text-2xl font-extrabold text-ink-900 tabular">{p.sumInsuredLabel ? amountOnly(p.sumInsuredLabel) : lakh(p.sumInsured)}</p>
       </div>
       <ul className="mt-5 flex-1 space-y-2.5">
         {p.highlights.map((h) => (
@@ -196,7 +197,7 @@ function PlanCard({ p, price, travellers, searchJson }: { p: InsurancePlan; pric
             <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-emerald-50 text-emerald-600">
               <Check className="h-3.5 w-3.5" strokeWidth={3} />
             </span>
-            {h}
+            {tidyCoverText(h)}
           </li>
         ))}
       </ul>
@@ -242,7 +243,7 @@ function Landing() {
             Travel abroad with <span className="text-accent-300">peace of mind</span>
           </>
         }
-        sub="Six TripSafe plans insured by Aditya Birla Health Insurance, with 24/7 assistance wherever you are. No medical check-ups."
+        sub="TripSafe plans insured by Aditya Birla Health Insurance, with 24/7 assistance wherever you are. No medical check-ups."
       >
         <InsuranceSearchForm />
       </ProductHero>

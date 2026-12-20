@@ -119,8 +119,8 @@ export function CabSearchForm({ initial, compact }: { initial?: Partial<CabSearc
         "grid grid-cols-2 gap-2.5",
         compact
           ? round
-            ? "md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,0.95fr)_minmax(0,0.9fr)_minmax(0,0.95fr)_minmax(0,0.6fr)_auto] md:gap-2"
-            : "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.6fr)_auto] md:gap-2"
+            ? "md:grid-cols-4 md:gap-2 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,0.95fr)_minmax(0,0.9fr)_minmax(0,0.95fr)_minmax(0,0.7fr)_auto]"
+            : "md:grid-cols-3 md:gap-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.7fr)_auto]"
           : round
             ? "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,0.85fr)]"
             : "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,0.75fr)]",
@@ -230,9 +230,10 @@ export function CabSearchForm({ initial, compact }: { initial?: Partial<CabSearc
         </>
       )}
       <label className={tileClass(compact, "cursor-pointer")}>
-        <span className={cn("flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-ink-500", compact && "md:text-[10px]")}>
-          <Users className="h-3.5 w-3.5" aria-hidden />
-          Passengers
+        <span className={cn("flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-ink-500", compact && "md:text-[10px] md:tracking-wide")}>
+          <Users className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className={cn("truncate", compact && "lg:hidden")}>Passengers</span>
+          {compact && <span className="hidden lg:inline">Pax</span>}
         </span>
         <select
           value={pax}

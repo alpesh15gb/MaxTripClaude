@@ -173,7 +173,7 @@ export function CheckoutForm(props: {
   }, [addons, it, seats]);
   const addonsTotal = selectedAddons.reduce((a, x) => a + x.amount, 0);
   const coverTotal = coverPick?.price ?? 0;
-  const total = Math.round(prices.total - prices.addonsTotal + addonsTotal - prices.insuranceTotal + coverTotal);
+  const total = prices.total - Math.round(prices.addonsTotal) + Math.round(addonsTotal) - Math.round(prices.insuranceTotal) + Math.round(coverTotal);
 
   const payload: CheckoutInput = {
     travellers: travellers.map((t) => ({
@@ -647,7 +647,7 @@ export function CheckoutForm(props: {
       </aside>
 
       {/* Mobile bottom bar */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-ink-100 bg-white/95 shadow-[0_-8px_24px_rgb(19_23_47/0.1)] backdrop-blur lg:hidden">
+      <div data-bottom-bar className="fixed inset-x-0 bottom-0 z-40 border-t border-ink-100 bg-white/95 shadow-[0_-8px_24px_rgb(19_23_47/0.1)] backdrop-blur lg:hidden">
         {showFare && <div className="max-h-[50dvh] overflow-y-auto border-b border-ink-100 px-4 py-4">{fareRows}</div>}
         <div className="flex items-center gap-3 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <button type="button" onClick={() => setShowFare((v) => !v)} className="flex min-h-11 flex-col items-start text-left" aria-expanded={showFare} aria-label="Show fare breakdown">

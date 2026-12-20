@@ -10,6 +10,8 @@ import { Stars, RatingPill, EmptyState, Button, buttonClass } from "@/components
 import { cn, money } from "@/lib/format";
 import { AmenityIcon } from "./amenity-icon";
 import { prefetchSearch } from "@/lib/prefetch-client";
+import { isNegativeTrait, placeLine } from "@/lib/hotels/text";
+import { useModalKeys } from "@/lib/use-modal-keys";
 
 export interface PricedHotel {
   h: HotelSummary;
@@ -40,10 +42,16 @@ interface Filters {
 
 export function HotelResults({ items, query, nights, rooms, cityName }: { items: PricedHotel[]; query: string; nights: number; rooms: number; cityName: string }) {
   const priceCeil = useMemo(() => Math.max(1000, Math.ceil(Math.max(0, ...items.map((i) => i.perNight)) / 500) * 500), [items]);
-  const priceFloor = useMemo(() => Math.floor(Math.min(...items.map((i) => i.perNight), priceCeil) / 500) * 500, [items, priceCeil]);
+  // The slider starts at the cheapest stay (rounded up to ₹100) so it never hides every result.
+  const priceMin = useMemo(() => Math.min(priceCeil, Math.ceil(Math.min(...items.map((i) => i.perNight), priceCeil) / 100) * 100), [items, priceCeil]);
+  // Only the star levels these results have, and the guest-rating sort only when ratings exist.
+  const starLevels = useMemo(() => [...new Set(items.map((i) => i.h.stars).filter((s) => s >= 1 && s <= 5))].sort((a, b) => a - b), [items]);
+  const hasRatings = useMemo(() => items.some((i) => i.h.rating > 0), [items]);
+  const sorts = hasRatings ? SORTS : SORTS.filter((s) => s.id !== "rating");
   const empty: Filters = { maxPrice: priceCeil, stars: [], minRating: 0, freeCancel: false, payAtHotel: false, name: "", breakfast: false, types: [], amenities: [] };
   const [f, setF] = useSessionState<Filters>(`mt:hr:${query}:filters`, empty);
-  const [sort, setSort] = useSessionState<Sort>(`mt:hr:${query}:sort`, "popular");
+  const [sortPick, setSort] = useSessionState<Sort>(`mt:hr:${query}:sort`, "popular");
+  const sort: Sort = sortPick === "rating" && !hasRatings ? "popular" : sortPick;
   const needle = f.name.trim().toLowerCase();
   const [sheet, setSheet] = useState(false);
 
@@ -53,6 +61,7 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
       document.body.style.overflow = "";
     };
   }, [sheet]);
+  const sheetRef = useModalKeys(sheet, () => setSheet(false));
 
   const typeCounts = useMemo(() => count(items.map((i) => i.h.propertyType)), [items]);
   const amenityCounts = useMemo(() => count(items.flatMap((i) => i.h.amenities)), [items]);
@@ -105,21 +114,22 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
         <input
           type="range"
           aria-label="Maximum price per night"
-          min={priceFloor + 500}
+          min={priceMin}
           max={priceCeil}
-          step={500}
+          step={100}
           value={f.maxPrice}
           onChange={(e) => setF((p) => ({ ...p, maxPrice: Number(e.target.value) }))}
           className="mt-3 w-full accent-brand-600"
         />
         <div className="mt-1 flex justify-between text-xs text-ink-400 tabular">
-          <span>{money(priceFloor + 500)}</span>
+          <span>{money(priceMin)}</span>
           <span>{money(priceCeil)}+</span>
         </div>
       </FilterGroup>
+      {starLevels.length > 1 && (
       <FilterGroup title="Star rating">
-        <div className="grid grid-cols-4 gap-2">
-          {[2, 3, 4, 5].map((s) => (
+        <div className={cn("grid gap-2", starLevels.length >= 5 ? "grid-cols-5" : "grid-cols-4")}>
+          {starLevels.map((s) => (
             <button
               key={s}
               type="button"
@@ -136,6 +146,8 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
           ))}
         </div>
       </FilterGroup>
+      )}
+      {hasRatings && (
       <FilterGroup title="Guest rating">
         <div className="grid grid-cols-2 gap-2">
           {RATINGS.map((r) => (
@@ -154,6 +166,7 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
           ))}
         </div>
       </FilterGroup>
+      )}
       <FilterGroup title="Popular">
         <CheckRow checked={f.freeCancel} onChange={(v) => setF((p) => ({ ...p, freeCancel: v }))} label="Free cancellation" count={items.filter((i) => i.h.tags.includes("Free cancellation")).length} />
         {items.some((i) => i.h.tags.includes("Pay at hotel")) && (
@@ -169,7 +182,7 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
           ))}
       </FilterGroup>
       <FilterGroup title="Amenities">
-        {topAmenities.map((a) => (
+        {topAmenities.filter((a) => !isNegativeTrait(a)).map((a) => (
           <CheckRow key={a} checked={f.amenities.includes(a)} onChange={() => toggle("amenities", a)} label={a} count={amenityCounts[a]} />
         ))}
       </FilterGroup>
@@ -181,10 +194,10 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
       <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-xl font-extrabold tracking-tight text-ink-900 sm:text-2xl">
-            {shown.length} stay{shown.length === 1 ? "" : "s"} in {cityName}
+            {`${shown.length} ${shown.length === 1 ? "stay" : "stays"} in ${cityName}`}
           </h1>
           <p className="text-sm text-ink-500">
-            Prices for {nights} night{nights > 1 ? "s" : ""}, {rooms} room{rooms > 1 ? "s" : ""}, including taxes
+            {`Prices for ${nights} ${nights > 1 ? "nights" : "night"}, ${rooms} ${rooms > 1 ? "rooms" : "room"}, including taxes`}
           </p>
         </div>
       </div>
@@ -207,7 +220,7 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
 
         <div className="min-w-0">
           {/* Sort + mobile filter trigger */}
-          <div className="sticky top-16 z-20 -mx-4 mb-4 flex items-center gap-2 border-b border-ink-100 bg-ink-50/90 px-4 py-2 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
+          <div className="mb-4 flex items-center gap-2">
             <button
               type="button"
               onClick={() => setSheet(true)}
@@ -217,7 +230,7 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
               {activeCount > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-brand-600 px-1 text-[11px] font-bold text-white">{activeCount}</span>}
             </button>
             <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto rounded-xl border border-ink-100 bg-white p-1 shadow-soft scrollbar-none" role="tablist" aria-label="Sort hotels">
-              {SORTS.map((s) => (
+              {sorts.map((s) => (
                 <button
                   key={s.id}
                   type="button"
@@ -225,7 +238,7 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
                   aria-selected={sort === s.id}
                   onClick={() => setSort(s.id)}
                   className={cn(
-                    "h-9 shrink-0 rounded-lg px-3.5 text-sm font-semibold transition",
+                    "h-9 shrink-0 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-semibold transition sm:px-3.5 sm:text-sm",
                     sort === s.id ? "bg-brand-600 text-white shadow-sm" : "text-ink-600 hover:bg-ink-50 hover:text-ink-900",
                   )}
                 >
@@ -256,7 +269,7 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
 
       {/* Mobile bottom sheet */}
       {sheet && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Filters">
+        <div ref={sheetRef} className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Filters">
           <button type="button" aria-label="Close filters" className="absolute inset-0 bg-ink-950/50 backdrop-blur-[2px]" onClick={() => setSheet(false)} />
           <div className="absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-3xl bg-white shadow-lift animate-fade-up">
             <div className="flex items-center justify-between border-b border-ink-100 px-5 py-4">
@@ -275,7 +288,7 @@ export function HotelResults({ items, query, nights, rooms, cityName }: { items:
             <div className="flex-1 overflow-y-auto px-5 py-5">{panel}</div>
             <div className="border-t border-ink-100 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
               <Button className="w-full" size="lg" onClick={() => setSheet(false)}>
-                Show {shown.length} stay{shown.length === 1 ? "" : "s"}
+                {`Show ${shown.length} ${shown.length === 1 ? "stay" : "stays"}`}
               </Button>
             </div>
           </div>
@@ -302,10 +315,11 @@ function HotelCard({ x, query, nights }: { x: PricedHotel; query: string; nights
       onPointerLeave={() => clearTimeout(hover)}
       onFocus={warm}
       className="group relative flex flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift sm:flex-row">
-      <Link href={href} className="relative block h-48 shrink-0 sm:h-auto sm:w-64 lg:w-72" tabIndex={-1} aria-hidden>
-        <Picture src={h.image} variant={h.art} alt={h.name} className="h-full w-full transition duration-500 group-hover:scale-[1.03]" />
+      {/* The hotel name's link stretches over the whole card, so the photo needs no link of its own. */}
+      <div className="relative h-48 shrink-0 overflow-hidden sm:h-auto sm:w-64 lg:w-72">
+        <Picture src={h.image} variant={h.art} alt="" className="h-full w-full transition duration-500 group-hover:scale-[1.03]" />
         <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-ink-800 shadow-sm backdrop-blur">{h.propertyType}</span>
-      </Link>
+      </div>
       <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 sm:p-5 md:flex-row md:gap-5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -318,13 +332,13 @@ function HotelCard({ x, query, nights }: { x: PricedHotel; query: string; nights
           </h3>
           <p className="mt-1 flex items-center gap-1 text-sm text-ink-500">
             <MapPin className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">
-              {h.area}, {h.city}
-            </span>
+            <span className="truncate">{placeLine(h.area, h.city)}</span>
           </p>
-          <div className="mt-2.5">
-            <RatingPill rating={h.rating} reviews={h.reviews} />
-          </div>
+          {h.rating > 0 && (
+            <div className="mt-2.5">
+              <RatingPill rating={h.rating} reviews={h.reviews} />
+            </div>
+          )}
           <div className="mt-3 flex flex-wrap gap-1.5">
             {freeCancel && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
@@ -339,13 +353,13 @@ function HotelCard({ x, query, nights }: { x: PricedHotel; query: string; nights
             ))}
           </div>
           <ul className="mt-3 hidden flex-wrap gap-x-4 gap-y-1.5 text-xs text-ink-500 sm:flex">
-            {h.amenities.slice(0, 5).map((a) => (
+            {h.amenities.filter((a) => !isNegativeTrait(a)).slice(0, 5).map((a) => (
               <li key={a} className="flex items-center gap-1.5">
                 <AmenityIcon name={a} className="h-3.5 w-3.5 text-ink-400" />
                 {a}
               </li>
             ))}
-            {h.amenities.length > 5 && <li className="font-medium text-ink-400">+{h.amenities.length - 5} more</li>}
+            {h.amenities.filter((a) => !isNegativeTrait(a)).length > 5 && <li className="font-medium text-ink-400">{`+${h.amenities.filter((a) => !isNegativeTrait(a)).length - 5} more`}</li>}
           </ul>
         </div>
         <div className="flex items-end justify-between gap-3 border-t border-dashed border-ink-200 pt-3 md:w-44 md:flex-col md:items-end md:justify-end md:border-l md:border-t-0 md:pl-5 md:pt-0">
@@ -353,7 +367,7 @@ function HotelCard({ x, query, nights }: { x: PricedHotel; query: string; nights
             <p className="text-2xl font-extrabold tracking-tight text-ink-900 tabular">{money(x.perNight)}</p>
             <p className="text-xs text-ink-500">per night</p>
             <p className="mt-1 text-xs font-medium text-ink-600 tabular">
-              {money(x.total)} total · {nights} night{nights > 1 ? "s" : ""}
+              {`${money(x.total)} total · ${nights} ${nights > 1 ? "nights" : "night"}`}
             </p>
             <p className="text-[11px] text-ink-400">incl. taxes</p>
           </div>

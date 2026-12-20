@@ -19,6 +19,7 @@ export async function EnquiryPage({
   sub,
   steps,
   aside,
+  below,
 }: {
   kind: "TOUR" | "VISA";
   searchParams: SP;
@@ -28,9 +29,12 @@ export async function EnquiryPage({
   sub: string;
   steps: { t: string; d: string }[];
   aside: ReactNode;
+  /** Optional section under the form, such as holiday idea cards. */
+  below?: ReactNode;
 }) {
   const [sp, s, user] = await Promise.all([searchParams, getSettings().catch(() => ({}) as Record<string, string>), currentUser().catch(() => null)]);
   const d = typeof sp.d === "string" ? sp.d.slice(0, 60) : undefined;
+  const n = typeof sp.n === "string" && /^([1-9]|1\d|20)$/.test(sp.n) ? sp.n : undefined;
   const phone = s["brand.supportPhone"] ?? BRAND.phone;
   const email = s["brand.supportEmail"] ?? BRAND.email;
   const alt = altEmailFor(email);
@@ -49,10 +53,11 @@ export async function EnquiryPage({
       </section>
 
       <div className="container-page relative -mt-20 grid max-w-5xl gap-6 lg:grid-cols-[1fr_340px]">
-        <div className="self-start rounded-3xl border border-ink-100 bg-white p-5 shadow-lift sm:p-8">
+        <div id="enquiry" className="scroll-mt-24 self-start rounded-3xl border border-ink-100 bg-white p-5 shadow-lift sm:p-8">
           <EnquiryForm
+            key={`${d ?? ""}|${n ?? ""}`}
             kind={kind}
-            prefill={{ name: user?.name ?? undefined, email: user?.email ?? undefined, phone: user?.phone ?? undefined, topic: d }}
+            prefill={{ name: user?.name ?? undefined, email: user?.email ?? undefined, phone: user?.phone ?? undefined, topic: d, nights: n }}
             deskPhone={phone}
             deskTel={telHref(phone)}
             today={toDay(new Date())}
@@ -101,6 +106,7 @@ export async function EnquiryPage({
           </div>
         </aside>
       </div>
+      {below && <div className="container-page mt-12 max-w-5xl">{below}</div>}
     </div>
   );
 }

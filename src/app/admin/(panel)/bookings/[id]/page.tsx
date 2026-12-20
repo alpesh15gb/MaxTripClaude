@@ -23,7 +23,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { db } from "@/lib/db";
-import { cn, fmtDate, fmtDateTime, fmtTime, minutesToDuration, money, money2, safeJson, timeAgo } from "@/lib/format";
+import { cn, fmtDate, fmtDateTime, fmtTime, minutesToDuration, money, money2, safeJson, terminalLabel, timeAgo } from "@/lib/format";
 import { STATUS_LABEL } from "@/lib/booking/types";
 import type { Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
 import { CABIN_LABEL } from "@/lib/providers/types";
@@ -624,7 +624,7 @@ function ItineraryView({ it }: { it: Itinerary }) {
                   <div className="text-right">
                     <p className="text-lg font-bold text-ink-900 tabular">{fmtTime(s.depart)}</p>
                     <p className="text-xs text-ink-500">
-                      {s.from} {s.fromTerminal ? `· ${s.fromTerminal}` : ""}
+                      {s.from} {terminalLabel(s.fromTerminal) ? `· ${terminalLabel(s.fromTerminal)}` : ""}
                     </p>
                   </div>
                   <div className="flex min-w-24 flex-col items-center text-[11px] text-ink-400">
@@ -635,7 +635,7 @@ function ItineraryView({ it }: { it: Itinerary }) {
                   <div>
                     <p className="text-lg font-bold text-ink-900 tabular">{fmtTime(s.arrive)}</p>
                     <p className="text-xs text-ink-500">
-                      {s.to} {s.toTerminal ? `· ${s.toTerminal}` : ""}
+                      {s.to} {terminalLabel(s.toTerminal) ? `· ${terminalLabel(s.toTerminal)}` : ""}
                     </p>
                   </div>
                 </div>

@@ -5,7 +5,8 @@ import { currentActor } from "@/app/actions/booking";
 import { addDays, cn, fmtDate, money, parseDay, toDay } from "@/lib/format";
 import { priceList } from "@/lib/pricing";
 import { supplierMode, type FlightSearch } from "@/lib/providers";
-import { cachedCalendar, daysAround, searchFlights } from "@/lib/search/flights";
+import { cachedCalendar, daysAround, searchFlights, warmFlights } from "@/lib/search/flights";
+import { fareCalendar } from "@/lib/search/fare-calendar";
 import { isDomestic } from "@/lib/providers/mock/data";
 import { flightSearchUrl } from "@/lib/search-params";
 
@@ -45,6 +46,22 @@ export async function DateStrip({ q, currentMin }: { q: FlightSearch; currentMin
   // searched round-trip total; keep only the searched day's price then.
   const prices = new Map<string, number | null>(days.map((d) => [d, null]));
   if (!q.returnDate) others.forEach((d, i) => prices.set(d, sell[i]));
+  // Live mode: days nobody searched in the last few hours fall back to the saved fare calendar, which
+  // also queues a few background searches inside the daily budget. Those are one-adult fares, so they
+  // only stand in for a one-adult search.
+  const oneAdult = q.pax.adults === 1 && q.pax.children === 0 && q.pax.infants === 0;
+  if (!q.returnDate && oneAdult && supplierMode() !== "MOCK" && days.some((d) => d !== q.date && prices.get(d) == null)) {
+    try {
+      const cal = await fareCalendar({ from: q.from, to: q.to, cabin: q.cabin }, days[0], days.length, {
+        channel: actor.channel,
+        companyId: actor.companyId,
+        fill: (x) => warmFlights(x),
+      });
+      for (const c of cal) if (c.date !== q.date && prices.get(c.date) == null && c.price != null) prices.set(c.date, c.price);
+    } catch {
+      // The strip still works with what it has.
+    }
+  }
   prices.set(q.date, currentMin);
   const known = [...prices.values()].filter((v): v is number => v != null);
   const low = known.length ? Math.min(...known) : null;
@@ -67,7 +84,7 @@ export async function DateStrip({ q, currentMin }: { q: FlightSearch; currentMin
               >
                 <span className={cn("text-xs font-semibold", active ? "text-brand-700" : "text-ink-600")}>{fmtDate(d, { weekday: "short", day: "numeric", month: "short" })}</span>
                 <span className={cn("mt-0.5 text-sm font-extrabold tabular", p != null && p === low ? "text-emerald-600" : active ? "text-brand-800" : "text-ink-900")}>
-                  {p != null ? money(p) : supplierMode() === "MOCK" && !q.returnDate ? "—" : "View"}
+                  {p != null ? money(p) : supplierMode() === "MOCK" && !q.returnDate ? "—" : "See fares"}
                 </span>
                 {active && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-brand-600" />}
               </Link>

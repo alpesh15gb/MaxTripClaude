@@ -8,6 +8,7 @@ import { cn } from "@/lib/format";
 import { ENQUIRIES, PRODUCTS } from "./nav";
 import { ProductIcon } from "./product-icon";
 import { UserMenu } from "./user-menu";
+import { MoreMenu } from "./more-menu";
 
 export interface HeaderUser {
   name: string;
@@ -52,7 +53,7 @@ export function HeaderShell({ user }: { user: HeaderUser | null }) {
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition xl:px-3.5",
-                  extra ? "hidden lg:inline-flex" : "inline-flex",
+                  extra ? "hidden xl:inline-flex" : "inline-flex",
                   dark
                     ? active
                       ? "bg-white/15 text-white"
@@ -93,6 +94,7 @@ export function HeaderShell({ user }: { user: HeaderUser | null }) {
             <Luggage className="h-4 w-4" aria-hidden />
             My trips
           </Link>
+          <MoreMenu dark={dark} />
           <UserMenu user={user} dark={dark} />
         </div>
       </div>

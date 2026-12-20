@@ -77,11 +77,11 @@ export default async function CabsPage({ searchParams }: { searchParams: SP }) {
 function TripSummary({ q, route, km, min }: { q: CabSearch; route: string; km?: number; min?: number }) {
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-ink-100 bg-white p-4 shadow-soft sm:flex-row sm:items-center sm:justify-between sm:p-5">
-      <div className="flex items-center gap-3">
+      <div className="flex min-w-0 items-center gap-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">{q.tripType === "AIRPORT" ? <Plane className="h-5 w-5" /> : q.tripType === "HOURLY" ? <Timer className="h-5 w-5" /> : <Route className="h-5 w-5" />}</span>
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-accent-600">{TRIP_LABEL[q.tripType]}</p>
-          <h1 className="truncate text-lg font-extrabold text-ink-900">{route}</h1>
+          <h1 className="break-words text-lg font-extrabold leading-snug text-ink-900">{route}</h1>
         </div>
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-600">

@@ -22,6 +22,14 @@ function linksOf(p: Obj): { href: string; size: number }[] {
   return out.sort((a, b) => b.size - a.size);
 }
 
+/** The same photo at another size or with another query string counts once ("123_b.jpg" = "123_z.jpg"). */
+export function photoKey(url: string): string {
+  const path = url.split(/[?#]/)[0].toLowerCase();
+  const file = path.slice(path.lastIndexOf("/") + 1).replace(/\.(jpe?g|png|webp|gif|avif)$/, "");
+  const base = file.replace(/([_-](?:[a-z]|xxl|xl|large|medium|small|thumb|standard|\d{2,4}x\d{2,4}))+$/, "");
+  return base.length >= 6 ? base : path;
+}
+
 export function hotelPhotos(images: unknown, max = 40): HotelPhoto[] {
   const list = (Array.isArray(images) ? images : []).map(obj);
   const ordered = list
@@ -33,8 +41,9 @@ export function hotelPhotos(images: unknown, max = 40): HotelPhoto[] {
     const links = linksOf(p);
     if (!links.length) continue;
     const url = links[0].href;
-    if (seen.has(url)) continue;
-    seen.add(url);
+    const key = photoKey(url);
+    if (seen.has(key)) continue;
+    seen.add(key);
     const thumb = [...links].reverse().find((l) => l.size >= 200)?.href ?? url;
     const caption = typeof p.caption === "string" ? p.caption.trim().slice(0, 120) || undefined : undefined;
     out.push({ url, thumb, caption });

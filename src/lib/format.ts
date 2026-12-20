@@ -67,3 +67,8 @@ export function safeJson<T>(s: string | null | undefined, fallback: T): T {
 export function cn(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
 }
+
+/** "Terminal 3", "T3", "3" or "terminal 1D" all become the bare terminal name ("3", "1D"). */
+export const terminalName = (t?: string | null) => (t ?? "").trim().replace(/^(?:terminal|term\.?)\s*/i, "").replace(/^T(?=\s*[\dA-Z])/i, "").trim();
+/** "Terminal 3" for display, or "" when there's no terminal. */
+export const terminalLabel = (t?: string | null) => (terminalName(t) ? `Terminal ${terminalName(t)}` : "");
