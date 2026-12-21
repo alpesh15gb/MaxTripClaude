@@ -7,6 +7,9 @@ import { Toaster } from "@/components/admin/client";
 export const metadata: Metadata = { title: { default: "Admin", template: "%s · MaxTravel Admin" }, robots: { index: false } };
 export const dynamic = "force-dynamic";
 
+// This check only decides what the frame shows. Next.js renders pages alongside their layout and can
+// render a page without it, so every page.tsx here must call requireAdmin() itself before reading data.
+// tests/admin-pages-guard.test.ts fails if one doesn't.
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAdmin();
   const counts = await navCounts();

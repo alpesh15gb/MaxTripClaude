@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Mail, Phone } from "lucide-react";
@@ -9,6 +10,7 @@ import { Dl, Kpi, PageHeader, Panel, ProductIcon, StageDots, StatusBadge, Table,
 export const metadata = { title: "Customer" };
 
 export default async function CustomerDetail({ params }: { params: Promise<{ id: string }> }) {
+  await requireAdmin();
   const { id } = await params;
   const u = await db.user.findUnique({ where: { id } });
   if (!u || u.role !== "CUSTOMER") notFound();

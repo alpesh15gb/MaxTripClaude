@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { Building2, Download, SearchX, X } from "lucide-react";
 import { db } from "@/lib/db";
@@ -12,6 +13,7 @@ import { buttonClass } from "@/components/ui";
 export const metadata = { title: "Bookings" };
 
 export default async function BookingsPage({ searchParams }: { searchParams: Promise<SP> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const f = bookingFilters(sp);
   const page = pageOf(sp);

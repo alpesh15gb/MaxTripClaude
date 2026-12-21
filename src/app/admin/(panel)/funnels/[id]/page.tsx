@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, ExternalLink, Laptop, Mail, Phone, Smartphone, UserRound } from "lucide-react";
@@ -13,6 +14,7 @@ import { Badge } from "@/components/ui";
 export const metadata = { title: "Journey" };
 
 export default async function JourneyPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireAdmin();
   const { id } = await params;
   const s = await db.funnelSession.findUnique({ where: { id }, include: { events: { orderBy: { createdAt: "asc" } } } });
   if (!s) notFound();

@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { Building2, Pencil, Plus, Trash2 } from "lucide-react";
 import type { MarkupRule } from "@prisma/client";
@@ -28,6 +29,7 @@ function conditions(r: MarkupRule & { company: { name: string } | null }) {
 }
 
 export default async function MarkupsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const [rules, companies, settings] = await Promise.all([
     db.markupRule.findMany({ include: { company: { select: { name: true } } }, orderBy: [{ priority: "desc" }, { createdAt: "asc" }] }),

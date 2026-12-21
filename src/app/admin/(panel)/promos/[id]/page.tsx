@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { notFound } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { db } from "@/lib/db";
@@ -10,6 +11,7 @@ import { PromoForm } from "@/components/admin/promo-form";
 export const metadata = { title: "Edit promo code" };
 
 export default async function EditPromo({ params }: { params: Promise<{ id: string }> }) {
+  await requireAdmin();
   const { id } = await params;
   const p = await db.promoCode.findUnique({ where: { id } });
   if (!p) notFound();

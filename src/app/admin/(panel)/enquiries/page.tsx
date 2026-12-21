@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { Inbox, Stamp, TreePalm, X } from "lucide-react";
@@ -12,6 +13,7 @@ import { EnquiryBadge } from "@/components/admin/enquiry-badge";
 export const metadata = { title: "Enquiries" };
 
 export default async function EnquiriesPage({ searchParams }: { searchParams: Promise<SP> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const q = sp1(sp, "q");
   const kind = sp1(sp, "kind");

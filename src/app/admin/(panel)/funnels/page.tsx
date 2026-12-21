@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { Laptop, ShoppingCart, Smartphone, TrendingDown, UserRound, X, Zap } from "lucide-react";
 import { db } from "@/lib/db";
@@ -13,6 +14,7 @@ import { Empty, Kpi, PageHeader, Pagination, Panel, ProductIcon, StageDots, Tabl
 export const metadata = { title: "Abandoned carts & funnels" };
 
 export default async function FunnelsPage({ searchParams }: { searchParams: Promise<SP> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const days = rangeDays(sp, [1, 7, 30, 90], 30);
   const product = sp1(sp, "product");

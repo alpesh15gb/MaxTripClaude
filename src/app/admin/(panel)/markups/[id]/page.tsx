@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { notFound } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { db } from "@/lib/db";
@@ -10,6 +11,7 @@ import { RuleForm } from "@/components/admin/markup-forms";
 export const metadata = { title: "Edit markup rule" };
 
 export default async function EditRule({ params }: { params: Promise<{ id: string }> }) {
+  await requireAdmin();
   const { id } = await params;
   const [r, companies] = await Promise.all([db.markupRule.findUnique({ where: { id } }), db.company.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })]);
   if (!r) notFound();

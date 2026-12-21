@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { notFound } from "next/navigation";
 import { Mail, MessageCircle, Phone } from "lucide-react";
 import { db } from "@/lib/db";
@@ -23,6 +24,7 @@ const parse = <T,>(s: string, d: T): T => {
 };
 
 export default async function EnquiryDetail({ params }: { params: Promise<{ id: string }> }) {
+  await requireAdmin();
   const { id } = await params;
   const e = await db.enquiry.findUnique({ where: { id } });
   if (!e) notFound();

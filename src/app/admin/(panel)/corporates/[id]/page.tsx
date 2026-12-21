@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Ban, CheckCircle2, Mail, MapPin, Phone, ShieldCheck, Wallet } from "lucide-react";
@@ -16,6 +17,7 @@ const ROLE = { CORP_ADMIN: "Travel admin", CORP_APPROVER: "Approver", CORP_TRAVE
 const TONE = { ACTIVE: "positive", PENDING: "attention", SUSPENDED: "negative" } as const;
 
 export default async function CompanyDetail({ params }: { params: Promise<{ id: string }> }) {
+  await requireAdmin();
   const { id } = await params;
   const c = await db.company.findUnique({
     where: { id },

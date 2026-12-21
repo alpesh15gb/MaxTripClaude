@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/admin/ui";
 import { RuleForm } from "@/components/admin/markup-forms";
@@ -5,6 +6,7 @@ import { RuleForm } from "@/components/admin/markup-forms";
 export const metadata = { title: "New markup rule" };
 
 export default async function NewRule({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const companies = await db.company.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } });
   const product = ["FLIGHT", "HOTEL", "CAB", "INSURANCE"].includes(sp.product ?? "") ? sp.product! : "FLIGHT";

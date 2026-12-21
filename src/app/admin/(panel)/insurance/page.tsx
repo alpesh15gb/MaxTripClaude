@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { CircleAlert, ShieldCheck } from "lucide-react";
 import { loadRateCard } from "@/lib/providers/tripsafe";
 import { INSURER, PRODUCT } from "@/lib/providers/tripsafe/plans";
@@ -10,6 +11,7 @@ export const metadata = { title: "Insurance rates" };
 export const dynamic = "force-dynamic";
 
 export default async function InsuranceRatesPage() {
+  await requireAdmin();
   const card = await loadRateCard();
   const live = supplierMode() === "TRIPJACK";
   const updated = card.updatedAt ? new Date(card.updatedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) : null;

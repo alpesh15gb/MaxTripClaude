@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { BadgePercent, Pencil, Plus, Trash2 } from "lucide-react";
 import { db } from "@/lib/db";
@@ -20,6 +21,7 @@ function state(p: { active: boolean; validFrom: Date; validTo: Date | null; usag
 }
 
 export default async function PromosPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const promos = await db.promoCode.findMany({ orderBy: [{ active: "desc" }, { createdAt: "desc" }] });
   const live = promos.filter((p) => state(p).label === "Live").length;

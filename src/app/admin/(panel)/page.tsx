@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, Building2, Clock, IndianRupee, Percent, ReceiptText, ShoppingCart, TrendingUp, Wallet } from "lucide-react";
 import { db } from "@/lib/db";
@@ -15,6 +16,7 @@ export const metadata = { title: "Dashboard" };
 const delta = (a: number, b: number) => (b ? ((a - b) / b) * 100 : a ? 100 : null);
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<SP> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const days = rangeDays(sp);
   const [d, att, latest] = await Promise.all([

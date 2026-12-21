@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { coverStatus } from "@/components/booking/price-breakdown";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -36,6 +37,7 @@ import { cancelBookingAction, closeChangeRequestAction, markIssuedAction, markRe
 import { cancellationOf } from "@/lib/booking/cancellation";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  await requireAdmin();
   const { id } = await params;
   const b = await db.booking.findUnique({ where: { id }, select: { ref: true } });
   return { title: b ? `Booking ${b.ref}` : "Booking" };
@@ -44,6 +46,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 type Ev = { at: Date; title: string; sub?: string; tone: "brand" | "positive" | "negative" | "neutral" | "attention"; icon: React.ReactNode };
 
 export default async function BookingDetail({ params }: { params: Promise<{ id: string }> }) {
+  await requireAdmin();
   const { id } = await params;
   const b = await db.booking.findUnique({
     where: { id },

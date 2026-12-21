@@ -13,7 +13,7 @@ import { TestEmailButton } from "@/components/admin/test-email-button";
 import { LEGAL_KEYS } from "@/lib/legal/seller";
 import { ApiKeysForm } from "@/components/admin/api-keys-form";
 import { keyStatus } from "@/lib/api-keys/runtime";
-import { adminTwoStepOn, currentUser } from "@/lib/auth";
+import { adminTwoStepOn, currentUser, requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { fmtDateTime } from "@/lib/format";
 import { PageHeader, Panel } from "@/components/admin/ui";
@@ -24,6 +24,7 @@ export const metadata = { title: "Settings" };
 const set = (k: string) => !!process.env[k]?.trim();
 
 export default async function SettingsPage() {
+  await requireAdmin();
   // Read the saved API keys first, so the status below shows the values in use.
   const keys = await keyStatus();
   const settings = await getSettings();

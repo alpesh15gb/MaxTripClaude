@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { Users, X } from "lucide-react";
@@ -10,6 +11,7 @@ import { Empty, PageHeader, Pagination, Table, Td, Th, Tr } from "@/components/a
 export const metadata = { title: "Customers" };
 
 export default async function CustomersPage({ searchParams }: { searchParams: Promise<SP> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const q = sp1(sp, "q");
   const sort = sp1(sp, "sort") ?? "recent";

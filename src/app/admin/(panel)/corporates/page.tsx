@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { Building2 } from "lucide-react";
 import { db } from "@/lib/db";
@@ -13,6 +14,7 @@ const COMPANY_TONE = { ACTIVE: "positive", PENDING: "attention", SUSPENDED: "neg
 const BILLING = { WALLET: "Prepaid wallet", CREDIT: "Credit line", CARD: "Card" } as Record<string, string>;
 
 export default async function CorporatesPage({ searchParams }: { searchParams: Promise<SP> }) {
+  await requireAdmin();
   const sp = await searchParams;
   const status = sp1(sp, "status");
   const companies = await db.company.findMany({

@@ -1,6 +1,7 @@
 import { defineConfig } from "vitest/config";
 import path from "node:path";
 export default defineConfig({
+  oxc: { jsx: { runtime: "automatic" } }, // tsconfig keeps JSX for Next; tests that import pages need it compiled
   test: {
     environment: "node",
     include: ["tests/**/*.test.ts"],
