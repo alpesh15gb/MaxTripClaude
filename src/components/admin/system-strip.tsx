@@ -40,7 +40,7 @@ async function Wallet() {
 }
 
 async function RefundIssues() {
-  const n = await db.payment.count({ where: { status: "SUCCESS", refundError: { not: null } } });
+  const n = await db.payment.count({ where: { status: { in: ["SUCCESS", "CAPTURED_MISMATCH"] }, refundError: { not: null } } });
   if (!n) return null;
   return (
     <a href="/admin/bookings?status=ATTENTION" className="inline-flex items-center gap-1.5 font-semibold text-rose-600 hover:underline">

@@ -28,10 +28,10 @@ export interface CheckoutPrices {
 export interface Employee {
   id: string;
   name: string;
-  email: string;
-  phone: string | null;
-  department: string | null;
-  employeeCode: string | null;
+  email?: string;
+  phone?: string | null;
+  department?: string | null;
+  employeeCode?: string | null;
 }
 
 export interface CorporateInfo {
@@ -145,7 +145,9 @@ export function CheckoutForm(props: {
     if (!emp) return;
     const [first, ...rest] = emp.name.trim().split(/\s+/);
     setTravellers((ts) => ts.map((t, i) => (i === 0 ? { ...t, firstName: first ?? "", lastName: rest.join(" ") } : t)));
-    setContact((c) => ({ name: emp.name, email: emp.email, phone: (emp.phone ?? c.phone).replace(/\D/g, "").slice(-10) }));
+    // Only admins and approvers are sent colleagues' contact details; otherwise keep what is there.
+    const { email } = emp;
+    if (email) setContact((c) => ({ name: emp.name, email, phone: (emp.phone ?? c.phone).replace(/\D/g, "").slice(-10) }));
   };
   const didInit = useRef(false);
   useEffect(() => {

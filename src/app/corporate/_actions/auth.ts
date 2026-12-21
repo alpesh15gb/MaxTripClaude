@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createSession, hashPassword, signInWithPassword, CORP_ROLES, type Role } from "@/lib/auth";
+import { signupLimit } from "@/lib/auth-throttle";
 import { db } from "@/lib/db";
 
 export type LoginState = { error?: string; email?: string } | undefined;
@@ -25,7 +26,7 @@ export async function corporateLoginAction(_: LoginState, fd: FormData): Promise
   if (!company) return { error: "We couldn't find your company account. Please contact cs@maxtravel.in.", email };
   if (company.status === "PENDING") return { error: "Your company is being verified by MaxTravel. We'll email you once it's approved.", email };
   if (company.status !== "ACTIVE") return { error: "Your company's account is suspended. Please contact cs@maxtravel.in to restore access.", email };
-  await createSession({ uid: user.id, role: user.role as Role, cid: user.companyId });
+  await createSession(user);
   redirect("/corporate");
 }
 
@@ -72,6 +73,8 @@ export async function corporateRegisterAction(_: RegisterState, fd: FormData): P
     return { error: "Please fix the highlighted fields.", fieldErrors, values };
   }
   const v = parsed.data;
+  const limited = await signupLimit();
+  if (limited) return { error: limited, values };
   if (await db.user.findUnique({ where: { email: v.email } })) {
     return { error: "An account already exists with this email.", fieldErrors: { email: "This email is already registered. Try logging in." }, values };
   }

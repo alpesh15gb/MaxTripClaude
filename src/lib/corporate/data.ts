@@ -83,8 +83,10 @@ export function tempPassword(len = 10) {
   return s.slice(0, len - 3) + "Mx" + String(bytes[0] % 10);
 }
 
+/** Text that a spreadsheet would run as a formula gets a leading apostrophe; plain numbers stay numbers. */
 export function csvCell(v: unknown) {
-  const s = v == null ? "" : String(v);
+  const raw = v == null ? "" : String(v);
+  const s = /^[=+\-@\t\r]/.test(raw) && !/^[+-]?\d+(\.\d+)?$/.test(raw) ? `'${raw}` : raw;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 export const csvRow = (cells: unknown[]) => cells.map(csvCell).join(",");

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FlaskConical, Lock, ShieldCheck, BadgeCheck } from "lucide-react";
 import { db } from "@/lib/db";
+import { paymentMode } from "@/lib/payments";
 import { canAccessBooking } from "@/app/actions/booking";
 import { LogoMark } from "@/components/logo";
 import { PRODUCT_ICON } from "@/components/booking/itinerary-summary";
@@ -14,7 +15,7 @@ export const metadata: Metadata = { title: "Secure payment (sandbox)", robots: {
 export default async function SandboxPayPage({ params }: { params: Promise<{ txn: string }> }) {
   const { txn } = await params;
   const pay = await db.payment.findUnique({ where: { merchantTxnId: txn }, include: { booking: true } });
-  if (!pay || pay.provider !== "MOCK" || !(await canAccessBooking(pay.booking))) notFound();
+  if (!pay || pay.provider !== "MOCK" || paymentMode() !== "MOCK" || !(await canAccessBooking(pay.booking))) notFound();
   const b = pay.booking;
   const Icon = PRODUCT_ICON[b.product as keyof typeof PRODUCT_ICON] ?? ShieldCheck;
 
@@ -82,10 +83,10 @@ export default async function SandboxPayPage({ params }: { params: Promise<{ txn
                 <span className="grid h-14 w-14 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">
                   <BadgeCheck className="h-7 w-7" />
                 </span>
-                <h1 className="mt-4 text-lg font-bold text-ink-900">This payment is already {pay.status.toLowerCase()}</h1>
-                <p className="mt-1 text-sm text-ink-500">There&apos;s nothing more to do here.</p>
-                <Link href={`/booking/${b.id}`} className="mt-5 inline-flex h-11 items-center rounded-xl bg-brand-600 px-5 text-sm font-semibold text-white">
-                  View booking
+                <h1 className="mt-4 text-lg font-bold text-ink-900">{pay.status === "SUPERSEDED" ? "Your booking changed after this payment was started" : `This payment is already ${pay.status === "CAPTURED_MISMATCH" ? "closed" : pay.status.toLowerCase()}`}</h1>
+                <p className="mt-1 text-sm text-ink-500">{pay.status === "SUPERSEDED" ? "Go back to checkout to pay the new total." : "There's nothing more to do here."}</p>
+                <Link href={`/${pay.status === "SUPERSEDED" ? "checkout" : "booking"}/${b.id}`} className="mt-5 inline-flex h-11 items-center rounded-xl bg-brand-600 px-5 text-sm font-semibold text-white">
+                  {pay.status === "SUPERSEDED" ? "Back to checkout" : "View booking"}
                 </Link>
               </div>
             )}

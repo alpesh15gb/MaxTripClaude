@@ -2,13 +2,9 @@
 import { redirect } from "next/navigation";
 import { createSession } from "@/lib/auth";
 import { requestLoginOtp, verifyLoginOtp } from "@/lib/otp-login";
+import { safeNext } from "@/lib/site/safe-next";
 
 export type OtpState = { step: "phone" | "code"; mobile?: string; error?: string; notice?: string } | undefined;
-
-function safeNext(v: FormDataEntryValue | null) {
-  const s = typeof v === "string" ? v : "";
-  return s.startsWith("/") && !s.startsWith("//") && !s.startsWith("/\\") ? s : null;
-}
 
 export async function otpAction(prev: OtpState, fd: FormData): Promise<OtpState> {
   const intent = String(fd.get("intent") ?? "send");
@@ -21,6 +17,6 @@ export async function otpAction(prev: OtpState, fd: FormData): Promise<OtpState>
   if (intent === "change") return { step: "phone", mobile };
   const r = await verifyLoginOtp(mobile, String(fd.get("code") ?? ""));
   if (!r.user) return { step: "code", mobile, error: r.error };
-  await createSession({ uid: r.user.id, role: "CUSTOMER", cid: null });
+  await createSession(r.user);
   redirect(safeNext(fd.get("next")) ?? "/");
 }

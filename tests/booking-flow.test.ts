@@ -92,13 +92,14 @@ describe("customer flight booking", () => {
     expect((await startCheckout(b.id, "http://localhost:3000")).kind).toBe("redirect");
   });
 
-  it("refuses a payment whose amount doesn't match", async () => {
+  it("refunds a payment whose amount doesn't match, without booking", async () => {
     let b = await createFlightDraft({ channel: "B2C" }, search(31), [await cheapestPriceId(search(31))]);
     b = await saveDetails(b.id, { travellers: [traveller], contact });
     await startCheckout(b.id, "http://localhost:3000");
     const pay = await db.payment.findFirstOrThrow({ where: { bookingId: b.id } });
     const res = await payCallback(pay.merchantTxnId, 1, "SENT_FOR_CAPTURE");
-    expect(res.status).toBe("FAILED");
+    expect(res.status).toBe("CAPTURED_MISMATCH");
+    expect(await db.payment.findUniqueOrThrow({ where: { id: pay.id } })).toMatchObject({ status: "REFUNDED", captured: 1, refunded: 1 });
     expect((await db.booking.findUniqueOrThrow({ where: { id: b.id } })).status).toBe("PAYMENT_FAILED");
   });
 

@@ -63,7 +63,7 @@ export async function resetPassword(token: string, password: string): Promise<{ 
   if (!user || !user.active) return { ok: false, error: "This link has expired or was already used. Please ask for a new one." };
   const used = await db.passwordReset.updateMany({ where: { tokenHash: r.tokenHash, usedAt: null }, data: { usedAt: new Date() } });
   if (!used.count) return { ok: false, error: "This link was already used. Please ask for a new one." };
-  await db.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(password) } });
+  await db.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(password), credentialsVersion: { increment: 1 } } }); // also signs out every device
   await db.passwordReset.deleteMany({ where: { userId: user.id, usedAt: null } });
   await clearFailures([`email:${user.email}`]);
   return { ok: true };

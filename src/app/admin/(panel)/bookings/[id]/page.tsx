@@ -35,6 +35,7 @@ import { ConfirmAction } from "@/components/admin/client";
 import { Dl, PageHeader, Panel, ProductIcon, StageDots, StatusBadge } from "@/components/admin/ui";
 import { cancelBookingAction, closeChangeRequestAction, markIssuedAction, markRefundDoneAction, quoteCancellationAction, recheckSupplierAction, refundAndCloseAction, resendConfirmationAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
 import { cancellationOf } from "@/lib/booking/cancellation";
+import { paidPending } from "@/lib/booking/service";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   await requireAdmin();
@@ -42,6 +43,13 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const b = await db.booking.findUnique({ where: { id }, select: { ref: true } });
   return { title: b ? `Booking ${b.ref}` : "Booking" };
 }
+
+const PAYMENT_EVENT: Record<string, string> = {
+  SUCCESS: "Payment received",
+  REFUNDED: "Payment refunded",
+  SUPERSEDED: "Payment replaced: the booking was changed",
+  CAPTURED_MISMATCH: "Payment didn't match: refund still to be sent",
+};
 
 type Ev = { at: Date; title: string; sub?: string; tone: "brand" | "positive" | "negative" | "neutral" | "attention"; icon: React.ReactNode };
 
@@ -72,11 +80,13 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
   const margin = marginOf(b);
   const heldPayment = b.payments.some((p) => p.status === "SUCCESS");
   const refundVerified = (b.failureReason ?? "").includes(REFUND_MARK);
-  const awaitingSupplier = b.status === "PENDING_PAYMENT" && !!b.invoiceNo && heldPayment;
+  const awaitingSupplier = paidPending(b);
+  // Money that arrived but didn't fit the booking and hasn't gone back yet.
+  const heldMismatch = b.payments.some((p) => p.status === "CAPTURED_MISMATCH");
   const canCancel = !["CANCELLED", "REJECTED", "FAILED", "CANCELLING"].includes(b.status) && !awaitingSupplier;
   const cancelRec = cancellationOf(b);
   const quote = cancelRec?.state === "QUOTED" && cancelRec.quote && Date.now() - Date.parse(cancelRec.quote.at) < 30 * 60_000 ? cancelRec.quote : null;
-  const refundIssues = b.payments.filter((p) => p.refundError && p.status === "SUCCESS");
+  const refundIssues = b.payments.filter((p) => p.refundError && (p.status === "SUCCESS" || p.status === "CAPTURED_MISMATCH"));
 
   // Status timeline
   const events: Ev[] = [{ at: b.createdAt, title: "Booking created", sub: `${b.channel === "CORPORATE" ? "Corporate" : "B2C"} · ${PRODUCT_SINGULAR[b.product]}`, tone: "brand", icon: <CircleDot className="h-3.5 w-3.5" /> }];
@@ -93,9 +103,9 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
     if (p.status !== "INITIATED")
       events.push({
         at: p.updatedAt,
-        title: p.status === "SUCCESS" ? "Payment received" : p.status === "REFUNDED" ? "Payment refunded" : "Payment failed",
-        sub: p.method ?? undefined,
-        tone: p.status === "SUCCESS" ? "positive" : p.status === "REFUNDED" ? "attention" : "negative",
+        title: PAYMENT_EVENT[p.status] ?? "Payment failed",
+        sub: p.captured != null ? `${money(p.captured)} arrived but wasn't used: ${p.note ?? "it didn't fit the booking"}` : (p.method ?? undefined),
+        tone: p.status === "SUCCESS" ? "positive" : p.status === "REFUNDED" ? "attention" : p.status === "SUPERSEDED" ? "neutral" : "negative",
         icon: p.status === "SUCCESS" ? <CheckCircle2 className="h-3.5 w-3.5" /> : p.status === "REFUNDED" ? <Undo2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />,
       });
   }
@@ -174,12 +184,16 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 <RefreshCw className="h-4 w-4" /> Retry supplier
               </ConfirmAction>
             )}
-            {["FAILED", "CANCELLED"].includes(b.status) && b.payments.length > 0 && !refundVerified && (
+            {(heldMismatch || (["FAILED", "CANCELLED"].includes(b.status) && b.payments.length > 0 && !refundVerified)) && (
               <ConfirmAction
                 action={markRefundDoneAction}
                 fields={{ id: b.id }}
                 title="Mark the refund as done?"
-                body="Confirm you've checked the refund reached the customer (gateway dashboard or wallet ledger). This adds a note to the booking and marks any held payment as refunded."
+                body={
+                  heldMismatch && !["FAILED", "CANCELLED"].includes(b.status)
+                    ? "Confirm you've refunded the payment that didn't match this booking (gateway dashboard). The booking itself and its own payment aren't touched."
+                    : "Confirm you've checked the refund reached the customer (gateway dashboard or wallet ledger). This adds a note to the booking and marks any held payment as refunded."
+                }
                 confirmLabel="Mark refund done"
                 reason={{ label: "Reference (optional)", placeholder: "e.g. Razorpay refund ID or UTR" }}
               >
@@ -422,8 +436,8 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                         <td className="px-3 py-3 font-mono text-xs text-ink-500">{p.gid ?? "—"}</td>
                         <td className="px-3 py-3 text-ink-600">{p.method ?? "—"}</td>
                         <td className="px-3 py-3">
-                          <Badge tone={p.status === "SUCCESS" ? "positive" : p.status === "FAILED" ? "negative" : p.status === "REFUNDED" ? "attention" : "neutral"}>
-                            {p.status.charAt(0) + p.status.slice(1).toLowerCase()}
+                          <Badge tone={p.status === "SUCCESS" ? "positive" : p.status === "FAILED" || p.status === "CAPTURED_MISMATCH" ? "negative" : p.status === "REFUNDED" ? "attention" : "neutral"}>
+                            {p.status === "CAPTURED_MISMATCH" ? "Didn't match" : p.status === "SUPERSEDED" ? "Replaced" : p.status.charAt(0) + p.status.slice(1).toLowerCase()}
                           </Badge>
                         </td>
                         <td className="px-5 py-3 text-right font-semibold text-ink-900 tabular">{money2(p.amount)}</td>

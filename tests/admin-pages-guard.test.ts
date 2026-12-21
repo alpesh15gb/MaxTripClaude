@@ -1,12 +1,13 @@
 import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { deriveKey } from "@/lib/secret";
 
 // A layout's redirect does not stop its pages from running, so each admin page has to refuse a
 // visitor itself, before it reads anything. These tests run every page with no session (and with a
 // customer's) against a database that records what is read.
 
-const seen = vi.hoisted(() => ({ reads: [] as string[], token: undefined as string | undefined, user: null as null | { id: string; role: string; active: boolean } }));
+const seen = vi.hoisted(() => ({ reads: [] as string[], token: undefined as string | undefined, user: null as null | { id: string; role: string; active: boolean; credentialsVersion: number } }));
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (n: string) => (n === "mt_session" && seen.token ? { value: seen.token } : undefined), set: () => {}, delete: () => {} }),
@@ -61,7 +62,7 @@ describe("admin pages refuse visitors who aren't admins", () => {
   it.each(pages)("%s redirects a signed-in customer", async (p) => {
     const { SignJWT } = await import("jose");
     seen.token = await sessionToken(SignJWT);
-    seen.user = { id: "c1", role: "CUSTOMER", active: true };
+    seen.user = { id: "c1", role: "CUSTOMER", active: true, credentialsVersion: 0 };
     const mod = await import(/* @vite-ignore */ path.join(root, p));
     expect(await outcome(mod.default)).toMatch(/^NEXT_REDIRECT;.*\/admin\/login/);
     expect(seen.reads).toEqual(["session"]);
@@ -76,5 +77,5 @@ describe("admin pages refuse visitors who aren't admins", () => {
 });
 
 async function sessionToken(SignJWT: typeof import("jose").SignJWT) {
-  return new SignJWT({ uid: "c1", role: "ADMIN" }).setProtectedHeader({ alg: "HS256" }).setExpirationTime("1h").sign(new TextEncoder().encode(process.env.AUTH_SECRET));
+  return new SignJWT({ uid: "c1", role: "ADMIN", cv: 0 }).setProtectedHeader({ alg: "HS256" }).setExpirationTime("1h").sign(deriveKey("session"));
 }

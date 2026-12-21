@@ -2,6 +2,7 @@
    ~90 historical bookings and abandoned shopping journeys so every screen has realistic content. */
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
 import { mockFlights } from "../src/lib/providers/mock/flights";
 import { mockHotels } from "../src/lib/providers/mock/hotels";
 import { mockCabs } from "../src/lib/providers/mock/cabs-insurance";
@@ -18,7 +19,23 @@ const ref = () => "MT" + Array.from({ length: 8 }, () => REF[Math.floor(r() * RE
 const FIRST = ["Aarav", "Vivaan", "Aditya", "Ananya", "Diya", "Ishaan", "Kabir", "Meera", "Riya", "Rohan", "Saanvi", "Arjun", "Neha", "Karan", "Pooja", "Siddharth", "Tanvi", "Varun", "Zara", "Nikhil"];
 const LAST = ["Sharma", "Patel", "Iyer", "Reddy", "Nair", "Gupta", "Mehta", "Kapoor", "Singh", "Das", "Joshi", "Rao", "Banerjee", "Menon", "Shah"];
 
+// The demo passwords are in the README of a public repository. They are only used for local development;
+// on a production server every demo login gets SEED_PASSWORD, or a random one printed once below.
+const LIVE = process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
+const generated = process.env.SEED_PASSWORD || randomBytes(15).toString("base64url");
+const demoPassword = (published: string) => (LIVE ? generated : published);
+
+/** This script deletes everything before it loads the demo data, so a live site has to insist. */
+async function refuseOnLive() {
+  if (!LIVE) return;
+  if (process.env.ALLOW_SEED !== "true") throw new Error("Not seeding: this is a production environment. The seed deletes all data and creates demo logins. Set ALLOW_SEED=true if that is really what you want.");
+  if (process.env.SEED_PASSWORD && process.env.SEED_PASSWORD.length < 12) throw new Error("SEED_PASSWORD must be at least 12 characters.");
+  const users = await db.user.count();
+  if (users > 0 && process.env.FORCE_SEED !== "1") throw new Error(`Not seeding: this database already has ${users} users, and the seed would delete everything in it. Set FORCE_SEED=1 as well to wipe it.`);
+}
+
 async function main() {
+  await refuseOnLive();
   console.log("Resetting data…");
   await db.funnelEvent.deleteMany();
   await db.funnelSession.deleteMany();
@@ -35,8 +52,8 @@ async function main() {
 
   const pw = (p: string) => bcrypt.hashSync(p, 10);
 
-  await db.user.create({ data: { email: "admin@maxtravel.in", name: "Priya Admin", role: "ADMIN", passwordHash: pw("Admin@123") } });
-  const demo = await db.user.create({ data: { email: "demo@maxtravel.in", name: "Rahul Verma", phone: "9876543210", role: "CUSTOMER", passwordHash: pw("Demo@123") } });
+  await db.user.create({ data: { email: "admin@maxtravel.in", name: "Priya Admin", role: "ADMIN", passwordHash: pw(demoPassword("Admin@123")) } });
+  const demo = await db.user.create({ data: { email: "demo@maxtravel.in", name: "Rahul Verma", phone: "9876543210", role: "CUSTOMER", passwordHash: pw(demoPassword("Demo@123")) } });
 
   // Corporate client
   const acme = await db.company.create({
@@ -57,8 +74,8 @@ async function main() {
     },
   });
   await db.travelPolicy.create({ data: { companyId: acme.id, maxCabin: "ECONOMY", maxFlightFare: 12000, maxHotelPerNight: 7500, maxHotelStars: 4, minAdvanceDays: 3, approvalMode: "OUT_OF_POLICY", allowedCabTypes: "HATCHBACK,SEDAN,SUV" } });
-  const corpAdmin = await db.user.create({ data: { email: "travel@acme.test", name: "Sneha Kulkarni", role: "CORP_ADMIN", companyId: acme.id, employeeCode: "ACM001", department: "Administration", costCenter: "ADM-100", phone: "9845012345", passwordHash: pw("Corp@123") } });
-  const approver = await db.user.create({ data: { email: "manager@acme.test", name: "Vikram Rao", role: "CORP_APPROVER", companyId: acme.id, employeeCode: "ACM014", department: "Engineering", costCenter: "ENG-200", phone: "9845098765", passwordHash: pw("Corp@123") } });
+  const corpAdmin = await db.user.create({ data: { email: "travel@acme.test", name: "Sneha Kulkarni", role: "CORP_ADMIN", companyId: acme.id, employeeCode: "ACM001", department: "Administration", costCenter: "ADM-100", phone: "9845012345", passwordHash: pw(demoPassword("Corp@123")) } });
+  const approver = await db.user.create({ data: { email: "manager@acme.test", name: "Vikram Rao", role: "CORP_APPROVER", companyId: acme.id, employeeCode: "ACM014", department: "Engineering", costCenter: "ENG-200", phone: "9845098765", passwordHash: pw(demoPassword("Corp@123")) } });
   const depts = ["Engineering", "Sales", "Marketing", "Finance", "Customer Success"];
   const emps = [];
   for (let i = 0; i < 9; i++) {
@@ -76,7 +93,7 @@ async function main() {
           costCenter: `${depts[i % depts.length].slice(0, 3).toUpperCase()}-${200 + i * 10}`,
           approverId: approver.id,
           phone: `98${between(r, 10000000, 99999999)}`,
-          passwordHash: pw("Corp@123"),
+          passwordHash: pw(demoPassword("Corp@123")),
         },
       }),
     );
@@ -85,7 +102,7 @@ async function main() {
     data: { name: "Globex Logistics", legalName: "Globex Logistics LLP", gstin: "27AAJFG5678K1Z2", city: "Mumbai", state: "Maharashtra", contactEmail: "admin@globex.test", contactPhone: "9820011223", status: "PENDING", billingMode: "CREDIT", creditLimit: 0 },
   });
   await db.travelPolicy.create({ data: { companyId: globex.id } });
-  await db.user.create({ data: { email: "admin@globex.test", name: "Farhan Qureshi", role: "CORP_ADMIN", companyId: globex.id, passwordHash: pw("Corp@123") } });
+  await db.user.create({ data: { email: "admin@globex.test", name: "Farhan Qureshi", role: "CORP_ADMIN", companyId: globex.id, passwordHash: pw(demoPassword("Corp@123")) } });
 
   // Wallet ledger events, written in date order after bookings are generated
   const ledger: { at: Date; type: "CREDIT" | "DEBIT" | "REFUND"; amount: number; note: string; bookingId?: string }[] = [
@@ -343,9 +360,10 @@ async function main() {
     }
   }
   console.log("Seed complete.");
-  console.log("  Admin:     admin@maxtravel.in / Admin@123");
-  console.log("  Customer:  demo@maxtravel.in / Demo@123");
-  console.log("  Corporate: travel@acme.test / Corp@123 (admin), manager@acme.test (approver), employee@acme.test (traveller)");
+  console.log("  Admin:     admin@maxtravel.in / " + (LIVE ? "(password below)" : "Admin@123"));
+  console.log("  Customer:  demo@maxtravel.in / " + (LIVE ? "(password below)" : "Demo@123"));
+  console.log("  Corporate: travel@acme.test / " + (LIVE ? "(password below)" : "Corp@123") + " (admin), manager@acme.test (approver), employee@acme.test (traveller)");
+  if (LIVE) console.log(process.env.SEED_PASSWORD ? "  Password for all of them: the SEED_PASSWORD you set." : `  Password for all of them, shown only now: ${generated}`);
 }
 
 main()

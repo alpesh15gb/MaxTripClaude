@@ -1,7 +1,8 @@
 import "server-only";
-import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
-import { clearFailures, clientIp, lockedFor, lockMessage, recordFailure } from "@/lib/auth-throttle";
+import { deriveKey } from "@/lib/secret";
+import { clearFailures, clientIp, lockedFor, lockMessage, recordFailure, reserveAttempt } from "@/lib/auth-throttle";
 import { indianMobile, sendOtpSms, smsEnabled } from "@/lib/messaging";
 
 // Sign in with a code sent to the mobile number on a customer account. Off until OTP_LOGIN=on and SMS is set up.
@@ -14,8 +15,7 @@ const PER_HOUR = 5;
 
 export const otpLoginEnabled = () => (process.env.OTP_LOGIN || "").toLowerCase() === "on" && smsEnabled();
 
-const pepper = () => process.env.AUTH_SECRET || "dev-secret-dev-secret-dev-secret-123";
-const hashCode = (mobile: string, code: string) => createHash("sha256").update(`${pepper()}:${mobile}:${code}`).digest("hex");
+const hashCode = (mobile: string, code: string) => createHmac("sha256", deriveKey("otp")).update(`${mobile}:${code}`).digest("hex");
 
 async function customerByMobile(mobile: string) {
   const users = await db.user.findMany({ where: { phone: { endsWith: mobile }, role: "CUSTOMER", active: true }, take: 2 });
@@ -59,19 +59,15 @@ export async function verifyLoginOtp(raw: string, code: string, now = new Date()
   const clean = code.replace(/\D/g, "");
   if (!mobile || clean.length !== 6) return { error: "Enter the 6-digit code we sent you." } as const;
   const keys = [`otp:${mobile}`];
-  const mins = await lockedFor(keys);
+  const mins = (await lockedFor(keys)) || (await reserveAttempt(keys)); // counted before the code is checked
   if (mins) return { error: lockMessage(mins) } as const;
   const row = await db.otpCode.findFirst({ where: { phone: mobile, purpose: "LOGIN", expiresAt: { gt: now } }, orderBy: { createdAt: "desc" } });
   const wrong = { error: "That code isn't right, or it has expired. Check the SMS or ask for a new code." } as const;
-  if (!row || row.attempts >= MAX_TRIES) {
-    await recordFailure(keys);
-    return wrong;
-  }
+  if (!row || row.attempts >= MAX_TRIES) return wrong;
   const a = Buffer.from(row.codeHash, "hex");
   const b = Buffer.from(hashCode(mobile, clean), "hex");
   if (a.length !== b.length || !timingSafeEqual(a, b)) {
     await db.otpCode.update({ where: { id: row.id }, data: { attempts: { increment: 1 } } });
-    await recordFailure(keys);
     return wrong;
   }
   await db.otpCode.deleteMany({ where: { phone: mobile, purpose: "LOGIN" } });

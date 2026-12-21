@@ -1,6 +1,7 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { db } from "@/lib/db";
+import { authSecret } from "@/lib/secret";
 import { KEY_DEFS, KEY_NAMES, mask, settingKey } from "./defs";
 
 // Keys saved in admin Settings are stored in the database, secrets encrypted (AES-256-GCM) with a key
@@ -8,7 +9,7 @@ import { KEY_DEFS, KEY_NAMES, mask, settingKey } from "./defs";
 // away. At start-up and after every save they are laid over the server's environment, so every part
 // of the app that reads process.env sees them; a field left empty keeps the extra.env value.
 
-const encKey = () => createHash("sha256").update(`apikeys:${process.env.KEYS_ENCRYPTION_KEY || process.env.AUTH_SECRET || "dev-secret-dev-secret-dev-secret-123"}`).digest();
+const encKey = () => createHash("sha256").update(`apikeys:${process.env.KEYS_ENCRYPTION_KEY || authSecret()}`).digest();
 
 export function sealKey(plain: string) {
   const iv = randomBytes(12);

@@ -4,7 +4,8 @@ import { FareHold } from "@/components/checkout/fare-hold";
 import { notFound, redirect } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import { getBooking, visiblePromos } from "@/lib/booking/service";
-import { canAccessBooking } from "@/app/actions/booking";
+import { canAccessBooking, canEditBooking } from "@/app/actions/booking";
+import { returnedPayment } from "@/lib/booking/refunds";
 import { currentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { needsApproval, policyViolations } from "@/lib/booking/policy";
@@ -42,7 +43,12 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const b = await getBooking(id);
   if (!b || !(await canAccessBooking(b))) notFound();
-  if (!["DRAFT", "PENDING_PAYMENT", "PAYMENT_FAILED"].includes(b.status)) redirect(`/booking/${b.id}`);
+  if (!["DRAFT", "PENDING_PAYMENT", "PAYMENT_FAILED"].includes(b.status) || b.payments.some((p) => p.status === "SUCCESS")) redirect(`/booking/${b.id}`);
+  // Someone who only looked up a company booking can see it, but not change or pay for it here.
+  if (!(await canEditBooking(b))) {
+    if (b.status === "DRAFT") notFound();
+    redirect(`/booking/${b.id}`);
+  }
   const it = safeJson<Itinerary | null>(b.itinerary, null);
   if (!it) notFound();
 
@@ -54,13 +60,19 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
   let corporate: CorporateInfo | null = null;
   if (channel === "CORPORATE" && b.company) {
     const c = b.company;
-    const employees = await db.user.findMany({
-      where: { companyId: c.id, active: true },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, email: true, phone: true, department: true, employeeCode: true },
-    });
-    const violations = policyViolations(c.policy, it, b.supplierFare + b.markup + b.addonsTotal, b.travelDate);
     const canChoose = !!user && user.companyId === c.id && ["CORP_ADMIN", "CORP_APPROVER"].includes(user.role);
+    // Colleagues' details go to the browser only for people who may book for them. Everyone else gets
+    // the traveller's name and nothing more.
+    const employees: CorporateInfo["employees"] = canChoose
+      ? await db.user.findMany({
+          where: { companyId: c.id, active: true },
+          orderBy: { name: "asc" },
+          select: { id: true, name: true, email: true, phone: true, department: true, employeeCode: true },
+        })
+      : b.traveller
+        ? [{ id: b.traveller.id, name: b.traveller.name }]
+        : [];
+    const violations = policyViolations(c.policy, it, b.supplierFare + b.markup + b.addonsTotal, b.travelDate);
     const billingMode = (c.billingMode as CorporateInfo["billingMode"]) ?? "WALLET";
     const billingNote =
       billingMode === "WALLET"
@@ -105,6 +117,8 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
       }
     : null;
 
+  const returned = returnedPayment(b.payments);
+
   return (
     <div className="min-h-dvh bg-ink-50">
       <div className="hero-mesh text-white">
@@ -117,7 +131,12 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
         </div>
       </div>
       <div className="container-page py-6 sm:py-8">
-        {b.status === "PAYMENT_FAILED" && (
+        {b.status === "PAYMENT_FAILED" && returned && (
+          <Alert tone="error" title="Your last payment wasn't used" className="mb-5">
+            {returned} Please check the details and total below before you pay again.
+          </Alert>
+        )}
+        {b.status === "PAYMENT_FAILED" && !returned && (
           <Alert tone="error" title="Your last payment didn't go through" className="mb-5">
             No money was taken. Check your details and try again — your price is still held.
           </Alert>

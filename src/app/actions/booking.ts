@@ -38,22 +38,46 @@ export async function appUrl() {
 export async function currentActor(): Promise<Actor> {
   const user = await currentUser();
   const sid = await visitorId();
-  if (user && CORP_ROLES.includes(user.role as Role) && user.companyId) {
+  // Someone from a pending or suspended company can still shop for themselves, but not for the company.
+  if (user && CORP_ROLES.includes(user.role as Role) && user.companyId && user.company?.status === "ACTIVE") {
     return { userId: user.id, companyId: user.companyId, travellerUserId: user.id, channel: "CORPORATE", sessionId: sid };
   }
   return { userId: user?.id ?? null, channel: "B2C", sessionId: sid };
 }
 
-/** A shopper can only see/act on bookings they created (same browser, same account, or same company). */
-export async function canAccessBooking(b: Pick<Booking, "id" | "sessionId" | "userId" | "companyId" | "travellerUserId">) {
+type Owned = Pick<Booking, "id" | "sessionId" | "userId" | "companyId" | "travellerUserId">;
+type Viewer = Awaited<ReturnType<typeof currentUser>>;
+
+/** A company's booking belongs to the company: only signed-in members of it, while it is active. */
+function companyMember(user: Viewer, b: Owned) {
+  if (!user || !b.companyId || user.companyId !== b.companyId || user.company?.status !== "ACTIVE") return false;
+  return b.userId === user.id || b.travellerUserId === user.id || MANAGERS.includes(user.role);
+}
+const MANAGERS = ["CORP_ADMIN", "CORP_APPROVER"];
+
+/**
+ * A shopper can only see bookings they created (same browser, same account). Company bookings need a
+ * sign-in; the browser that made one isn't enough, because the account may have been closed since.
+ */
+export async function canAccessBooking(b: Owned) {
   const user = await currentUser();
   if (user?.role === "ADMIN") return true;
+  if (b.companyId) return companyMember(user, b) || hasGuestAccess(b.id);
   const sid = await visitorId();
   if (b.sessionId && sid && b.sessionId === sid) return true;
   if (user && (b.userId === user.id || b.travellerUserId === user.id)) return true;
-  if (user && b.companyId && user.companyId === b.companyId && ["CORP_ADMIN", "CORP_APPROVER"].includes(user.role)) return true;
   // Found through "Find a booking" with its reference and contact email or mobile.
   return hasGuestAccess(b.id);
+}
+
+/**
+ * Who may change or pay for a booking. For a company booking that spends the company's money, so
+ * having looked it up with its reference and contact isn't enough.
+ */
+export async function canEditBooking(b: Owned) {
+  if (!b.companyId) return canAccessBooking(b);
+  const user = await currentUser();
+  return user?.role === "ADMIN" || companyMember(user, b);
 }
 
 function friendly(e: unknown) {
@@ -92,12 +116,14 @@ export async function submitCheckoutAction(_prev: ActionState, fd: FormData): Pr
   let dest: string;
   try {
     const b = await db.booking.findUnique({ where: { id: bookingId } });
-    if (!b || !(await canAccessBooking(b))) return { error: "Booking not found." };
+    if (!b || !(await canEditBooking(b))) return { error: "Booking not found." };
     const input = JSON.parse(String(fd.get("payload"))) as CheckoutInput;
     const travellerUserId = fd.get("travellerUserId") ? String(fd.get("travellerUserId")) : null;
-    if (travellerUserId && b.companyId) {
-      const emp = await db.user.findFirst({ where: { id: travellerUserId, companyId: b.companyId } });
-      if (emp) await db.booking.update({ where: { id: b.id }, data: { travellerUserId: emp.id } });
+    // Who travels decides who approves, so only the company's admins and approvers may choose someone else.
+    if (travellerUserId && b.companyId && travellerUserId !== b.travellerUserId) {
+      const me = await currentUser();
+      const emp = me && me.companyId === b.companyId && MANAGERS.includes(me.role) ? await db.user.findFirst({ where: { id: travellerUserId, companyId: b.companyId, active: true } }) : null;
+      if (emp) await db.booking.updateMany({ where: { id: b.id, status: { in: ["DRAFT", "PAYMENT_FAILED", "PENDING_PAYMENT"] }, payments: { none: { status: "SUCCESS" } } }, data: { travellerUserId: emp.id } });
     }
     const saved = await saveDetails(bookingId, input);
     if (fd.get("saveTravellers") === "1") {
@@ -127,7 +153,7 @@ export async function applyPromoAction(_prev: ActionState, fd: FormData): Promis
   if (!code.trim()) return { error: "Enter a promo code." };
   try {
     const b = await db.booking.findUnique({ where: { id: bookingId } });
-    if (!b || !(await canAccessBooking(b))) return { error: "Booking not found." };
+    if (!b || !(await canEditBooking(b))) return { error: "Booking not found." };
     const user = await currentUser();
     const updated = await applyPromo(bookingId, code, user?.id);
     revalidatePath(`/checkout/${bookingId}`);
@@ -140,7 +166,7 @@ export async function applyPromoAction(_prev: ActionState, fd: FormData): Promis
 export async function removePromoAction(fd: FormData) {
   const bookingId = String(fd.get("bookingId"));
   const b = await db.booking.findUnique({ where: { id: bookingId } });
-  if (!b || !(await canAccessBooking(b))) return;
+  if (!b || !(await canEditBooking(b))) return;
   await removePromo(bookingId);
   revalidatePath(`/checkout/${bookingId}`);
 }
@@ -149,7 +175,7 @@ export async function removePromoAction(fd: FormData) {
 export async function retryPaymentAction(fd: FormData) {
   const bookingId = String(fd.get("bookingId"));
   const b = await db.booking.findUnique({ where: { id: bookingId } });
-  if (!b || !(await canAccessBooking(b))) redirect("/");
+  if (!b || !(await canEditBooking(b))) redirect("/");
   const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1" });
   redirect(out.kind === "redirect" ? out.url : `/booking/${bookingId}`);
 }

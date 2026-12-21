@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthCard } from "@/components/site/auth-card";
 import { currentUser } from "@/lib/auth";
+import { safeNext } from "@/lib/site/safe-next";
 import { otpLoginEnabled } from "@/lib/otp-login";
 import { LoginForm } from "./login-form";
 import { OtpLoginForm } from "./otp-form";
@@ -11,7 +12,7 @@ export const metadata: Metadata = { title: "Log in" };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; reset?: string }> }) {
   const { next, reset } = await searchParams;
-  const safe = next && next.startsWith("/") && !next.startsWith("//") ? next : undefined;
+  const safe = safeNext(next) ?? undefined;
   const user = await currentUser();
   if (user) redirect(safe ?? "/trips");
   return (

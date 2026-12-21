@@ -62,7 +62,7 @@ Options (all optional; the script discovers what it can):
   --base-dir DIR         Where releases live (default /opt/maxtravel)
   --backup-dir DIR       Where backups go (default /var/backups/maxtravel)
   --skip-db-backup       Go on without a database dump (not recommended)
-  --seed-demo            Empty database only: load MaxTravel's demo data (demo passwords!)
+  --seed-demo            Empty database only: load MaxTravel's demo data (random password, shown once)
   --create-admin EMAIL   Empty database only: create an admin; a random password is shown once
   --keep-new             rollback only: leave the new version running for inspection
 EOF
@@ -700,7 +700,7 @@ cmd_cutover() {
     local users; users="$(as_app node -e 'const {PrismaClient}=require("@prisma/client");const d=new PrismaClient();d.user.count().then(n=>{console.log(n);return d.$disconnect()}).catch(()=>console.log("?"))')"
     if [[ "$users" == 0 ]]; then
       if [[ $SEED_DEMO -eq 1 ]]; then
-        confirm "Load MaxTravel's demo data into this empty database (demo logins have published passwords)?" && as_app npx tsx prisma/seed.ts
+        confirm "Load MaxTravel's demo data into this empty database (the demo logins get a random password, shown once below)?" && as_app env NODE_ENV=production ALLOW_SEED=true npx tsx prisma/seed.ts
       elif [[ -n "$CREATE_ADMIN" ]]; then
         local pw; pw="$(head -c 24 /dev/urandom | base64 | tr -d '\n/+=' | cut -c1-20)"
         as_app env ADMIN_EMAIL="$CREATE_ADMIN" ADMIN_PW="$pw" node -e 'const {PrismaClient}=require("@prisma/client");const b=require("bcryptjs");const d=new PrismaClient();

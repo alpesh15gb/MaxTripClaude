@@ -31,6 +31,8 @@ model User {
   // Admin sign-in second step: base32 TOTP secret, and when it was confirmed (null = not set up yet).
   totpSecret    String?
   totpEnabledAt DateTime?
+  // Copied into each sign-in. Raised on a password reset or deactivation, which ends older sessions.
+  credentialsVersion Int @default(0)
   createdAt     DateTime  @default(now())
   savedTravellers SavedTraveller[]
   bookings      Booking[] @relation("BookedBy")
@@ -156,17 +158,26 @@ model Payment {
   id            String   @id @default(cuid())
   bookingId     String
   booking       Booking  @relation(fields: [bookingId], references: [id])
-  // PAYGLOCAL | MOCK | WALLET | CREDIT
+  // RAZORPAY | PAYGLOCAL | MOCK | WALLET | CREDIT
   provider      String
   merchantTxnId String   @unique
   gid           String?
   amount        Float
   currency      String   @default("INR")
   // INITIATED | SUCCESS | FAILED | REFUNDED (fully refunded; a partial refund keeps SUCCESS)
+  // SUPERSEDED (the booking was changed after this payment was started)
+  // CAPTURED_MISMATCH (money arrived that doesn't fit the booking; nothing booked, refund still to go through)
   status        String   @default("INITIATED")
   // Money sent back so far, and the last refund error the gateway gave (cleared when a refund succeeds).
   refunded      Float    @default(0)
   refundError   String?
+  // What the shopper was paying for (hash of total, travellers, extras, contact) when the payment started.
+  fingerprint   String?
+  // Set when captured money didn't fit the booking: how much arrived, and why it wasn't used.
+  captured      Float?
+  note          String?
+  // Sandbox only: the one result token that may still be used for this payment.
+  nonce         String?
   method        String?
   redirectUrl   String?
   statusUrl     String?

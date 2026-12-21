@@ -58,7 +58,7 @@ export function bookingFilters(sp: SP): BookingFilters {
 
 export function bookingWhere(f: BookingFilters): Prisma.BookingWhereInput {
   const and: Prisma.BookingWhereInput[] = [];
-  if (f.status === "ATTENTION") and.push({ status: { in: ["FAILED", "PENDING_PAYMENT", "CANCELLING"] } });
+  if (f.status === "ATTENTION") and.push({ OR: [{ status: { in: ["FAILED", "PENDING_PAYMENT", "CANCELLING"] } }, { payments: { some: { status: "CAPTURED_MISMATCH" } } }] });
   else if (f.status) and.push({ status: f.status });
   else and.push({ status: { not: "DRAFT" } });
   if (f.product) and.push({ product: f.product });

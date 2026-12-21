@@ -2,6 +2,7 @@ import "server-only";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
+import { deriveKey } from "@/lib/secret";
 
 // Guests (and people on another phone) can open a booking with its reference plus the
 // email or mobile it was booked with, like "Manage booking" on airline and OTA sites.
@@ -9,7 +10,7 @@ import { db } from "@/lib/db";
 
 const COOKIE = "mt_bk";
 const MAX_IDS = 20;
-const secret = () => new TextEncoder().encode(process.env.AUTH_SECRET || "dev-secret-dev-secret-dev-secret-123");
+const secret = () => deriveKey("guest-booking");
 
 export async function grantedBookingIds(): Promise<string[]> {
   const token = (await cookies()).get(COOKIE)?.value;

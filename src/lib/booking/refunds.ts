@@ -76,3 +76,43 @@ export async function refundMoney(bookingId: string, note: string, amount?: numb
 export function heldAmount(payments: { status: string; amount: number; refunded: number }[]) {
   return round2(payments.filter((p) => p.status === "SUCCESS").reduce((a, p) => a + p.amount - p.refunded, 0));
 }
+
+/**
+ * Sends back money that was captured but doesn't fit its booking (wrong amount, changed booking, paid
+ * twice). Nothing was booked with it. The desk is told either way; if the gateway refuses the refund
+ * the payment stays CAPTURED_MISMATCH until someone returns the money by hand.
+ */
+export async function refundMismatch(paymentId: string) {
+  const p = await db.payment.findUnique({ where: { id: paymentId }, include: { booking: true } });
+  if (!p || p.status !== "CAPTURED_MISMATCH") return false;
+  const amt = p.captured ?? p.amount;
+  let err = "No gateway reference on this payment";
+  if (p.gid) {
+    try {
+      const r = await (gatewayFor(p.provider) ?? gateway()).refund(p.gid, amt);
+      err = r.ok ? "" : `Gateway did not accept the refund${r.raw ? `: ${JSON.stringify(r.raw).slice(0, 200)}` : ""}`;
+    } catch (e) {
+      err = (e as Error).message || "Refund call failed";
+    }
+  }
+  await db.payment.update({
+    where: { id: p.id },
+    data: err ? { refundError: `${new Date().toISOString().slice(0, 16)} ${money(amt)}: ${err}`.slice(0, 500) } : { status: "REFUNDED", refunded: amt, refundError: null },
+  });
+  await alertDesk(`mismatch:${p.id}`, `Payment didn't match ${p.booking.ref}`, [
+    `${money(amt)} was paid for ${p.booking.ref} (${p.booking.title}) but wasn't used. ${p.note ?? "It didn't fit the booking"}.`,
+    err ? `The automatic refund failed: ${err}. Refund it from the gateway dashboard, then use Mark refund done on the booking.` : "It was refunded automatically. The customer may need help booking again.",
+    `Payment ${p.merchantTxnId}`,
+  ]);
+  return !err;
+}
+
+/** What to tell the customer about their newest payment that arrived but couldn't be used, or null. */
+export function returnedPayment(payments: { status: string; captured: number | null; amount: number }[]) {
+  const p = payments.find((x) => x.captured != null);
+  if (!p) return null;
+  const amt = money(p.captured ?? p.amount);
+  return p.status === "REFUNDED"
+    ? `We received ${amt}, but it didn't match the booking's current details, so we've refunded it to your original payment method. Banks usually show it within 5 to 7 working days.`
+    : `We received ${amt}, but it didn't match the booking's current details. Our desk is sending it back to you and will be in touch.`;
+}

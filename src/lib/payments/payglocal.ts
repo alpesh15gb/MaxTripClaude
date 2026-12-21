@@ -1,10 +1,10 @@
 // PayGlocal hosted-checkout adapter (pay-collect / redirect flow).
 // Request body: JWE encrypted with PayGlocal's public cert. Header x-gl-token-external: RS256 JWS over a
 // SHA-256 digest of the JWE, signed with the merchant private key. See docs/payglocal-api.md.
-import { CompactEncrypt, CompactSign, compactVerify, decodeProtectedHeader, importPKCS8, importSPKI, importX509 } from "jose";
+import { CompactEncrypt, CompactSign, compactVerify, importPKCS8, importSPKI, importX509 } from "jose";
 import { createHash, createPrivateKey } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { GatewayStatus, InitiateInput, InitiateResult, PaymentGateway } from "./types";
+import { RejectedCallback, type GatewayStatus, type InitiateInput, type InitiateResult, type PaymentGateway } from "./types";
 
 const cfg = () => ({
   base: process.env.PAYGLOCAL_BASE_URL || "https://api.uat.payglocal.in",
@@ -92,11 +92,16 @@ export const payglocal: PaymentGateway = {
 
   async verifyCallback(form) {
     const token = String(form.get("x-gl-token") ?? "");
-    if (!token) throw new Error("Missing x-gl-token");
-    const { alg } = decodeProtectedHeader(token);
-    const { payload } = await compactVerify(token, await loadPublicKey(alg || "RS256"));
-    const p = JSON.parse(new TextDecoder().decode(payload)) as { merchantTxnId: string; gid: string; status: string; amount?: string; paymentMethod?: string };
-    return { merchantTxnId: p.merchantTxnId, gid: p.gid, status: mapStatus(p.status), amount: p.amount ? Number(p.amount) : undefined, method: p.paymentMethod, raw: p };
+    if (!token) throw new RejectedCallback("Missing x-gl-token");
+    const publicKey = await loadPublicKey("RS256"); // a missing key file is our problem, not a bad token
+    let p: { merchantTxnId: string; gid: string; status: string; amount?: string; paymentMethod?: string };
+    try {
+      const { payload } = await compactVerify(token, publicKey, { algorithms: ["RS256"] });
+      p = JSON.parse(new TextDecoder().decode(payload));
+    } catch (e) {
+      throw new RejectedCallback(`PayGlocal token signature did not check out: ${(e as Error).message}`);
+    }
+    return { provider: "PAYGLOCAL", merchantTxnId: p.merchantTxnId, gid: p.gid, status: mapStatus(p.status), amount: p.amount ? Number(p.amount) : undefined, method: p.paymentMethod, raw: p };
   },
 
   async status(ref) {

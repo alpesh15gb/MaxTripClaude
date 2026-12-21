@@ -4,10 +4,11 @@ import { db } from "@/lib/db";
 
 // Slows down password guessing: after too many wrong attempts for one account (or from one address)
 // in 15 minutes, sign-in is refused for 15 minutes. A correct sign-in clears the account's count.
+// New accounts are limited per address too (signup).
 
 const WINDOW_MS = 15 * 60_000;
 const LOCK_MS = 15 * 60_000;
-const LIMITS: Record<string, number> = { email: 5, ip: 25, code: 5, otp: 5, otpip: 20 };
+const LIMITS: Record<string, number> = { email: 5, ip: 25, code: 5, otp: 5, otpip: 20, signup: 10 };
 
 export async function clientIp() {
   try {
@@ -28,19 +29,47 @@ export async function lockedFor(keys: string[]) {
   return until > now ? Math.ceil((until - now) / 60_000) : 0;
 }
 
+/**
+ * Counts one attempt for each key and locks a key that reaches its limit. The count is raised inside
+ * the database, so attempts arriving together are all counted. Returns the new counts.
+ */
 export async function recordFailure(keys: string[]) {
-  const now = new Date();
+  const counts: Record<string, number> = {};
   for (const key of keys) {
-    const r = await db.authThrottle.findUnique({ where: { key } });
-    const fresh = !r || now.getTime() - r.firstAt.getTime() > WINDOW_MS;
-    const count = fresh ? 1 : r!.count + 1;
-    const lockedUntil = count >= limitFor(key) ? new Date(now.getTime() + LOCK_MS) : fresh ? null : r!.lockedUntil;
-    await db.authThrottle.upsert({
-      where: { key },
-      create: { key, count, firstAt: now, lockedUntil },
-      update: { count, firstAt: fresh ? now : r!.firstAt, lockedUntil },
+    const now = new Date();
+    // An old window starts again from zero, unless a lock is still running.
+    await db.authThrottle.updateMany({
+      where: { key, firstAt: { lt: new Date(now.getTime() - WINDOW_MS) }, OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }] },
+      data: { count: 0, firstAt: now, lockedUntil: null },
     });
+    const r = await db.authThrottle.upsert({ where: { key }, create: { key, count: 1, firstAt: now }, update: { count: { increment: 1 } } });
+    counts[key] = r.count;
+    if (r.count >= limitFor(key)) await db.authThrottle.updateMany({ where: { key }, data: { lockedUntil: new Date(now.getTime() + LOCK_MS) } });
   }
+  return counts;
+}
+
+/** Counts an attempt before it is checked. Returns the minutes to wait when it is over the limit, else 0. */
+export async function reserveAttempt(keys: string[]) {
+  const counts = await recordFailure(keys);
+  return keys.some((k) => counts[k] > limitFor(k)) ? LOCK_MS / 60_000 : 0;
+}
+
+/** Gives back an attempt that turned out to be right (used for the address, which other people may share). */
+export async function releaseAttempt(keys: string[]) {
+  for (const key of keys) {
+    await db.authThrottle.updateMany({ where: { key, count: { gt: 0 } }, data: { count: { decrement: 1 } } });
+    await db.authThrottle.updateMany({ where: { key, count: { lt: limitFor(key) } }, data: { lockedUntil: null } });
+  }
+}
+
+/** Limits new accounts from one address. Returns the message to show, or null to go ahead. */
+export async function signupLimit() {
+  const ip = await clientIp();
+  if (ip === "unknown") return null;
+  const keys = [`signup:${ip}`];
+  const mins = (await lockedFor(keys)) || (await reserveAttempt(keys));
+  return mins ? lockMessage(mins) : null;
 }
 
 export async function clearFailures(keys: string[]) {

@@ -17,6 +17,8 @@ export default async function RazorpayPayPage({ params }: { params: Promise<{ tx
   if (!opts || !(await canAccessBooking(opts.pay.booking))) notFound();
   const b = opts.pay.booking;
   if (opts.pay.status === "SUCCESS" || b.status === "CONFIRMED") redirect(`/booking/${b.id}`);
+  // A payment that no longer fits the booking (or was closed) must not be paid: start again from checkout.
+  if (!["INITIATED", "FAILED"].includes(opts.pay.status)) redirect(`/checkout/${b.id}`);
   const base = await appUrl();
 
   return (

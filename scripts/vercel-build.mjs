@@ -1,7 +1,7 @@
 // Production build for Vercel (or any host with a Postgres database).
 // Local dev keeps using prisma/schema.prisma with SQLite. Here we derive a Postgres copy of
-// that schema, generate the client from it, sync the tables, seed demo data once if the
-// database is empty, then run `next build`.
+// that schema, generate the client from it, sync the tables, then run `next build`. Demo data is
+// loaded into an empty database only when ALLOW_SEED=true is set.
 import { execSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -35,16 +35,16 @@ const S = "--schema prisma/postgres/schema.prisma";
 run(`npx prisma generate ${S}`);
 run(`npx prisma db push ${S} --skip-generate`);
 
-// Seed only when the database has no users yet. The seed script wipes data, so never re-run it here.
+// Seed only when asked to, and only when the database has no users yet. The seed script wipes data.
 const { PrismaClient } = await import("@prisma/client");
 const db = new PrismaClient({ datasourceUrl: directUrl });
 const users = await db.user.count();
 await db.$disconnect();
-if (users === 0 || process.env.FORCE_SEED === "1") {
+if (process.env.ALLOW_SEED === "true" && (users === 0 || process.env.FORCE_SEED === "1")) {
   console.log("vercel-build: seeding demo data");
-  run("npx tsx prisma/seed.ts", { [urlKey]: directUrl, [directKey]: directUrl });
+  run("npx tsx prisma/seed.ts", { NODE_ENV: "production", [urlKey]: directUrl, [directKey]: directUrl });
 } else {
-  console.log(`vercel-build: database already has ${users} users, skipping seed`);
+  console.log(`vercel-build: database has ${users} users; demo data not loaded${users === 0 ? " (set ALLOW_SEED=true to load it)" : ""}`);
 }
 
 run("npx next build");

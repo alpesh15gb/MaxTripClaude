@@ -32,7 +32,7 @@ Tests: `npm test` (pricing rules, promo codes, PayGlocal request signing, bookin
 | Corporate approver | manager@acme.test | Corp@123 |
 | Corporate employee | employee@acme.test | Corp@123 |
 
-Change or remove these accounts before going live.
+These passwords are public, so they only exist in local development. On a production server the seed refuses to run unless `ALLOW_SEED=true` is set, and then gives the demo logins a random password (or `SEED_PASSWORD`). If a site was seeded before this rule existed, change or remove these accounts.
 
 In sandbox mode the payment step opens MaxTravel's own test page (`/pay/sandbox/...`) where you can pay or simulate a failure. No money moves.
 
@@ -61,6 +61,8 @@ Key folders:
 
 `DRAFT` → (`PENDING_APPROVAL` for corporate trips outside policy) → `PENDING_PAYMENT` → `CONFIRMED`, or `PAYMENT_FAILED` (customer can retry), `FAILED` (supplier refused after payment; refunded automatically), `CANCELLED`, `REJECTED`.
 
+A payment only counts for the booking exactly as it was when the payment started. Changing travellers, extras or a promo code replaces payments that are still open. If money arrives that doesn't fit (another amount, a changed or already paid booking), nothing is booked, the money is refunded automatically and the desk gets an alert. If the gateway refuses that refund, the payment stays "Didn't match" on the admin booking page until it is returned by hand.
+
 Corporate bookings are paid from the company wallet or credit line instead of the gateway, unless the company is set to pay by card.
 
 ### Pricing
@@ -70,8 +72,8 @@ The most specific markup rule wins (company > airline/city > route > cabin/stars
 
 ## Going live
 
-1. **Database.** Production runs on Postgres. `npm run vercel-build` (used automatically on Vercel) makes a Postgres copy of `prisma/schema.prisma` in `prisma/postgres/`, generates the client, runs `prisma db push`, seeds the demo data only when the database has no users, then runs `next build`. Local dev keeps using SQLite. On Vercel, connect a Postgres store (for example Neon) to the project so `DATABASE_URL` (and `DATABASE_URL_UNPOOLED`) are set. Before real customers use it, replace the demo accounts: create the real admin user (for example with a one-off script using `hashPassword` from `src/lib/auth.ts`) and remove the seeded ones. `FORCE_SEED=1` re-seeds and wipes all data, so never set it on a live site.
-2. **App settings.** Set `APP_URL` to the public https address (used for payment callbacks and email links) and `AUTH_SECRET` to a long random string.
+1. **Database.** Production runs on Postgres. `npm run vercel-build` (used automatically on Vercel) makes a Postgres copy of `prisma/schema.prisma` in `prisma/postgres/`, generates the client, runs `prisma db push`, then runs `next build`. It loads demo data only when `ALLOW_SEED=true` is set and the database has no users. Local dev keeps using SQLite. On Vercel, connect a Postgres store (for example Neon) to the project so `DATABASE_URL` (and `DATABASE_URL_UNPOOLED`) are set. Before real customers use it, replace the demo accounts: create the real admin user (for example with a one-off script using `hashPassword` from `src/lib/auth.ts`) and remove the seeded ones. `FORCE_SEED=1` together with `ALLOW_SEED=true` re-seeds and wipes all data, so never set them on a live site.
+2. **App settings.** Set `APP_URL` to the public https address (used for payment callbacks and email links) and `AUTH_SECRET` to a long random string of at least 32 characters (`openssl rand -base64 48`). The server refuses to start without it, or with the example value from this repository. Changing it signs everyone out, and API keys saved in Admin → Settings and admin phone codes have to be set up again (unless `KEYS_ENCRYPTION_KEY` is set, which keeps the saved API keys readable).
 3. **TripJack.** Get the API key from TripJack and ask them to whitelist the server's outbound IP. Set `SUPPLIER_MODE=tripjack`, `TRIPJACK_API_KEY`, and `TRIPJACK_BASE_URL` (test first, then production). TripJack's documentation is partner-only, so the request and response mapping in `src/lib/providers/tripjack/` follows their published samples and must be checked against the test environment before launch (see `docs/tripjack-api.md`, items marked unverified).
 4. **Razorpay.** From the Razorpay Dashboard get the key id and key secret (test keys start `rzp_test_`, live keys `rzp_live_`). Set `PAYMENT_MODE=razorpay`, `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. Add a webhook at `https://<your-domain>/api/payments/webhook` with the events `payment.captured`, `payment.failed` and `order.paid`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`. Every payment is checked with Razorpay's own API before a ticket is issued.
 5. **Cabs.** Built on the TripJack Cabs API v2 (`src/lib/providers/tripjack/cabs.ts`, notes in `docs/tripjack-cabs-api.md`). It switches with `SUPPLIER_MODE` like flights and hotels. It uses the same `TRIPJACK_API_KEY`. Set `TRIPJACK_CABS_BASE_URL` and `TRIPJACK_PAY_USER_ID` (your TripJack wallet user id). Bookings are paid from the TripJack wallet, so keep it topped up. Run TripJack's UAT test cases and keep the JSON logs: TripJack needs them for go-live certification. Confirm in UAT that `netAmount` and `grossAmount` are sent the way TripJack expects. The cab-with-flight ("embedded") API is not used.

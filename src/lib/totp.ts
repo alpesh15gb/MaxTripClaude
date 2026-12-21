@@ -1,5 +1,6 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { authSecret } from "@/lib/secret";
 
 // Time-based one-time codes (RFC 6238, the 6-digit codes of Google Authenticator, Microsoft
 // Authenticator, Authy and 1Password) for admin sign-in. The secret is stored encrypted with a key
@@ -63,7 +64,7 @@ export function otpauthUri(secret: string, account: string, issuer = "MaxTravel 
   return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 }
 
-const key = () => createHash("sha256").update(`totp:${process.env.AUTH_SECRET || "dev-secret-dev-secret-dev-secret-123"}`).digest();
+const key = () => createHash("sha256").update(`totp:${authSecret()}`).digest();
 
 export function sealSecret(secret: string) {
   const iv = randomBytes(12);

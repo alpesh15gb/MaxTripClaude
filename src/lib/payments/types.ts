@@ -14,11 +14,20 @@ export interface InitiateResult {
   statusUrl?: string;
   raw?: unknown;
 }
+/**
+ * A callback or webhook that can never be accepted: bad signature, unreadable content, an order that
+ * isn't ours. Asking again won't help, unlike a network or database error.
+ */
+export class RejectedCallback extends Error {}
+
 export interface CallbackResult {
+  /** The gateway that vouches for this result. It must be the one the payment was started with. */
+  provider: "PAYGLOCAL" | "RAZORPAY" | "MOCK";
   merchantTxnId: string;
   gid?: string;
   status: GatewayStatus;
   amount?: number;
+  currency?: string;
   method?: string;
   raw?: unknown;
 }

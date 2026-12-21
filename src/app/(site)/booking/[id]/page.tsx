@@ -6,7 +6,8 @@ import { notFound, redirect } from "next/navigation";
 import { AlertTriangle, CheckCircle2, CircleX, CreditCard, Download, Headset, Hourglass, Mail, Phone, RefreshCw, Ban, Armchair, Luggage, Utensils, Building2, Wallet, ArrowRight, Loader2, Plane } from "lucide-react";
 import type { Payment } from "@prisma/client";
 import { getBooking } from "@/lib/booking/service";
-import { canAccessBooking, retryPaymentAction } from "@/app/actions/booking";
+import { canAccessBooking, canEditBooking, retryPaymentAction } from "@/app/actions/booking";
+import { returnedPayment } from "@/lib/booking/refunds";
 import { getSettings } from "@/lib/pricing";
 import type { Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
 import { STATUS_LABEL, STATUS_TONE } from "@/lib/booking/types";
@@ -49,6 +50,8 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
   const b = await getBooking(id);
   if (!b || !(await canAccessBooking(b))) notFound();
   if (b.status === "DRAFT") redirect(`/checkout/${b.id}`);
+  const canPay = b.status === "PAYMENT_FAILED" && (await canEditBooking(b));
+  const returned = returnedPayment(b.payments);
   const it = safeJson<Itinerary | null>(b.itinerary, null);
   if (!it) notFound();
   const travellers = safeJson<Traveller[]>(b.travellers, []);
@@ -56,7 +59,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
   const violations = safeJson<string[]>(b.policyViolations, []);
   const settings = await getSettings();
   const latest = b.payments[0];
-  const success = b.payments.find((p) => p.status === "SUCCESS" || p.status === "REFUNDED");
+  const success = b.payments.find((p) => p.status === "SUCCESS") ?? b.payments.find((p) => p.status === "REFUNDED" && p.captured == null);
   const pay = paymentLabel(success);
   const tickets = (b.ticketNumbers ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const firstName = (travellers[0]?.firstName || b.contactName?.split(" ")[0] || "").trim();
@@ -69,7 +72,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="min-h-dvh bg-ink-50 pb-16">
-      <Hero b={b} firstName={firstName} violations={violations} latest={latest} supportPhone={settings["brand.supportPhone"]} />
+      <Hero b={b} firstName={firstName} violations={violations} latest={latest} supportPhone={settings["brand.supportPhone"]} canPay={canPay} returned={returned} />
 
       <div className="container-page relative -mt-16 grid gap-6 lg:grid-cols-[1fr_360px]">
         <div className="min-w-0 space-y-6">
@@ -157,6 +160,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
                 {success?.status === "REFUNDED" && <Badge tone="info" className="ml-auto">Refunded</Badge>}
               </p>
             )}
+            {returned && b.status !== "PAYMENT_FAILED" && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900">There was also another payment. {returned}</p>}
             {b.status === "CONFIRMED" && (
               <Link href={`/booking/${b.id}/ticket`} className={buttonClass("primary", "md", "mt-4 w-full")}>
                 <Download className="h-4 w-4" /> {it.kind === "FLIGHT" ? "E-ticket" : it.kind === "HOTEL" ? "Hotel voucher" : "Booking confirmation"} (print or PDF)
@@ -211,7 +215,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
 
 type B = NonNullable<Awaited<ReturnType<typeof getBooking>>>;
 
-function Hero({ b, firstName, violations, latest, supportPhone }: { b: B; firstName: string; violations: string[]; latest?: Payment; supportPhone: string }) {
+function Hero({ b, firstName, violations, latest, supportPhone, canPay, returned }: { b: B; firstName: string; violations: string[]; latest?: Payment; supportPhone: string; canPay: boolean; returned: string | null }) {
   const shell = "relative overflow-hidden pb-24 pt-8 text-white sm:pb-28 sm:pt-12";
   const ref = (
     <div className="mt-6 flex flex-wrap gap-3">
@@ -281,19 +285,21 @@ function Hero({ b, firstName, violations, latest, supportPhone }: { b: B; firstN
     return (
       <section className={cn(shell, "bg-gradient-to-br from-rose-600 via-rose-700 to-ink-900")}>
         <div className="container-page relative">
-          <HeroHead icon={<CircleX className="h-8 w-8" />} eyebrow="Payment unsuccessful" title="Your payment didn't go through" sub={wallet ? forCustomer(b.failureReason) ?? "" : "No money was deducted. If it was, it'll be refunded automatically within 5–7 working days."} />
-          <div className="mt-6 flex flex-wrap gap-3">
-            <form action={retryPaymentAction}>
-              <input type="hidden" name="bookingId" value={b.id} />
-              {wallet && <input type="hidden" name="payByCard" value="1" />}
-              <SubmitButton variant="white" size="lg" pendingText="Starting payment…">
-                <RefreshCw className="h-4 w-4" /> {wallet ? "Pay by card" : `Retry payment · ${money(b.total)}`}
-              </SubmitButton>
-            </form>
-            <LinkButton href={`/checkout/${b.id}`} variant="ghost" size="lg" className="text-white hover:bg-white/15 hover:text-white">
-              Edit details
-            </LinkButton>
-          </div>
+          <HeroHead icon={<CircleX className="h-8 w-8" />} eyebrow="Payment unsuccessful" title={returned && !wallet ? "Your payment couldn't be used" : "Your payment didn't go through"} sub={returned && !wallet ? returned : wallet ? forCustomer(b.failureReason) ?? "" : "No money was deducted. If it was, it'll be refunded automatically within 5–7 working days."} />
+          {canPay && (
+            <div className="mt-6 flex flex-wrap gap-3">
+              <form action={retryPaymentAction}>
+                <input type="hidden" name="bookingId" value={b.id} />
+                {wallet && <input type="hidden" name="payByCard" value="1" />}
+                <SubmitButton variant="white" size="lg" pendingText="Starting payment…">
+                  <RefreshCw className="h-4 w-4" /> {wallet ? "Pay by card" : `Retry payment · ${money(b.total)}`}
+                </SubmitButton>
+              </form>
+              <LinkButton href={`/checkout/${b.id}`} variant="ghost" size="lg" className="text-white hover:bg-white/15 hover:text-white">
+                Edit details
+              </LinkButton>
+            </div>
+          )}
           {ref}
         </div>
       </section>

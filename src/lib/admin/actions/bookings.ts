@@ -69,6 +69,9 @@ export async function retrySupplierAction(_p: R, fd: FormData): Promise<R> {
     if (!b) return { ok: false, message: "Booking not found." };
     if (b.status !== "FAILED") return { ok: false, message: "Only failed bookings can be retried." };
     if (!b.payments.some((p) => p.status === "SUCCESS")) return { ok: false, message: "The payment has already been refunded, so the booking can't be retried. Ask the customer to book again." };
+    // Claim it first, so two clicks (or two people) can't book it twice.
+    const claimed = await db.booking.updateMany({ where: { id, status: "FAILED" }, data: { status: "PENDING_PAYMENT" } });
+    if (!claimed.count) return { ok: false, message: "Someone is already retrying this booking." };
     const res = await fulfill(id);
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings");
     if (res.kind === "confirmed") return { ok: true, message: `${b.ref} is now confirmed with the supplier.` };
@@ -85,8 +88,20 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
     const note = String(fd.get("reason") ?? "").trim();
     const b = await db.booking.findUnique({ where: { id }, include: { payments: true } });
     if (!b) return { ok: false, message: "Booking not found." };
-    if (!["FAILED", "CANCELLED"].includes(b.status)) return { ok: false, message: "Only failed or cancelled bookings have refunds to verify." };
+    const closed = ["FAILED", "CANCELLED"].includes(b.status);
+    const unmatched = b.payments.filter((p) => p.status === "CAPTURED_MISMATCH");
+    if (!closed && !unmatched.length) return { ok: false, message: "Only failed or cancelled bookings have refunds to verify." };
+    // Money that never fitted the booking can be marked at any time; the booking's own payment only once it is closed.
+    const returned = unmatched.map((p) =>
+      db.payment.update({ where: { id: p.id }, data: { status: "REFUNDED", refunded: p.captured ?? p.amount, refundError: null, note: `${p.note ? p.note + " · " : ""}${REFUND_MARK} ${admin.name} on ${fmtDateTime(new Date())}${note ? ` (${note})` : ""}` } }),
+    );
+    if (!closed) {
+      await db.$transaction(returned);
+      refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
+      return { ok: true, message: `The unmatched payment on ${b.ref} is marked as refunded.` };
+    }
     await db.$transaction([
+      ...returned,
       ...b.payments.filter((p) => p.status === "SUCCESS").map((p) => db.payment.update({ where: { id: p.id }, data: { status: "REFUNDED", refunded: p.amount, refundError: null } })),
       db.booking.update({
         where: { id },

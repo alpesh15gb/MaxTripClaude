@@ -81,7 +81,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const cover = b.insuranceTotal > 0 ? safeJson<{ plan: { name: string }; status: string; refunded?: number } | null>(b.insurance, null) : null;
   const sum = round2(component + b.insuranceTotal + taxable + gstAmt - b.discount);
   const roundOff = round2(b.total - sum);
-  const paidPayment = b.payments.find((p) => p.status === "SUCCESS" || p.status === "REFUNDED");
+  const paidPayment = b.payments.find((p) => p.status === "SUCCESS") ?? b.payments.find((p) => p.status === "REFUNDED" && p.captured == null);
   const invoiceDate = paidPayment?.updatedAt ?? b.updatedAt;
   const sac = SAC[b.product] ?? SAC.FLIGHT;
   const travellers = safeJson<{ firstName: string; lastName: string; title: string }[]>(b.travellers, []);

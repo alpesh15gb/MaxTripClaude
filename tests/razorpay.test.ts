@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { db } from "@/lib/db";
 import { checkoutSignatureOk, hmac, razorpay, webhookSignatureOk } from "@/lib/payments/razorpay";
 
 type Pay = { id: string; order_id: string; amount: number; currency: string; status: string; method?: string };
@@ -25,6 +26,13 @@ function fakeRazorpay(url: string, init: RequestInit): Response {
   if (ref) return reply({ id: "rfnd_1", status: "processed" });
   return reply({ error: { code: "BAD_REQUEST_ERROR", description: "not found" } }, 404);
 }
+
+// Orders are only settled when their receipt is one of our own payments.
+beforeAll(async () => {
+  await db.payment.deleteMany({ where: { merchantTxnId: "MTX-1" } });
+  await db.booking.deleteMany({ where: { ref: "MTRZPTEST" } });
+  await db.booking.create({ data: { ref: "MTRZPTEST", product: "FLIGHT", title: "HYD → DEL", payments: { create: { provider: "RAZORPAY", merchantTxnId: "MTX-1", amount: 1250.5 } } } });
+});
 
 beforeEach(() => {
   payments = [];

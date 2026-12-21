@@ -81,7 +81,9 @@ export async function resetPasswordAction(_: EmployeeState, fd: FormData): Promi
   const emp = await db.user.findFirst({ where: { id: read(fd, "id"), companyId: admin.companyId! } });
   if (!emp) return { error: "That employee isn't part of your company." };
   const password = tempPassword();
-  await db.user.update({ where: { id: emp.id }, data: { passwordHash: await hashPassword(password) } });
+  // Also signs the employee out everywhere and cancels any reset link still in their inbox.
+  await db.user.update({ where: { id: emp.id }, data: { passwordHash: await hashPassword(password), credentialsVersion: { increment: 1 } } });
+  await db.passwordReset.deleteMany({ where: { userId: emp.id, usedAt: null } });
   return { reset: true, name: emp.name, email: emp.email, password };
 }
 
@@ -90,7 +92,7 @@ export async function toggleActiveAction(fd: FormData) {
   const emp = await db.user.findFirst({ where: { id: read(fd, "id"), companyId: admin.companyId! } });
   if (!emp) redirect("/corporate/employees?error=notfound");
   if (emp.id === admin.id) redirect("/corporate/employees?error=self");
-  await db.user.update({ where: { id: emp.id }, data: { active: !emp.active } });
+  await db.user.update({ where: { id: emp.id }, data: { active: !emp.active, credentialsVersion: { increment: 1 } } });
   revalidatePath("/corporate/employees");
   redirect(`/corporate/employees?${emp.active ? "deactivated" : "reactivated"}=${emp.id}`);
 }

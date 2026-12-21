@@ -7,7 +7,7 @@
 // 3. Webhooks (payment.captured, payment.failed, order.paid) are signed with the webhook secret.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
-import type { CallbackResult, GatewayStatus, InitiateInput, InitiateResult, PaymentGateway } from "./types";
+import { RejectedCallback, type CallbackResult, type GatewayStatus, type InitiateInput, type InitiateResult, type PaymentGateway } from "./types";
 
 const API = "https://api.razorpay.com/v1";
 
@@ -20,7 +20,7 @@ export const razorpayConfig = () => ({
 export const razorpayTestMode = () => razorpayConfig().keyId.startsWith("rzp_test_");
 
 export class RazorpayError extends Error {
-  constructor(message: string, public code?: string) {
+  constructor(message: string, public code?: string, public httpStatus?: number) {
     super(message);
   }
 }
@@ -42,7 +42,7 @@ async function rz<T>(method: "GET" | "POST", path: string, body?: unknown): Prom
     throw new RazorpayError("Razorpay did not respond", "NETWORK");
   }
   const json = (await res.json().catch(() => null)) as (T & { error?: { code?: string; description?: string } }) | null;
-  if (!res.ok || !json) throw new RazorpayError(json?.error?.description || `Razorpay error ${res.status}`, json?.error?.code);
+  if (!res.ok || !json) throw new RazorpayError(json?.error?.description || `Razorpay error ${res.status}`, json?.error?.code, res.status);
   return json;
 }
 
@@ -93,15 +93,20 @@ async function settle(orderId: string): Promise<{ status: GatewayStatus; payment
 async function txnForOrder(orderId: string) {
   const pay = await db.payment.findFirst({ where: { gid: orderId, provider: "RAZORPAY" } });
   if (pay) return pay.merchantTxnId;
-  const order = await rz<RzOrder>("GET", `/orders/${encodeURIComponent(orderId)}`);
-  if (!order.receipt) throw new RazorpayError("Unknown Razorpay order");
-  return order.receipt;
+  const order = await rz<RzOrder>("GET", `/orders/${encodeURIComponent(orderId)}`).catch((e) => {
+    if (e instanceof RazorpayError && (e.httpStatus === 400 || e.httpStatus === 404)) throw new RejectedCallback("Unknown Razorpay order");
+    throw e;
+  });
+  // The Razorpay account may serve another app too: leave its orders alone (never capture them here).
+  const ours = order.receipt ? await db.payment.findUnique({ where: { merchantTxnId: order.receipt } }) : null;
+  if (!ours || ours.provider !== "RAZORPAY") throw new RejectedCallback("Unknown Razorpay order");
+  return ours.merchantTxnId;
 }
 
 async function result(orderId: string): Promise<CallbackResult> {
   const merchantTxnId = await txnForOrder(orderId);
   const s = await settle(orderId);
-  return { merchantTxnId, gid: orderId, status: s.status, amount: s.payment ? s.payment.amount / 100 : undefined, method: s.payment?.method?.toUpperCase(), raw: { orderId, paymentId: s.payment?.id, status: s.payment?.status } };
+  return { provider: "RAZORPAY", merchantTxnId, gid: orderId, status: s.status, amount: s.payment ? s.payment.amount / 100 : undefined, currency: s.payment?.currency || undefined, method: s.payment?.method?.toUpperCase(), raw: { orderId, paymentId: s.payment?.id, status: s.payment?.status } };
 }
 
 export const razorpay: PaymentGateway = {
@@ -122,7 +127,7 @@ export const razorpay: PaymentGateway = {
     const orderId = String(form.get("razorpay_order_id") ?? "");
     const signature = String(form.get("razorpay_signature") ?? "");
     if (paymentId && orderId) {
-      if (!checkoutSignatureOk(orderId, paymentId, signature)) throw new RazorpayError("Razorpay signature did not match");
+      if (!checkoutSignatureOk(orderId, paymentId, signature)) throw new RejectedCallback("Razorpay signature did not match");
       return result(orderId);
     }
     // A failed or abandoned attempt: Razorpay sends error[...] fields, unsigned. Never trust them
@@ -136,15 +141,20 @@ export const razorpay: PaymentGateway = {
         /* ignore */
       }
     }
-    if (!/^order_[A-Za-z0-9]+$/.test(failedOrder)) throw new RazorpayError("Razorpay callback without an order");
+    if (!/^order_[A-Za-z0-9]+$/.test(failedOrder)) throw new RejectedCallback("Razorpay callback without an order");
     const r = await result(failedOrder);
     // Shopper gave up or the attempt failed with nothing paid: let them try again from checkout.
     return r.status === "PENDING" ? { ...r, status: "FAILED" } : r;
   },
 
   async verifyWebhook(rawBody, headers) {
-    if (!webhookSignatureOk(rawBody, headers.get("x-razorpay-signature") ?? "")) throw new RazorpayError("Webhook signature did not match");
-    const body = JSON.parse(rawBody) as { event?: string; payload?: { payment?: { entity?: RzPayment }; order?: { entity?: RzOrder } } };
+    if (!webhookSignatureOk(rawBody, headers.get("x-razorpay-signature") ?? "")) throw new RejectedCallback("Webhook signature did not match");
+    let body: { event?: string; payload?: { payment?: { entity?: RzPayment }; order?: { entity?: RzOrder } } };
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      throw new RejectedCallback("Webhook body isn't JSON");
+    }
     const orderId = body.payload?.payment?.entity?.order_id || body.payload?.order?.entity?.id;
     if (!orderId) return null;
     const r = await result(orderId);
