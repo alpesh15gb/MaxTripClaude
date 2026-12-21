@@ -1,4 +1,5 @@
-import "server-only";
+// Server code only. (No "server-only" import: the database seed script loads this outside Next.js, and
+// node:crypto already keeps it out of browser bundles.)
 import { hkdfSync } from "node:crypto";
 
 // Everything the app signs or encrypts hangs off AUTH_SECRET. There is no built-in fallback: this
@@ -16,7 +17,7 @@ export function authSecret() {
   return s;
 }
 
-export type KeyUse = "session" | "two-step" | "guest-booking" | "sandbox" | "otp";
+export type KeyUse = "session" | "two-step" | "guest-booking" | "sandbox" | "otp" | "price-ref";
 const cache = new Map<string, Uint8Array>();
 
 /** A separate key for each use, so a token made for one purpose is worthless for any other. */

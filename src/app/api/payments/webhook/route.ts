@@ -7,37 +7,41 @@
 // signature, unreadable, not our order), so the gateway stops sending it. 500 when a genuine event
 // couldn't be processed just now (database or gateway unreachable), so the gateway sends it again.
 import { NextResponse } from "next/server";
+import { BodyTooLarge, readForm, readText } from "@/lib/http-body";
 import { gateway, RejectedCallback } from "@/lib/payments";
 import { BookingError, handlePaymentResult } from "@/lib/booking/service";
+
+const MAX_BODY = 512 * 1024;
 
 export async function POST(req: Request) {
   try {
     const g = gateway();
     if (g.verifyWebhook) {
-      const raw = await req.text();
-      if (raw.length > 512 * 1024) return NextResponse.json({ ok: false }, { status: 413 });
+      const raw = await readText(req, MAX_BODY);
       const result = await g.verifyWebhook(raw, req.headers);
       if (result) await handlePaymentResult(result);
       return NextResponse.json({ ok: true });
     }
-    await handlePaymentResult(await g.verifyCallback(await readForm(req)));
+    await handlePaymentResult(await g.verifyCallback(await tokenForm(req)));
     return NextResponse.json({ ok: true });
   } catch (e) {
+    if (e instanceof BodyTooLarge) return NextResponse.json({ ok: false }, { status: 413 });
     const rejected = e instanceof RejectedCallback || (e instanceof BookingError && (e.code === "NOT_FOUND" || e.code === "PROVIDER"));
     console.error(`payment webhook ${rejected ? "ignored" : "failed, the gateway will retry"}:`, (e as Error).message);
     return NextResponse.json({ ok: false }, { status: rejected ? 200 : 500 });
   }
 }
 
-async function readForm(req: Request) {
+async function tokenForm(req: Request) {
   const ct = req.headers.get("content-type") ?? "";
   try {
-    if (!ct.includes("application/json")) return await req.formData();
-    const body = (await req.json()) as Record<string, string>;
+    if (!ct.includes("application/json")) return await readForm(req, MAX_BODY);
+    const body = JSON.parse(await readText(req, MAX_BODY)) as Record<string, string>;
     const form = new FormData();
     form.set("x-gl-token", String(body?.["x-gl-token"] ?? body?.token ?? req.headers.get("x-gl-token") ?? ""));
     return form;
-  } catch {
+  } catch (e) {
+    if (e instanceof BodyTooLarge) throw e;
     throw new RejectedCallback("Unreadable webhook body");
   }
 }

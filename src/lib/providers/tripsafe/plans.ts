@@ -137,6 +137,7 @@ export class QuoteRefusal extends Error {}
 
 /** Net premium for all travellers, or a QuoteRefusal explaining why the trip can't be quoted. */
 export function premiumFor(card: RateCard, plan: PlanId, q: Pick<InsuranceSearch, "startDate" | "endDate" | "ages">) {
+  if (!q.ages.length || q.ages.some((a) => !Number.isFinite(a) || a < 0)) throw new QuoteRefusal("Enter the age of every traveller.");
   const days = tripDays(q);
   const band = card.bands.findIndex((b) => days <= b);
   if (band < 0) throw new QuoteRefusal(`Online plans cover trips of up to ${card.bands[card.bands.length - 1]} days. Contact us for a longer trip.`);

@@ -55,6 +55,19 @@ export function takeLiveSearch(v: Visitor | null, now = Date.now()) {
   if (HITS.size > 20_000) HITS.clear();
 }
 
+/** Address suggestions fetched per minute: a call goes out as the shopper types, so more than searches. */
+const PLACES_PER_MIN = 60;
+
+/** Counts one address lookup. False when this visitor or network address has had enough for now. */
+export function takePlaceLookup(v: Visitor | null, now = Date.now()) {
+  if (!v || off()) return true;
+  const keys = v.keys.map(([k]) => [`places:${k}`, k.startsWith("ip:") ? PLACES_PER_MIN * 4 : PLACES_PER_MIN] as const);
+  if (!keys.every(([k, max]) => recent(k, now).length < max)) return false;
+  for (const [k] of keys) HITS.set(k, [...recent(k, now), now]);
+  if (HITS.size > 20_000) HITS.clear();
+  return true;
+}
+
 export function resetSearchLimits() {
   HITS.clear();
 }

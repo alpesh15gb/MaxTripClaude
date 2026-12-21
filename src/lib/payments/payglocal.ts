@@ -43,6 +43,14 @@ export async function signedRequest(payload: unknown) {
   return { jwe, jws };
 }
 
+class PayglocalError extends Error {
+  constructor(message: string, public httpStatus: number) {
+    super(message);
+  }
+}
+// No answer may hang a checkout, and a signed request never follows a redirect somewhere else.
+const limits = () => ({ cache: "no-store" as const, redirect: "error" as const, signal: AbortSignal.timeout(20_000) });
+
 async function call<T>(path: string, payload: unknown): Promise<T> {
   const c = cfg();
   const { jwe, jws } = await signedRequest(payload);
@@ -50,10 +58,10 @@ async function call<T>(path: string, payload: unknown): Promise<T> {
     method: "POST",
     headers: { "Content-Type": "text/plain", "x-gl-token-external": jws, "x-gl-merchantid": c.mid, "x-gl-kid": c.privateKid },
     body: jwe,
-    cache: "no-store",
+    ...limits(),
   });
   const json = (await res.json().catch(() => ({}))) as T & { errorDetails?: { message?: string }[]; reasonCode?: string; message?: string };
-  if (!res.ok) throw new Error(json?.errorDetails?.[0]?.message || json?.message || `PayGlocal ${res.status} ${json?.reasonCode ?? ""}`);
+  if (!res.ok) throw new PayglocalError(json?.errorDetails?.[0]?.message || json?.message || `PayGlocal ${res.status} ${json?.reasonCode ?? ""}`, res.status);
   return json;
 }
 
@@ -107,7 +115,7 @@ export const payglocal: PaymentGateway = {
   async status(ref) {
     // statusUrl from initiate is pre-signed; fall back to the signed status endpoint.
     if (ref.statusUrl) {
-      const res = await fetch(ref.statusUrl, { cache: "no-store" });
+      const res = await fetch(ref.statusUrl, limits());
       const json = (await res.json()) as { status?: string; data?: { status?: string } };
       return { status: mapStatus(json.data?.status ?? json.status), raw: json };
     }
@@ -116,18 +124,24 @@ export const payglocal: PaymentGateway = {
     const { jws } = await signedRequest({ gid: id });
     const res = await fetch(`${c.base}/gl/v1/payments/${id}/status`, {
       headers: { "x-gl-token-external": jws, "x-gl-merchantid": c.mid, "x-gl-kid": c.privateKid },
-      cache: "no-store",
+      ...limits(),
     });
     const json = (await res.json()) as { status?: string; data?: { status?: string } };
     return { status: mapStatus(json.data?.status ?? json.status), raw: json };
   },
 
   async refund(gid, amount) {
-    const res = await call<{ status?: string; data?: { status?: string } }>(`/gl/v1/payments/${gid}/refund`, {
-      merchantTxnId: `RF${Date.now()}`,
-      refundType: amount ? "P" : "F",
-      paymentData: amount ? { totalAmount: amount.toFixed(2), txnCurrency: "INR" } : undefined,
-    });
+    let res: { status?: string; data?: { status?: string } };
+    try {
+      res = await call(`/gl/v1/payments/${gid}/refund`, {
+        merchantTxnId: `RF${Date.now()}`,
+        refundType: amount ? "P" : "F",
+        paymentData: amount ? { totalAmount: amount.toFixed(2), txnCurrency: "INR" } : undefined,
+      });
+    } catch (e) {
+      if (e instanceof PayglocalError && e.httpStatus < 500) return { ok: false, raw: { reason: e.message } };
+      throw e;
+    }
     return { ok: mapStatus(res.data?.status ?? res.status) === "REFUNDED", raw: res };
   },
 };

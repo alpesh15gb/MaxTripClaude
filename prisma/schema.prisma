@@ -171,6 +171,9 @@ model Payment {
   // Money sent back so far, and the last refund error the gateway gave (cleared when a refund succeeds).
   refunded      Float    @default(0)
   refundError   String?
+  // Set while a refund is being sent. Stays set when the gateway gave no clear answer, so the same money
+  // is never sent twice; staff check the gateway and mark the refund as done.
+  refundingAt   DateTime?
   // What the shopper was paying for (hash of total, travellers, extras, contact) when the payment started.
   fingerprint   String?
   // Set when captured money didn't fit the booking: how much arrived, and why it wasn't used.
@@ -207,6 +210,27 @@ model PromoCode {
   showOnSite       Boolean   @default(true)
   active           Boolean   @default(true)
   createdAt        DateTime  @default(now())
+}
+
+// One use of a promo code, held from the moment payment starts. PromoCode.usedCount counts these rows
+// (plus uses from before this table existed).
+model PromoRedemption {
+  id        String   @id @default(cuid())
+  code      String
+  bookingId String   @unique
+  userId    String?
+  email     String?
+  // RESERVED (payment started, given back after a while) | USED (paid)
+  state     String   @default("RESERVED")
+  at        DateTime @default(now())
+
+  @@index([code, state])
+}
+
+// Numbers handed out one at a time (invoice numbers).
+model Counter {
+  key   String @id
+  value Int
 }
 
 model MarkupRule {

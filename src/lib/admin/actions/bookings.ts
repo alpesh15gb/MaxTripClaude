@@ -1,8 +1,10 @@
 "use server";
+import type { Booking, Payment } from "@prisma/client";
 import { db } from "@/lib/db";
-import { fulfill, markIssued, recheckSupplier, refundAndClose } from "@/lib/booking/service";
-import { cancelBooking, quoteCancellation } from "@/lib/booking/cancellation";
-import { money } from "@/lib/format";
+import { fulfill, fullyPaid, markIssued, recheckSupplier, refundAndClose } from "@/lib/booking/service";
+import { cancelBooking, cancellationOf, quoteCancellation } from "@/lib/booking/cancellation";
+import { refundMoney } from "@/lib/booking/refunds";
+import { money, round2 } from "@/lib/format";
 import { fmtDateTime } from "@/lib/format";
 import { sendBookingConfirmation, sendBookingNote } from "@/lib/email";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
@@ -69,6 +71,7 @@ export async function retrySupplierAction(_p: R, fd: FormData): Promise<R> {
     if (!b) return { ok: false, message: "Booking not found." };
     if (b.status !== "FAILED") return { ok: false, message: "Only failed bookings can be retried." };
     if (!b.payments.some((p) => p.status === "SUCCESS")) return { ok: false, message: "The payment has already been refunded, so the booking can't be retried. Ask the customer to book again." };
+    if (!fullyPaid(b)) return { ok: false, message: "Part of the payment has been refunded, so what is held doesn't cover this booking. Refund the rest and ask the customer to book again." };
     // Claim it first, so two clicks (or two people) can't book it twice.
     const claimed = await db.booking.updateMany({ where: { id, status: "FAILED" }, data: { status: "PENDING_PAYMENT" } });
     if (!claimed.count) return { ok: false, message: "Someone is already retrying this booking." };
@@ -91,9 +94,16 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
     const closed = ["FAILED", "CANCELLED"].includes(b.status);
     const unmatched = b.payments.filter((p) => p.status === "CAPTURED_MISMATCH");
     if (!closed && !unmatched.length) return { ok: false, message: "Only failed or cancelled bookings have refunds to verify." };
+    // Company wallet and credit money is ours to give back: send it, instead of only noting that it was.
+    const owed = b.payments.filter((p) => p.status === "SUCCESS" && COMPANY.includes(p.provider) && (b.status === "FAILED" || p.refundError));
+    if (closed && owed.length) {
+      const out = await refundMoney(id, `Refund for ${b.ref}`, b.status === "FAILED" ? undefined : (cancellationOf(b)?.refundFailed ?? 0));
+      refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
+      if (out.failed > 0) return { ok: false, message: `${money(out.failed)} couldn't be returned to the company: ${out.errors.join("; ")}` };
+    }
     // Money that never fitted the booking can be marked at any time; the booking's own payment only once it is closed.
     const returned = unmatched.map((p) =>
-      db.payment.update({ where: { id: p.id }, data: { status: "REFUNDED", refunded: p.captured ?? p.amount, refundError: null, note: `${p.note ? p.note + " · " : ""}${REFUND_MARK} ${admin.name} on ${fmtDateTime(new Date())}${note ? ` (${note})` : ""}` } }),
+      db.payment.updateMany({ where: { id: p.id, status: "CAPTURED_MISMATCH" }, data: { status: "REFUNDED", refunded: p.captured ?? p.amount, refundError: null, refundingAt: null, note: `${p.note ? p.note + " · " : ""}${REFUND_MARK} ${admin.name} on ${fmtDateTime(new Date())}${note ? ` (${note})` : ""}` } }),
     );
     if (!closed) {
       await db.$transaction(returned);
@@ -102,7 +112,10 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
     }
     await db.$transaction([
       ...returned,
-      ...b.payments.filter((p) => p.status === "SUCCESS").map((p) => db.payment.update({ where: { id: p.id }, data: { status: "REFUNDED", refunded: p.amount, refundError: null } })),
+      ...outstanding(b).map(({ p, amount }) => {
+        const refunded = round2(p.refunded + amount);
+        return db.payment.updateMany({ where: { id: p.id, status: "SUCCESS", refunded: p.refunded }, data: { status: refunded >= p.amount - 0.5 ? "REFUNDED" : "SUCCESS", refunded, refundError: null, refundingAt: null } });
+      }),
       db.booking.update({
         where: { id },
         data: { failureReason: `${b.failureReason ? b.failureReason + " · " : ""}${REFUND_MARK} ${admin.name} on ${fmtDateTime(new Date())}${note ? ` (${note})` : ""}` },
@@ -113,6 +126,27 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
+}
+
+const COMPANY = ["WALLET", "CREDIT"];
+
+/**
+ * What staff confirm they returned by hand: everything still held for a failed booking, but only the
+ * refund that didn't go through for a cancelled one (the rest is what the supplier kept).
+ */
+function outstanding(b: Booking & { payments: Payment[] }) {
+  let left = b.status === "FAILED" ? Infinity : (cancellationOf(b)?.refundFailed ?? 0);
+  const out: { p: Payment; amount: number }[] = [];
+  for (const p of b.payments) {
+    if (p.status !== "SUCCESS" || COMPANY.includes(p.provider)) continue;
+    // On a cancelled booking only a refund that is still marked as failed; pressing twice adds nothing.
+    if (b.status !== "FAILED" && !p.refundError && !p.refundingAt) continue;
+    const amount = round2(Math.min(p.amount - p.refunded, left));
+    if (amount <= 0) continue;
+    out.push({ p, amount });
+    left = round2(left - amount);
+  }
+  return out;
 }
 
 export async function resendConfirmationAction(_p: R, fd: FormData): Promise<R> {

@@ -310,9 +310,11 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
       {cancelRec && cancelRec.state !== "QUOTED" && cancelRec.quote && (
         <div className="mb-5 rounded-2xl border border-ink-200 bg-white px-4 py-3 text-sm text-ink-700">
           <span className="font-semibold">
-            {cancelRec.state === "SUBMITTED" ? "Cancellation with the supplier: " : cancelRec.state === "REJECTED" ? "Cancellation rejected: " : "Cancellation settled: "}
+            {cancelRec.state === "SENDING" ? "Cancellation being sent: " : cancelRec.state === "REFUNDING" ? "Cancelled, refund being sent: " : cancelRec.state === "SUBMITTED" ? "Cancellation with the supplier: " : cancelRec.state === "REJECTED" ? "Cancellation rejected: " : "Cancellation settled: "}
           </span>
-          {cancelRec.state === "SUBMITTED"
+          {cancelRec.state === "SENDING" || cancelRec.state === "REFUNDING"
+            ? "this takes a few seconds. If it stays like this, check it on TripJack and the gateway dashboard."
+            : cancelRec.state === "SUBMITTED"
             ? `sent ${cancelRec.submittedAt ? fmtDateTime(new Date(cancelRec.submittedAt)) : ""}${cancelRec.amendmentId ? ` (amendment ${cancelRec.amendmentId})` : ""}. Expected refund ${money(cancelRec.refundOverride ?? cancelRec.quote.refund)}; it goes out when the supplier settles.`
             : cancelRec.state === "REJECTED"
               ? cancelRec.message || "The supplier didn't accept it. The booking is still confirmed."

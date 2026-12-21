@@ -199,8 +199,15 @@ export const tripjackFlights: FlightProvider = {
       tripInfos: TjTrip[];
       totalPriceInfo: { totalFareDetail: { fC: { TF: number; BF: number; TAF: number } } };
       alerts?: { type: string; oldFare?: number; newFare?: number }[];
+      searchQuery?: { paxInfo?: Record<string, number | string> };
       conditions?: { st?: number; isa?: boolean; pcs?: { pm?: boolean }; dob?: { adobr?: boolean }; gst?: { gstappl?: boolean; igm?: boolean } };
     }>("/fms/v1/review", { priceIds });
+    // When TripJack says who the fare was priced for, it has to be the party being booked.
+    const priced = res.searchQuery?.paxInfo;
+    if (priced && q) {
+      const same = ([["ADULT", q.pax.adults], ["CHILD", q.pax.children], ["INFANT", q.pax.infants]] as const).every(([k, n]) => Number(priced[k] ?? 0) === n);
+      if (!same) throw new SupplierError("This fare was priced for different travellers. Please search again.", "PAX_MISMATCH");
+    }
     const segs = res.tripInfos.flatMap((t) => t.sI);
     const fq: FlightSearch = q ?? { from: segs[0].da.code, to: segs[segs.length - 1].aa.code, date: segs[0].dt.slice(0, 10), pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" };
     const option = mapTrip({ sI: segs, totalPriceList: res.tripInfos[0].totalPriceList }, fq, 0, "O");

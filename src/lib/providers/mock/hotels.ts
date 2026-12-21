@@ -140,6 +140,7 @@ export const mockHotels: HotelProvider = {
     return d;
   },
   async review(hotelId, optionId, q) {
+    if (!hotelId.startsWith(`${q.city}-`)) throw new SupplierError("This room is no longer available.", "ROOM_UNAVAILABLE");
     const d = await this.detail(hotelId, q);
     const room = d?.rooms.find((x) => x.id === optionId);
     if (!d || !room) throw new SupplierError("This room is no longer available.", "ROOM_UNAVAILABLE");

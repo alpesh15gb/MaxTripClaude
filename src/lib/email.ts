@@ -4,6 +4,7 @@ import nodemailer from "nodemailer";
 import { db } from "@/lib/db";
 import { fmtDate, money } from "@/lib/format";
 import { BRAND } from "@/lib/brand";
+import { isEmailAddress } from "@/lib/email-address";
 import { getSettings } from "@/lib/pricing";
 
 // Transactional email. Set SMTP_URL (e.g. smtps://user:pass@smtp.example.com:465) and MAIL_FROM to switch it on.
@@ -20,11 +21,20 @@ function mailer() {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const appUrl = () => (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
 
-export async function sendMail(to: string, subject: string, html: string, text: string, replyTo?: string) {
+/** Header text on one line, so a trip title or name can't add headers of its own. */
+const oneLine = (s: string) => s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim();
+
+/** Addresses from our own settings, which may list several: "a@x.in, Desk <b@x.in>". */
+export const addressList = (s: string) => s.split(/[,;]/).map((a) => (a.match(/<([^>]*)>/)?.[1] ?? a).trim()).filter(Boolean);
+
+/** Sends to one address. Only our own settings may name several (pass addressList). */
+export async function sendMail(to: string | string[], subject: string, html: string, text: string, replyTo?: string) {
   const t = mailer();
   if (!t) return { sent: false as const, reason: "Email is not configured (SMTP_URL is empty)." };
+  const list = Array.isArray(to) ? to.filter(isEmailAddress) : [to];
+  if (!list.length || !list.every(isEmailAddress)) return { sent: false as const, reason: "The email address isn't valid." };
   // Replies go to the travel desk, not to the no-reply sender.
-  await t.sendMail({ from: process.env.MAIL_FROM || "MaxTravel <no-reply@maxtravel.in>", replyTo: replyTo ?? BRAND.email, to, subject, html, text });
+  await t.sendMail({ from: process.env.MAIL_FROM || "MaxTravel <no-reply@maxtravel.in>", replyTo: isEmailAddress(replyTo) ? replyTo : BRAND.email, to: list, subject: oneLine(subject), html, text });
   return { sent: true as const };
 }
 

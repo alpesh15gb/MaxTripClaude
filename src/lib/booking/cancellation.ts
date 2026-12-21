@@ -2,15 +2,16 @@
 // the customer only what the supplier actually gives back (less the booking fee and any issued policy).
 // Airlines cancel asynchronously, so a flight sits in CANCELLING until the amendment is settled.
 import "server-only";
-import type { Booking, Payment } from "@prisma/client";
+import type { Booking, Payment, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { cabs, flights, hotels } from "@/lib/providers";
-import type { Amendable, CancelQuote } from "@/lib/providers/types";
+import { isUncertain, type Amendable, type CancelQuote } from "@/lib/providers/types";
 import { getSettings } from "@/lib/pricing";
 import { money, safeJson } from "@/lib/format";
 import { alertDesk } from "@/lib/alerts";
 import { sendBookingNote } from "@/lib/email";
 import { heldAmount, refundMoney } from "./refunds";
+import { releasePromo } from "./promos";
 import type { FlightCover } from "./flight-cover";
 
 export class CancelError extends Error {
@@ -42,7 +43,8 @@ export interface CancelPreview {
 }
 
 export interface CancellationRecord {
-  state: "QUOTED" | "SUBMITTED" | "DONE" | "REJECTED";
+  /** SENDING: the supplier is being asked. REFUNDING: it said yes and the refund is going out. */
+  state: "QUOTED" | "SENDING" | "SUBMITTED" | "REFUNDING" | "DONE" | "REJECTED";
   quote?: CancelPreview;
   amendmentId?: string;
   reason?: string;
@@ -69,9 +71,15 @@ export function cancellationOf(b: { cancellation: string | null }): Cancellation
   return safeJson<CancellationRecord | null>(b.cancellation, null);
 }
 
-async function save(id: string, rec: CancellationRecord, status?: string) {
-  await db.booking.update({ where: { id }, data: { cancellation: JSON.stringify(rec), ...(status ? { status } : {}) } });
+/**
+ * Moves a cancellation one step on, but only from the exact step it was read at. False when someone
+ * else (another click, the background job) got there first, so no step ever runs twice.
+ */
+async function step(b: Pick<Booking, "id" | "status" | "cancellation">, rec: CancellationRecord, data: Prisma.BookingUpdateManyMutationInput = {}) {
+  const w = await db.booking.updateMany({ where: { id: b.id, status: b.status, cancellation: b.cancellation }, data: { cancellation: JSON.stringify(rec), ...data } });
+  return w.count === 1;
 }
+const BUSY = "This booking has just changed. Please reload the page to see where it stands.";
 
 /** Turns the supplier's figures into what the customer gets back. Pure, so it is easy to test. */
 export function customerRefund(
@@ -147,7 +155,7 @@ export async function quoteCancellation(bookingId: string): Promise<CancelPrevie
   const calc = customerRefund(b, heldAmount(b.payments), q, await ourCancelFee());
   const preview: CancelPreview = { ...calc, estimate: b.product === "FLIGHT", message: q.message, at: new Date().toISOString() };
   const prev = cancellationOf(b);
-  await save(b.id, { ...(prev?.state === "REJECTED" ? {} : prev ?? {}), state: "QUOTED", quote: preview });
+  if (!(await step(b, { ...(prev?.state === "REJECTED" ? {} : prev ?? {}), state: "QUOTED", quote: preview }))) throw new CancelError(BUSY, "LOCKED");
   return preview;
 }
 
@@ -161,7 +169,11 @@ export async function cancelBooking(bookingId: string, opts: { reason?: string; 
   const reason = opts.reason?.trim() || "Cancelled";
   // Unpaid bookings (drafts, approvals, abandoned payments) just close.
   if (b.status === "DRAFT" || b.status === "PENDING_APPROVAL" || (b.status === "PENDING_PAYMENT" && !b.payments.some((x) => x.status === "SUCCESS"))) {
-    return db.booking.update({ where: { id: b.id }, data: { status: "CANCELLED", failureReason: reason } });
+    // Only while it is still unpaid: a payment may be landing at this very moment.
+    const w = await db.booking.updateMany({ where: { id: b.id, status: b.status, payments: { none: { status: "SUCCESS" } } }, data: { status: "CANCELLED", failureReason: reason } });
+    if (!w.count) throw new CancelError(BUSY, "LOCKED");
+    await releasePromo(b.id);
+    return db.booking.findUniqueOrThrow({ where: { id: b.id } });
   }
   if (b.status === "PENDING_PAYMENT") throw new CancelError("This booking is paid and still being confirmed by the supplier. Use Refund and close instead.", "LOCKED");
   const block = cancelBlocker(b);
@@ -173,8 +185,30 @@ export async function cancelBooking(bookingId: string, opts: { reason?: string; 
 
   const p = providerFor(b.product);
   if (!p?.cancel) throw new CancelError("This booking can't be cancelled online. Please cancel it on the supplier's portal.", "UNSUPPORTED");
-  const res = await p.cancel(b.supplierRef ?? "", { paid: quote.supplierPaid, itinerary: safeJson(b.itinerary, undefined), travelDate: b.travelDate });
-  if (!res.ok) throw new CancelError(res.message || "The supplier could not cancel this booking. Please contact them directly.", "SUPPLIER");
+
+  // Claim it before the supplier is asked, so two clicks can't cancel (and refund) it twice.
+  const at = await load(b.id);
+  const sending: CancellationRecord = { state: "SENDING", quote, reason, by: opts.by ?? "ADMIN", submittedAt: new Date().toISOString() };
+  if (at.status !== "CONFIRMED" || !(await step(at, sending, { status: "CANCELLING" }))) throw new CancelError(BUSY, "LOCKED");
+  const claimed = { id: b.id, status: "CANCELLING", cancellation: JSON.stringify(sending) };
+  const putBack = () => step(claimed, { state: "QUOTED", quote }, { status: "CONFIRMED" });
+  let res: Awaited<ReturnType<NonNullable<typeof p.cancel>>>;
+  try {
+    res = await p.cancel(b.supplierRef ?? "", { paid: quote.supplierPaid, itinerary: safeJson(b.itinerary, undefined), travelDate: b.travelDate });
+  } catch (e) {
+    await putBack();
+    if (isUncertain(e)) {
+      await alertDesk(`cancel-unclear:${b.id}`, `Cancellation of ${b.ref} got no clear answer`, [
+        `We asked the supplier to cancel ${b.ref} (${b.title}), but got no clear answer (${(e as Error).message}).`,
+        "The booking still shows as confirmed and nothing was refunded. Check on TripJack whether it was cancelled.",
+      ]);
+    }
+    throw e;
+  }
+  if (!res.ok) {
+    await putBack();
+    throw new CancelError(res.message || "The supplier could not cancel this booking. Please contact them directly.", "SUPPLIER");
+  }
 
   const override = opts.refundOverride !== undefined && Number.isFinite(opts.refundOverride) ? Math.max(0, round(opts.refundOverride)) : undefined;
   const rec: CancellationRecord = {
@@ -188,20 +222,23 @@ export async function cancelBooking(bookingId: string, opts: { reason?: string; 
     message: res.message,
   };
   if (res.pending) {
-    await save(b.id, rec, "CANCELLING");
-    await db.booking.update({ where: { id: b.id }, data: { failureReason: reason } });
+    await step(claimed, rec, { failureReason: reason });
     await sendBookingNote(b.id, "Cancellation requested", "Your cancellation is being processed", [
       `We've asked the ${b.product === "FLIGHT" ? "airline" : "supplier"} to cancel ${b.title}.`,
       `Based on their charges, about ${money(override ?? quote.refund)} will come back to you once they confirm. We'll email you when the refund is on its way.`,
     ]).catch((e) => console.error("cancellation email failed", e));
     return db.booking.findUniqueOrThrow({ where: { id: b.id } });
   }
+  await step(claimed, rec, { failureReason: reason });
   return finishCancellation(b.id, rec, { charges: res.charges, refund: res.refund });
 }
 
 /** Refunds the customer once the supplier has cancelled, and closes the booking. */
 async function finishCancellation(bookingId: string, rec: CancellationRecord, supplier: { charges?: number; refund?: number }) {
   const b = await load(bookingId);
+  const refunding: CancellationRecord = { ...rec, state: "REFUNDING", submittedAt: new Date().toISOString() };
+  // Whoever takes this step sends the refund; anyone else leaves it alone.
+  if (b.status !== "CANCELLING" || cancellationOf(b)?.state !== "SUBMITTED" || !(await step(b, refunding))) return b;
   const held = heldAmount(b.payments);
   // Prefer the supplier's settled figures; fall back to the quote.
   const settled = supplier.refund !== undefined || supplier.charges !== undefined;
@@ -216,8 +253,7 @@ async function finishCancellation(bookingId: string, rec: CancellationRecord, su
     refunded: out.refunded,
     refundFailed: out.failed || undefined,
   };
-  await save(b.id, next, "CANCELLED");
-  await db.booking.update({ where: { id: b.id }, data: { failureReason: rec.reason ?? "Cancelled" } });
+  await step({ id: b.id, status: "CANCELLING", cancellation: JSON.stringify(refunding) }, next, { status: "CANCELLED", failureReason: rec.reason ?? "Cancelled" });
   const paras =
     out.refunded > 0
       ? [`${b.title} is cancelled.`, `We've refunded ${money(out.refunded)} to your original payment method. Banks usually show it within 5 to 7 working days.`]
@@ -238,6 +274,17 @@ export async function progressCancellations() {
   for (const b of list) {
     const rec = cancellationOf(b);
     if (!rec) continue;
+    if (rec.state === "SENDING" || rec.state === "REFUNDING") {
+      // Normally over in seconds. If it is still like this, the server stopped halfway.
+      if (rec.submittedAt && Date.now() - Date.parse(rec.submittedAt) > 10 * 60_000) {
+        await alertDesk(`cancel-stuck:${b.id}`, `Cancellation of ${b.ref} stopped halfway`, [
+          rec.state === "SENDING"
+            ? `We were asking the supplier to cancel ${b.ref} (${b.title}) and never saw the answer. Check on TripJack whether it was cancelled.`
+            : `The supplier cancelled ${b.ref} (${b.title}), but the refund didn't finish. Check the payment on the gateway dashboard before refunding it.`,
+        ], { everyMinutes: 120 });
+      }
+      continue;
+    }
     const p = providerFor(b.product);
     try {
       const s = p?.cancelStatus ? await p.cancelStatus(b.supplierRef ?? "", rec.amendmentId) : { state: "PENDING" as const };
@@ -245,7 +292,7 @@ export async function progressCancellations() {
         await finishCancellation(b.id, rec, { charges: s.charges, refund: s.refund });
         done++;
       } else if (s.state === "REJECTED") {
-        await save(b.id, { ...rec, state: "REJECTED", message: s.message }, "CONFIRMED");
+        if (!(await step(b, { ...rec, state: "REJECTED", message: s.message }, { status: "CONFIRMED" }))) continue;
         await alertDesk(`cancel-rejected:${b.id}`, `Cancellation rejected for ${b.ref}`, [
           `The supplier rejected the cancellation of ${b.ref} (${b.title}).`,
           `Reason: ${s.message || "not given"}`,

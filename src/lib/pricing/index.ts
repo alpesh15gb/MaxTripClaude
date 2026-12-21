@@ -50,7 +50,13 @@ export async function priceList<T>(items: T[], net: (i: T) => number, ctx: (i: T
 export async function feeFor(product: string, channel: "B2C" | "CORPORATE") {
   const s = await getSettings();
   const fee = Number(channel === "CORPORATE" ? s[`fee.corporate.${product}`] ?? s[`fee.${product}`] : s[`fee.${product}`]) || 0;
-  return { fee, gstRate: Number(s["gst.rate"]) || 18 };
+  return { fee, gstRate: gstRateFrom(s["gst.rate"]) };
+}
+
+/** The GST rate from settings. 0 is a real rate; only a missing or unreadable value falls back to 18. */
+export function gstRateFrom(v: string | undefined) {
+  const n = v?.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : 18;
 }
 
 /** One line for results pages so the convenience fee is never a surprise at checkout. */

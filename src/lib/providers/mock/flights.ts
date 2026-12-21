@@ -1,4 +1,6 @@
 import { AIRLINES, AIRPORT_BY_CODE, isDomestic, tzOf, type Airline } from "./data";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { deriveKey } from "@/lib/secret";
 import { between, decodeRef, encodeRef, pick, rng } from "./rng";
 import type {
   FareRuleItem,
@@ -48,6 +50,24 @@ function airlinesFor(from: string, to: string): Airline[] {
   return AIRLINES.filter((a) => (dom ? a.domestic : a.intl));
 }
 
+/**
+ * Sandbox price ids carry the search they were priced for, so they are signed: nobody can make one up
+ * for fewer travellers or another date.
+ */
+const sign = (ref: string) => createHmac("sha256", deriveKey("price-ref")).update(ref).digest("base64url").slice(0, 27);
+const signedRef = (obj: unknown) => {
+  const ref = encodeRef(obj);
+  return `${ref}.${sign(ref)}`;
+};
+const unsigned = (priceId: string) => priceId.split(".")[0];
+function openRef<T>(priceId: string): T {
+  const [ref, sig = ""] = priceId.split(".");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(sign(ref));
+  if (a.length !== b.length || !timingSafeEqual(a, b)) throw new SupplierError("This fare is no longer available. Please search again.", "FARE_EXPIRED");
+  return decodeRef<T>(ref);
+}
+
 function buildFares(r: () => number, base: number, q: FlightSearch, airline: Airline, optKey: string): FareOption[] {
   const pax = q.pax;
   const payingPax = pax.adults + pax.children * 0.85 + pax.infants * 0.12;
@@ -69,7 +89,7 @@ function buildFares(r: () => number, base: number, q: FlightSearch, airline: Air
     const total = Math.round(perAdult * payingPax);
     const taxes = Math.round(total * 0.14 + 450 * (pax.adults + pax.children));
     return {
-      id: encodeRef({ k: optKey, f: i }),
+      id: signedRef({ k: optKey, f: i }),
       fareType: q.cabin === "ECONOMY" ? k.t : `${k.t}`,
       cabin: q.cabin,
       total: total + taxes,
@@ -159,7 +179,7 @@ function seg(r: () => number, airline: Airline, from: string, to: string, date: 
 }
 
 export function findFare(priceId: string) {
-  const { k, f } = decodeRef<{ k: string; f: number }>(priceId);
+  const { k, f } = openRef<{ k: string; f: number }>(priceId);
   const [qRef, key] = k.split("|");
   const q = decodeRef<FlightSearch & { from: string; to: string; date: string }>(qRef);
   const dir = key.startsWith("R") ? "R" : "O";
@@ -167,7 +187,19 @@ export function findFare(priceId: string) {
   const option = list.find((o) => o.id === key);
   const fare = option?.fares[f];
   if (!option || !fare) throw new SupplierError("This fare is no longer available. Please search again.", "FARE_EXPIRED");
-  return { q, option, fare };
+  return { q, dir, option, fare };
+}
+
+/** The picked fares must be exactly what was searched: same route, dates, cabin and travellers. */
+function checkPicks(picks: ReturnType<typeof findFare>[], s: FlightSearch) {
+  const legs = [{ dir: "O", from: s.from, to: s.to, date: s.date }, ...(s.returnDate ? [{ dir: "R", from: s.to, to: s.from, date: s.returnDate }] : [])];
+  const ok =
+    picks.length === legs.length &&
+    picks.every(({ q, dir }, i) => {
+      const l = legs[i];
+      return dir === l.dir && q.from === l.from && q.to === l.to && q.date === l.date && q.cabin === s.cabin && q.pax.adults === s.pax.adults && q.pax.children === s.pax.children && q.pax.infants === s.pax.infants;
+    });
+  if (!ok) throw new SupplierError("This fare doesn't match your search. Please search again.", "FARE_EXPIRED");
 }
 
 /**
@@ -224,8 +256,10 @@ export const mockFlights: FlightProvider = {
     };
     return res;
   },
-  async review(priceIds) {
+  async review(priceIds, search) {
     const picks = priceIds.map(findFare);
+    if (search) checkPicks(picks, search);
+    if (!picks.length) throw new SupplierError("Please pick a flight first.", "BAD_REQUEST");
     const first = picks[0];
     // Combine onward + return into one review (TripJack does the same with multiple priceIds).
     const option = { ...first.option, segments: picks.flatMap((p) => p.option.segments) };
@@ -235,7 +269,7 @@ export const mockFlights: FlightProvider = {
       base: picks.reduce((a, p) => a + p.fare.base, 0),
       taxes: picks.reduce((a, p) => a + p.fare.taxes, 0),
     };
-    const r = rng(priceIds.join(","));
+    const r = rng(priceIds.map(unsigned).join(","));
     // ~1 in 12 reviews re-prices slightly, like real inventory does
     const changed = r() > 0.92;
     const total = changed ? Math.round(fare.total * 1.035) : fare.total;

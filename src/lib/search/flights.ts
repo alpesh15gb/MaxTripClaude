@@ -28,14 +28,14 @@ const TIERS: [maxDaysOut: number, freshMin: number, staleMin: number][] = [
   [30, 10, 360],
   [Infinity, 20, 720],
 ];
-export function flightPolicy(q: Pick<FlightSearch, "date">): CachePolicy {
+export function flightPolicy(q: Pick<FlightSearch, "date"> & Partial<FlightSearch>): CachePolicy {
   const daysOut = (parseDay(q.date).getTime() - parseDay(toDay(new Date())).getTime()) / 86400000;
   const [, f, st] = TIERS.find(([max]) => daysOut <= max)!;
   const capF = Number(process.env.FLIGHT_CACHE_FRESH_MIN) || Infinity;
   const capS = Number(process.env.FLIGHT_CACHE_STALE_MIN) || Infinity;
   const min = 60_000;
   const freshMs = Math.min(f, capF) * min;
-  return { freshMs, staleMs: Math.max(freshMs, Math.min(st, capS) * min), persist: true, onRestore: (v) => remember(v as FlightSearchResult) };
+  return { freshMs, staleMs: Math.max(freshMs, Math.min(st, capS) * min), persist: true, onRestore: (v) => remember(v as FlightSearchResult, q.pax ? (q as FlightSearch) : undefined) };
 }
 
 /* ---- Remember what each price id was, so an expired id can be found again in a fresh search ---- */
@@ -43,6 +43,8 @@ export function flightPolicy(q: Pick<FlightSearch, "date">): CachePolicy {
 interface PriceMeta {
   fareKey: string;
   net: number;
+  /** The search this price was quoted for. */
+  query?: string;
 }
 const g = globalThis as unknown as { __mtPriceMeta?: Map<string, PriceMeta> };
 const META: Map<string, PriceMeta> = (g.__mtPriceMeta ??= new Map());
@@ -50,11 +52,15 @@ const META: Map<string, PriceMeta> = (g.__mtPriceMeta ??= new Map());
 export const fareKeyOf = (o: FlightOption, fareType: string, cabin: string) =>
   `${o.segments.map((s) => `${s.flightNo}@${s.depart}`).join(">")}#${fareType}#${cabin}`;
 
-function remember(res: FlightSearchResult) {
+/** Everything about a search that decides the price. */
+const priceQuery = (q: FlightSearch) => [q.from, q.to, q.date, q.returnDate ?? "", q.cabin, q.pax.adults, q.pax.children, q.pax.infants].join("|");
+
+function remember(res: FlightSearchResult, q?: FlightSearch) {
+  const query = q && priceQuery(q);
   for (const o of [...res.onward, ...res.return]) {
     for (const f of o.fares) {
       META.delete(f.id);
-      META.set(f.id, { fareKey: fareKeyOf(o, f.fareType, f.cabin), net: f.total });
+      META.set(f.id, { fareKey: fareKeyOf(o, f.fareType, f.cabin), net: f.total, query });
     }
   }
   while (META.size > 40_000) META.delete(META.keys().next().value as string);
@@ -63,7 +69,7 @@ function remember(res: FlightSearchResult) {
 async function supplierSearch(q: FlightSearch) {
   const t0 = Date.now();
   const res = await flights().search(q);
-  remember(res);
+  remember(res, q);
   void recordFareDay(q, res);
   const ms = Date.now() - t0;
   if (supplierMode() === "TRIPJACK") console.info(`[search] flights ${q.from}-${q.to} ${q.date}${q.returnDate ? "/" + q.returnDate : ""} ${ms}ms ${res.onward.length + res.return.length} options`);
@@ -129,6 +135,12 @@ export function warmNeighbourDates(q: FlightSearch) {
 
 /** Net total the shopper was shown for a price id, if we still remember it. */
 export const shownNet = (priceId: string) => META.get(priceId)?.net;
+
+/** False when we know a price id was quoted for another search (other travellers, dates, route or cabin). */
+export const pricedFor = (priceId: string, q: FlightSearch) => {
+  const query = META.get(priceId)?.query;
+  return !query || query === priceQuery(q);
+};
 
 /**
  * Price ids expire at the supplier after a while. When a review fails, search again without the cache

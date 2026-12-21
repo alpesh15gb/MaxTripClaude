@@ -44,6 +44,7 @@ export function toPlan(p: TsPlan, i: number): InsurancePlan {
 }
 
 export async function quoteLive(q: InsuranceSearch): Promise<InsurancePlan[]> {
+  if (!q.ages.length || q.ages.some((a) => !Number.isFinite(a) || a < 0)) throw new SupplierError("Enter the age of every traveller.", "AGES");
   if (q.ages.some((a) => a > 70)) throw new SupplierError("Travel insurance is available for travellers up to 70 years old.", "NOT_COVERED");
   const res = await searchTripsafe(tripFor(q, q.ages.map((a) => dobForAge(a, q.startDate))));
   const plans = res.productInfo.filter((p) => p.fareDetails?.totalFare > 0).map(toPlan);

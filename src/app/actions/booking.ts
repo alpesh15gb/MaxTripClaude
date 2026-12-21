@@ -20,6 +20,8 @@ import {
   startCheckout,
   type Actor,
 } from "@/lib/booking/service";
+import { checkedSearch } from "@/lib/booking/search-schema";
+import { publicOrigin } from "@/lib/site/url";
 import type { CheckoutInput } from "@/lib/booking/types";
 import { allowLookup, findGuestBooking, grantGuestAccess, hasGuestAccess, lookupClient } from "@/lib/booking/guest-access";
 import { SupplierError } from "@/lib/providers/types";
@@ -28,11 +30,12 @@ import { saveTravellers } from "@/lib/saved-travellers";
 export type ActionState = { error?: string; ok?: boolean; message?: string } | undefined;
 
 export async function appUrl() {
-  if (process.env.APP_URL && process.env.NODE_ENV === "production") return process.env.APP_URL;
   const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  return `${proto}://${host}`;
+  return publicOrigin(() => {
+    const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+    const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+    return `${proto}://${host}`;
+  });
 }
 
 export async function currentActor(): Promise<Actor> {
@@ -94,14 +97,27 @@ export async function startBookingAction(_prev: ActionState, fd: FormData): Prom
   const product = String(fd.get("product"));
   let bookingId: string;
   try {
-    const search = JSON.parse(String(fd.get("search") ?? "{}"));
+    const raw = String(fd.get("search") ?? "");
     const actor = await currentActor();
+    const again = { error: "Something in this search isn't right, such as the dates or the number of travellers. Please search again." };
     let b: Booking;
-    if (product === "FLIGHT") b = await createFlightDraft(actor, search, String(fd.get("priceIds")).split(",").filter(Boolean));
-    else if (product === "HOTEL") b = await createHotelDraft(actor, search, String(fd.get("hotelId")), String(fd.get("optionId")));
-    else if (product === "CAB") b = await createCabDraft(actor, search, String(fd.get("optionId")));
-    else if (product === "INSURANCE") b = await createInsuranceDraft(actor, search, String(fd.get("planId")));
-    else return { error: "Unknown product" };
+    if (product === "FLIGHT") {
+      const search = checkedSearch(product, raw);
+      if (!search) return again;
+      b = await createFlightDraft(actor, search, String(fd.get("priceIds")).split(",").filter(Boolean));
+    } else if (product === "HOTEL") {
+      const search = checkedSearch(product, raw);
+      if (!search) return again;
+      b = await createHotelDraft(actor, search, String(fd.get("hotelId")), String(fd.get("optionId")));
+    } else if (product === "CAB") {
+      const search = checkedSearch(product, raw);
+      if (!search) return again;
+      b = await createCabDraft(actor, search, String(fd.get("optionId")));
+    } else if (product === "INSURANCE") {
+      const search = checkedSearch(product, raw);
+      if (!search) return again;
+      b = await createInsuranceDraft(actor, search, String(fd.get("planId")));
+    } else return { error: "Unknown product" };
     bookingId = b.id;
     await track({ product, stage: "SELECT", itemLabel: `${b.title} · ${b.subtitle ?? ""}`, itemPrice: b.total, bookingId: b.id, userId: actor.userId });
   } catch (e) {
@@ -123,7 +139,7 @@ export async function submitCheckoutAction(_prev: ActionState, fd: FormData): Pr
     if (travellerUserId && b.companyId && travellerUserId !== b.travellerUserId) {
       const me = await currentUser();
       const emp = me && me.companyId === b.companyId && MANAGERS.includes(me.role) ? await db.user.findFirst({ where: { id: travellerUserId, companyId: b.companyId, active: true } }) : null;
-      if (emp) await db.booking.updateMany({ where: { id: b.id, status: { in: ["DRAFT", "PAYMENT_FAILED", "PENDING_PAYMENT"] }, payments: { none: { status: "SUCCESS" } } }, data: { travellerUserId: emp.id } });
+      if (emp) await db.booking.updateMany({ where: { id: b.id, status: { in: ["DRAFT", "PAYMENT_FAILED", "PENDING_PAYMENT"] }, payments: { none: { status: "SUCCESS" } } }, data: { travellerUserId: emp.id, approvedAt: null, approvedById: null, approvalNote: null } }); // someone else travelling needs a new approval
     }
     const saved = await saveDetails(bookingId, input);
     if (fd.get("saveTravellers") === "1") {
@@ -176,7 +192,12 @@ export async function retryPaymentAction(fd: FormData) {
   const bookingId = String(fd.get("bookingId"));
   const b = await db.booking.findUnique({ where: { id: bookingId } });
   if (!b || !(await canEditBooking(b))) redirect("/");
-  const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1" });
+  const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1" }).catch((e) => {
+    // The price or the promo code changed: checkout shows the new total.
+    if (e instanceof BookingError && ["FARE_CHANGED", "SEAT", "LOCKED"].includes(e.code)) return null;
+    throw e;
+  });
+  if (!out) redirect(`/checkout/${bookingId}`);
   redirect(out.kind === "redirect" ? out.url : `/booking/${bookingId}`);
 }
 

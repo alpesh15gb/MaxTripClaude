@@ -34,7 +34,7 @@ export function parseFlightSearch(sp: SP): FlightSearch | null {
     date,
     returnDate,
     cabin,
-    pax: { adults, children: int(get(sp, "ch"), 0, 0, 8), infants: Math.min(adults, int(get(sp, "in"), 0, 0, 4)) },
+    pax: { adults, children: int(get(sp, "ch"), 0, 0, 9 - adults), infants: Math.min(adults, int(get(sp, "in"), 0, 0, 4)) },
     directOnly: get(sp, "direct") === "1",
   };
 }
@@ -119,7 +119,7 @@ export function parseInsuranceSearch(sp: SP): InsuranceSearch | null {
   const startDate = futureDay(get(sp, "start"), 7);
   const endRaw = get(sp, "end");
   const endDate = isDay(endRaw) && endRaw! >= startDate ? endRaw! : toDay(addDays(new Date(startDate), 6));
-  const ages = (get(sp, "ages") ?? "30").split(",").map(Number).filter((n) => n > 0 && n < 100).slice(0, 9);
+  const ages = (get(sp, "ages") ?? "30").split(",").map((a) => Math.floor(Number(a))).filter((n) => n > 0 && n < 100).slice(0, 9);
   return { tripType: "INTERNATIONAL", destination: dest, startDate, endDate, travellers: ages.length || 1, ages: ages.length ? ages : [30] };
 }
 export function insuranceSearchUrl(q: InsuranceSearch) {

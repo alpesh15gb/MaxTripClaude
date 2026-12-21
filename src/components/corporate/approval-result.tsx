@@ -8,6 +8,8 @@ const ERRORS: Record<string, string> = {
   invalid: "That request couldn't be read. Please try again.",
   notfound: "We couldn't find that booking in your company.",
   forbidden: "You can only decide on requests from people who report to you. Ask your travel admin for help.",
+  self: "You can't approve a trip you booked or are travelling on. Another travel admin or approver has to.",
+  changed: "The price of this trip changed, so it wasn't booked. The traveller has to check the new total and send it again.",
   decided: "This request has already been decided by someone else.",
   server: "Something went wrong on our side. Please try again in a moment.",
 };

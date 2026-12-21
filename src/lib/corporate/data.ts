@@ -23,9 +23,16 @@ export function bookingScope(u: Pick<User, "id" | "role" | "companyId">): Prisma
   return { ...base, OR: [{ userId: u.id }, { travellerUserId: u.id }] };
 }
 
-/** Pending approvals this user may act on: admins see all, approvers only their direct reports. */
+/**
+ * Pending approvals this user may act on: admins see all, approvers only their direct reports. Nobody
+ * sees trips they booked or are travelling on, because they can't approve those.
+ */
 export function approvalScope(u: Pick<User, "id" | "role" | "companyId">): Prisma.BookingWhereInput {
-  const base: Prisma.BookingWhereInput = { companyId: u.companyId!, status: "PENDING_APPROVAL" };
+  const base: Prisma.BookingWhereInput = {
+    companyId: u.companyId!,
+    status: "PENDING_APPROVAL",
+    AND: [{ OR: [{ userId: null }, { userId: { not: u.id } }] }, { OR: [{ travellerUserId: null }, { travellerUserId: { not: u.id } }] }],
+  };
   if (u.role === "CORP_ADMIN") return base;
   if (u.role === "CORP_APPROVER") return { ...base, traveller: { approverId: u.id } };
   return { id: "__none__" };

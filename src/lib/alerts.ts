@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { BRAND } from "@/lib/brand";
-import { sendMail } from "@/lib/email";
+import { addressList, sendMail } from "@/lib/email";
 
 // Alerts for the travel desk: a failed or stuck booking, a refund the gateway rejected, a payment
 // webhook error, a low TripJack wallet. Sent by email (ALERT_EMAIL, else the support email) and,
@@ -40,7 +40,7 @@ export async function alertDesk(key: string, subject: string, lines: string[], o
   const text = `${subject}\n\n${lines.join("\n")}${app ? `\n\nAdmin: ${app}/admin` : ""}`;
   await Promise.allSettled([
     sendMail(
-      alertRecipient(),
+      addressList(alertRecipient()),
       `[${BRAND.name} alert] ${subject}`,
       `<div style="font-family:Arial,sans-serif;color:#1c1f33"><p><b>${esc(subject)}</b></p>${lines.map((l) => `<p style="margin:4px 0">${esc(l)}</p>`).join("")}${app ? `<p><a href="${esc(app)}/admin">Open admin</a></p>` : ""}</div>`,
       text,

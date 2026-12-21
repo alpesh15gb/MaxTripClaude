@@ -78,6 +78,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const taxable = round2(b.markup + b.convenienceFee);
   const gstAmt = round2(b.gstOnFee);
   const half = round2(gstAmt / 2);
+  // The rate this booking was charged at, which may not be the one in settings today.
+  const rate = taxable > 0 ? Math.round((gstAmt / taxable) * 200) / 2 : 0;
   const cover = b.insuranceTotal > 0 ? safeJson<{ plan: { name: string }; status: string; refunded?: number } | null>(b.insurance, null) : null;
   const sum = round2(component + b.insuranceTotal + taxable + gstAmt - b.discount);
   const roundOff = round2(b.total - sum);
@@ -232,11 +234,11 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                   </tr>
                   {intra ? (
                     <>
-                      <TaxRow label="CGST @ 9%" on={taxable} amount={half} />
-                      <TaxRow label="SGST @ 9%" on={taxable} amount={round2(gstAmt - half)} />
+                      <TaxRow label={`CGST @ ${rate / 2}%`} on={taxable} amount={half} />
+                      <TaxRow label={`SGST @ ${rate / 2}%`} on={taxable} amount={round2(gstAmt - half)} />
                     </>
                   ) : (
-                    <TaxRow label="IGST @ 18%" on={taxable} amount={gstAmt} />
+                    <TaxRow label={`IGST @ ${rate}%`} on={taxable} amount={gstAmt} />
                   )}
                   {b.discount > 0 && (
                     <tr className="border-b border-ink-100">
@@ -285,14 +287,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 <dd className="text-right tabular">{money2(taxable)}</dd>
                 {intra ? (
                   <>
-                    <dt className="text-ink-600">CGST (9%)</dt>
+                    <dt className="text-ink-600">CGST ({rate / 2}%)</dt>
                     <dd className="text-right tabular">{money2(half)}</dd>
-                    <dt className="text-ink-600">SGST (9%)</dt>
+                    <dt className="text-ink-600">SGST ({rate / 2}%)</dt>
                     <dd className="text-right tabular">{money2(round2(gstAmt - half))}</dd>
                   </>
                 ) : (
                   <>
-                    <dt className="text-ink-600">IGST (18%)</dt>
+                    <dt className="text-ink-600">IGST ({rate}%)</dt>
                     <dd className="text-right tabular">{money2(gstAmt)}</dd>
                   </>
                 )}

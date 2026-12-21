@@ -10,16 +10,19 @@ import { isUncertain, SupplierError } from "@/lib/providers/types";
 import { alertDesk } from "@/lib/alerts";
 import { activeRules, computeTotal, evaluatePromo, feeFor, markupFor, pickRule, type PricingContext } from "@/lib/pricing";
 import { gateway, gatewayFor, paymentMode, type CallbackResult } from "@/lib/payments";
+import { isEmailAddress } from "@/lib/email-address";
 import { completeJourney } from "@/lib/funnel";
 import { sendBookingConfirmation, sendBookingNote } from "@/lib/email";
 import { sendBookingMessages } from "@/lib/messaging";
-import { fmtDate, money, nightsBetween, parseDay, safeJson } from "@/lib/format";
+import { fmtDate, money, nightsBetween, parseDay, safeJson, toDay } from "@/lib/format";
 import type { CheckoutInput, Itinerary, SelectedAddon, Traveller } from "./types";
 import { needsApproval, policyViolations } from "./policy";
-import { rematchPriceIds, shownNet } from "@/lib/search/flights";
-import { coverSearchFor, defaultAges, priceCover, type FlightCover } from "./flight-cover";
+import { pricedFor, rematchPriceIds, shownNet } from "@/lib/search/flights";
+import { ageOn, coverSearchFor, defaultAges, priceCover, type FlightCover } from "./flight-cover";
 import { checkSeats, SeatError, seatMapsFor, seatsByTraveller } from "./seats";
-import { refundMismatch, refundMoney } from "./refunds";
+import { heldAmount, refundMismatch, refundMoney } from "./refunds";
+import { ensureInvoiceNo } from "./invoice";
+import { releasePromo, takePromo } from "./promos";
 
 export interface Actor {
   userId?: string | null;
@@ -44,7 +47,13 @@ function newRef() {
 // Can't be guessed from the time or from another payment's id. Under Razorpay's 40-character receipt limit.
 const newTxnId = () => `MTX${Date.now().toString(36).toUpperCase()}${randomBytes(8).toString("hex").toUpperCase()}`;
 
+/** A supplier price that can be sold. Zero, negative or unreadable amounts never become a booking. */
+function assertNet(net: number) {
+  if (!Number.isFinite(net) || net <= 0) throw new BookingError("We couldn't get a valid price for this just now. Please search again.", "PRICE");
+}
+
 async function priceDraft(product: Product, net: number, ctx: PricingContext) {
+  assertNet(net);
   const rules = await activeRules();
   const rule = pickRule(rules, ctx);
   const markup = markupFor(net, rule);
@@ -101,6 +110,9 @@ async function createDraft(actor: Actor, data: {
  * saw is shown as a price change before they pay.
  */
 async function reviewFlight(search: FlightSearch, priceIds: string[]) {
+  if (!priceIds.length || priceIds.length > 2) throw new BookingError("Please pick a flight first.");
+  // The fare must have been quoted for exactly these travellers, dates and cabin.
+  if (!priceIds.every((id) => pricedFor(id, search))) throw new BookingError("This fare doesn't match your search. Please search again.", "SEARCH");
   const shown = priceIds.map(shownNet);
   try {
     const r = await flights().review(priceIds, search);
@@ -124,6 +136,7 @@ const sessionEnd = (seconds: number) => new Date(Date.now() + Math.min(3600, Mat
 async function renewFlightHold(b: Booking, it: Extract<Itinerary, { kind: "FLIGHT" }>) {
   if (!it.sessionExpiresAt || Date.parse(it.sessionExpiresAt) > Date.now() + 30_000) return;
   const { r, priceIds } = await reviewFlight(it.search, it.priceIds);
+  assertNet(r.total);
   const next: Itinerary = { ...it, priceIds, option: r.option, fare: { ...r.fare, total: r.total }, seatSelection: r.seatSelection, sessionExpiresAt: sessionEnd(r.sessionSeconds) };
   // Picked seats are held against the old review: check them again on the new one.
   const seats = await recheckSeats(b, r.supplierRef, next);
@@ -271,18 +284,29 @@ export async function createInsuranceDraft(actor: Actor, search: InsuranceSearch
 
 /* ---------------- Totals, details, promo ---------------- */
 
+/** Works the totals out again. A promo discount follows what is in the booking now, unless it is given. */
 async function recompute(b: Booking, patch: Partial<Pick<Booking, "addonsTotal" | "insuranceTotal" | "discount" | "promoCode">> = {}) {
-  const { gstRate } = await feeFor(b.product, b.channel as "B2C" | "CORPORATE");
+  const channel = b.channel as "B2C" | "CORPORATE";
+  const { gstRate } = await feeFor(b.product, channel);
   const next = { ...b, ...patch };
-  const t = computeTotal({
-    supplierFare: next.supplierFare,
-    markup: next.markup,
-    addonsTotal: next.addonsTotal,
-    insuranceTotal: next.insuranceTotal,
-    convenienceFee: next.convenienceFee,
-    gstRate,
-    discount: next.discount,
-  });
+  const total = (discount: number) =>
+    computeTotal({
+      supplierFare: next.supplierFare,
+      markup: next.markup,
+      addonsTotal: next.addonsTotal,
+      insuranceTotal: next.insuranceTotal,
+      convenienceFee: next.convenienceFee,
+      gstRate,
+      discount,
+    });
+  if (patch.discount === undefined && next.promoCode) {
+    const promo = await db.promoCode.findUnique({ where: { code: next.promoCode } });
+    // Only what the code is worth on this amount; how often it was used is checked when paying starts.
+    const res = evaluatePromo(promo && { ...promo, usageLimit: null }, { product: b.product, channel, amount: total(0).total, userBookings: 0, userUses: -1 });
+    next.discount = res.ok ? res.discount : 0;
+    if (!res.ok) next.promoCode = null;
+  }
+  const t = total(next.discount);
   return { addonsTotal: t.addonsTotal, insuranceTotal: t.insuranceTotal, gstOnFee: t.gstOnFee, discount: t.discount, total: t.total, promoCode: next.promoCode };
 }
 
@@ -316,22 +340,47 @@ async function supersedePayments(b: Booking) {
  * only while nothing has been paid, so a payment landing at the same moment can't be mixed up with it.
  */
 async function writeEdit(b: Booking, data: Prisma.BookingUpdateManyMutationInput) {
-  const w = await db.booking.updateMany({ where: { id: b.id, status: { in: EDITABLE }, updatedAt: b.updatedAt, ...UNPAID }, data });
+  // An approval covers the trip as it was approved: another price or other travellers need a new one.
+  const changed =
+    (typeof data.total === "number" && Math.abs(data.total - b.total) >= 0.01) || (typeof data.travellers === "string" && whoTravels(data.travellers) !== whoTravels(b.travellers));
+  const w = await db.booking.updateMany({ where: { id: b.id, status: { in: EDITABLE }, updatedAt: b.updatedAt, ...UNPAID }, data: { ...data, ...(b.approvedAt && changed ? { approvedAt: null, approvedById: null, approvalNote: null } : {}) } });
   if (!w.count) throw new BookingError("This booking has just changed or been paid. Please reload the page to see where it stands.", "LOCKED");
   const next = await db.booking.findUniqueOrThrow({ where: { id: b.id } });
   await supersedePayments(next);
+  if (b.promoCode && next.promoCode !== b.promoCode) await releasePromo(b.id);
   return next;
 }
+
+const whoTravels = (json: string) =>
+  safeJson<Traveller[]>(json, [])
+    .map((t) => `${t.type}|${t.firstName}|${t.lastName}`.toLowerCase())
+    .join(",");
+
+const PAX_AGES = { ADULT: [12, 130], CHILD: [2, 11], INFANT: [0, 1] } as const;
+const AGE_TEXT = { ADULT: "12 or older", CHILD: "2 to 11 years old", INFANT: "under 2" } as const;
+const isPastDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && toDay(parseDay(s)) === s && s >= "1900-01-01" && s <= toDay(new Date());
 
 export function validateDetails(it: Itinerary, input: CheckoutInput): string[] {
   const errs: string[] = [];
   if (!input.contact.name.trim()) errs.push("Contact name is required.");
-  if (!/^\S+@\S+\.\S+$/.test(input.contact.email)) errs.push("Enter a valid email address.");
+  if (!isEmailAddress(input.contact.email.trim())) errs.push("Enter a valid email address.");
   if (input.contact.phone.replace(/\D/g, "").length < 10) errs.push("Enter a valid 10-digit mobile number.");
   const expected =
     it.kind === "FLIGHT" ? it.search.pax.adults + it.search.pax.children + it.search.pax.infants : it.kind === "HOTEL" ? it.search.rooms.length : it.kind === "INSURANCE" ? it.search.travellers : 1;
   if (input.travellers.length < expected) errs.push(`Please add details for all ${expected} traveller${expected > 1 ? "s" : ""}.`);
+  // Everyone travelling was priced, and everyone priced is travelling.
+  if (input.travellers.length > expected) errs.push(`This booking is priced for ${expected} traveller${expected > 1 ? "s" : ""}. Please search again to add more.`);
+  if (it.kind === "FLIGHT" && input.travellers.length === expected) {
+    const n = (type: Traveller["type"]) => input.travellers.filter((t) => t.type === type).length;
+    const { adults, children, infants } = it.search.pax;
+    if (n("ADULT") !== adults || n("CHILD") !== children || n("INFANT") !== infants) errs.push("The travellers don't match the adults, children and infants this fare was priced for. Please search again.");
+  }
   input.travellers.forEach((t, i) => {
+    if (t.dob && !isPastDay(t.dob)) errs.push(`Traveller ${i + 1}: enter a valid date of birth.`);
+    else if (t.dob && it.kind === "FLIGHT" && PAX_AGES[t.type]) {
+      const age = ageOn(t.dob, it.search.date);
+      if (age < PAX_AGES[t.type][0] || age > PAX_AGES[t.type][1]) errs.push(`Traveller ${i + 1}: must be ${AGE_TEXT[t.type]} on the travel date for this fare.`);
+    }
     if (!t.firstName.trim() || !t.lastName.trim()) errs.push(`Traveller ${i + 1}: first and last name are required.`);
     if (it.kind === "FLIGHT" && it.requires.passport && !t.passportNo && t.type !== "INFANT") errs.push(`Traveller ${i + 1}: passport number is required for this route.`);
     if (it.kind === "FLIGHT" && (t.type !== "ADULT" || it.requires.dob) && !t.dob) errs.push(`Traveller ${i + 1}: date of birth is required.`);
@@ -348,6 +397,7 @@ export function validateDetails(it: Itinerary, input: CheckoutInput): string[] {
   if (input.cab?.flightNo && !/^[A-Za-z0-9]{2}\s?-?\d{1,5}[A-Za-z]?$/.test(input.cab.flightNo.trim())) errs.push("Enter a valid flight number, e.g. 6E 2134.");
   if (input.cab?.request && input.cab.request.length > 200) errs.push("Keep the special request under 200 characters.");
   if (input.gst?.number && !/^[0-9]{2}[A-Z0-9]{13}$/.test(input.gst.number.toUpperCase())) errs.push("GSTIN should be 15 characters, e.g. 27ABCDE1234F1Z5.");
+  if (input.gst?.number && input.gst.email && !isEmailAddress(input.gst.email.trim())) errs.push("Enter a valid email address for the GST details.");
   return errs;
 }
 
@@ -355,7 +405,7 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
   const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
   if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
   assertEditable(b);
-  const it = safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary);
+  let it = safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary);
   const errs = validateDetails(it, input);
   if (errs.length) throw new BookingError(errs.join(" "), "VALIDATION");
   // Only accept add-ons the supplier actually offered, at the supplier's price.
@@ -365,9 +415,10 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
     addons = input.addons
       .map((a) => {
         const o = offered.find((x) => x.code === a.code && x.type === a.type);
-        return o ? ({ traveller: a.traveller, type: o.type, code: o.code, label: o.label, amount: o.amount } as SelectedAddon) : null;
+        return o && input.travellers[a.traveller] ? ({ traveller: a.traveller, type: o.type, code: o.code, label: o.label, amount: o.amount } as SelectedAddon) : null;
       })
-      .filter((x): x is SelectedAddon => !!x);
+      // One of each kind per traveller, because that is all that gets booked.
+      .filter((x, i, all): x is SelectedAddon => !!x && all.findIndex((y) => y?.traveller === x.traveller && y.type === x.type) === i);
     // Seats: checked against the airline's seat map, at the airline's price.
     const seatPicks = input.addons.filter((a) => a.type === "seat");
     if (seatPicks.length) {
@@ -399,9 +450,24 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
       throw new BookingError(e instanceof SupplierError ? e.message : "We couldn't add the travel insurance right now. Please try again or continue without it.", "COVER");
     }
   }
-  const totals = await recompute(b, { addonsTotal, insuranceTotal: cover?.sell ?? 0 });
+  // A policy on its own is priced again for the travellers' real ages, from their dates of birth.
+  let repriced: { itinerary: string; supplierFare: number; markup: number } | null = null;
+  if (it.kind === "INSURANCE") {
+    const { search, plan } = it;
+    const ages = travellers.map((t) => ageOn(t.dob!, search.startDate));
+    if (ages.join() !== search.ages.join()) {
+      const nextSearch = { ...search, ages, travellers: ages.length };
+      const next = (await insurance().quote(nextSearch)).find((p) => p.id === plan.id);
+      if (!next) throw new BookingError("This plan isn't available for these travellers' ages. Please search again.", "PLAN_GONE");
+      const p = await priceDraft("INSURANCE", next.premium, { product: "INSURANCE", channel: b.channel as "B2C" | "CORPORATE", companyId: b.companyId });
+      it = { ...it, search: nextSearch, plan: next };
+      repriced = { itinerary: JSON.stringify(it), supplierFare: p.supplierFare, markup: p.markup };
+    }
+  }
+  const totals = await recompute({ ...b, ...(repriced ?? {}) }, { addonsTotal, insuranceTotal: cover?.sell ?? 0 });
   const notes = it.kind === "CAB" ? { flightNo: input.cab?.flightNo?.trim().toUpperCase() || undefined, request: input.cab?.request?.trim() || undefined } : undefined;
   const saved = await writeEdit(b, {
+    ...(repriced ?? {}),
     ...(notes ? { itinerary: JSON.stringify({ ...it, notes }) } : {}),
     travellers: JSON.stringify(travellers),
     addons: JSON.stringify(addons),
@@ -412,6 +478,15 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
     insurance: cover ? JSON.stringify(cover) : null,
     ...totals,
   });
+  if (repriced && saved.total - b.total >= 1) {
+    throw new BookingError(`For your travellers' dates of birth, this policy costs ${money(saved.total)} instead of ${money(b.total)}. Please check the new total and continue.`, "FARE_CHANGED");
+  }
+  if (b.discount - saved.discount >= 1) {
+    throw new BookingError(
+      saved.promoCode ? `${saved.promoCode} now takes ${money(saved.discount)} off instead of ${money(b.discount)}. Please check the new total and continue.` : `${b.promoCode} doesn't apply to this booking any more. Please check the new total and continue.`,
+      "FARE_CHANGED",
+    );
+  }
   const shown = input.cover?.shownPrice;
   if (cover && shown != null && Math.abs(cover.sell - shown) >= 1) {
     throw new BookingError(
@@ -440,6 +515,13 @@ export async function applyPromo(bookingId: string, rawCode: string, userId?: st
   const totals = await recompute(b, { discount: res.discount, promoCode: code });
   return writeEdit(b, totals);
 }
+
+/** The code can't be used for this payment after all: take it off and show the shopper the new total. */
+async function promoRefused(b: Booking, reason: string): Promise<never> {
+  await writeEdit(b, await recompute(b, { discount: 0, promoCode: null }));
+  throw new BookingError(`${b.promoCode} was removed: ${reason} Please check the new total and continue.`, "FARE_CHANGED");
+}
+class PromoRefused extends Error {}
 
 export async function removePromo(bookingId: string) {
   const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
@@ -492,6 +574,15 @@ export async function startCheckout(bookingId: string, appUrl: string, opts: { p
     if (!opts.payByCard && b.company.billingMode !== "CARD") return chargeCompany(b.id);
   }
 
+  if (b.promoCode) {
+    const held = await db.$transaction((tx) => takePromo(tx, b!, { paid: false }));
+    if (!held.ok) return promoRefused(b, held.reason);
+    if (b.discount - held.discount >= 1) {
+      await writeEdit(b, await recompute(b));
+      throw new BookingError(`${b.promoCode} now takes ${money(held.discount)} off. Please check the new total and continue.`, "FARE_CHANGED");
+    }
+  }
+
   const txn = newTxnId();
   const pay = await db.payment.create({ data: { bookingId: b.id, provider: paymentMode(), merchantTxnId: txn, amount: b.total, fingerprint: paymentFingerprint(b) } });
   const segs = it.kind === "FLIGHT" ? it.option.segments : [];
@@ -534,6 +625,7 @@ export async function startCheckout(bookingId: string, appUrl: string, opts: { p
     return { kind: "redirect", url: init.redirectUrl };
   } catch (e) {
     await db.payment.update({ where: { id: pay.id }, data: { status: "FAILED", raw: String((e as Error).message) } });
+    await releasePromo(b.id);
     throw new BookingError(`We couldn't start the payment: ${(e as Error).message}`, "PAYMENT_INIT");
   }
 }
@@ -555,15 +647,22 @@ class NoFunds extends Error {
  * moment can't both spend the same money and one trip can't be charged twice.
  */
 export async function chargeCompany(bookingId: string): Promise<CheckoutOutcome> {
-  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { company: true } });
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { company: { include: { policy: true } } } });
   if (!b?.company) throw new BookingError("Company not found", "NOT_FOUND");
   assertActiveCompany(b.company);
   const c = b.company;
+  // Checked again on the version being charged, in case the trip was changed since it was approved.
+  if (!b.approvedAt && needsApproval(c.policy, policyViolations(c.policy, safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary), b.supplierFare + b.markup + b.addonsTotal, b.travelDate))) {
+    throw new BookingError("This trip has changed and needs approval again. Please submit it once more.", "LOCKED");
+  }
   const txn = newTxnId();
   try {
     await db.$transaction(async (tx) => {
       const claimed = await tx.booking.updateMany({ where: { id: b.id, status: { in: EDITABLE }, updatedAt: b.updatedAt, ...UNPAID }, data: { status: "PENDING_PAYMENT", failureReason: null } });
       if (!claimed.count) throw new BookingError("This booking is already being processed.", "LOCKED");
+      const code = await takePromo(tx, b, { paid: true });
+      if (!code.ok) throw new PromoRefused(code.reason);
+      if (b.discount - code.discount >= 1) throw new PromoRefused("What it takes off has changed. You can apply it again.");
       if (c.billingMode === "WALLET") {
         const paid = await tx.company.updateMany({ where: { id: c.id, status: "ACTIVE", walletBalance: { gte: b.total } }, data: { walletBalance: { decrement: b.total } } });
         if (!paid.count) throw new NoFunds("Insufficient wallet balance", "Your company wallet doesn't have enough balance. Ask your travel admin to top it up.");
@@ -578,6 +677,7 @@ export async function chargeCompany(bookingId: string): Promise<CheckoutOutcome>
       }
     });
   } catch (e) {
+    if (e instanceof PromoRefused) return promoRefused(b, e.message);
     if (!(e instanceof NoFunds)) throw e;
     await db.booking.updateMany({ where: { id: b.id, status: { in: EDITABLE }, ...UNPAID }, data: { status: "PAYMENT_FAILED", failureReason: e.short } });
     return { kind: "failed", bookingId: b.id, reason: e.reason };
@@ -628,6 +728,7 @@ export async function handlePaymentResult(r: CallbackResult): Promise<Settled> {
       data: { ...seen, status, ...(status === "REFUNDED" ? { refunded: r.amount ?? pay.amount } : {}) },
     });
     if (w.count) await db.booking.updateMany({ where: { id: pay.bookingId, status: { in: EDITABLE }, ...UNPAID }, data: { status: "PAYMENT_FAILED", failureReason: "Payment was not completed" } });
+    if (w.count && !(await db.payment.count({ where: { bookingId: pay.bookingId, status: { in: ["INITIATED", "SUCCESS"] } } }))) await releasePromo(pay.bookingId);
     const now = await db.payment.findUniqueOrThrow({ where: { id: pay.id } });
     return done(CLOSED.includes(now.status) ? now.status : status);
   }
@@ -641,6 +742,11 @@ export async function handlePaymentResult(r: CallbackResult): Promise<Settled> {
     if (!reason) {
       const held = await tx.booking.updateMany({ where: { id: b.id, status: { in: EDITABLE }, updatedAt: b.updatedAt }, data: { status: "PENDING_PAYMENT", failureReason: null } });
       if (!held.count) reason = "The booking changed at the moment the payment came in";
+      else {
+        // The code's hold may have lapsed while the shopper was paying: it has to be free still.
+        const code = await takePromo(tx, b, { paid: true });
+        if (!code.ok) reason = `The promo code ${b.promoCode} could no longer be used (${code.reason.replace(/\.$/, "")})`;
+      }
     }
     if (reason) await tx.payment.update({ where: { id: pay.id }, data: { status: "CAPTURED_MISMATCH", captured: r.amount ?? pay.amount, note: reason } });
     return { won: true as const, reason };
@@ -661,12 +767,13 @@ export async function handlePaymentResult(r: CallbackResult): Promise<Settled> {
 /** Payment states that a further notice from the gateway never changes. */
 const CLOSED = ["SUCCESS", "REFUNDED", "CAPTURED_MISMATCH"];
 
-async function nextInvoiceNo() {
-  const d = new Date();
-  const fy = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
-  const n = await db.booking.count({ where: { invoiceNo: { not: null } } });
-  return `MTI/${fy}-${String(fy + 1).slice(2)}/${String(n + 1).padStart(6, "0")}`;
+/** Moves a paid booking on from "being booked". False when someone else has settled or closed it meanwhile. */
+async function settleBooking(id: string, data: Prisma.BookingUpdateManyMutationInput) {
+  return (await db.booking.updateMany({ where: { id, status: "PENDING_PAYMENT" }, data })).count === 1;
 }
+
+/** True when the money held for a booking covers its total. Nothing is bought from a supplier without it. */
+export const fullyPaid = (b: Pick<Booking, "total"> & { payments: { status: string; amount: number; refunded: number }[] }) => heldAmount(b.payments) >= b.total - 0.01;
 
 const PENDING_TEXT: Record<string, string> = {
   FLIGHT: "Ticketing in progress with the airline",
@@ -677,9 +784,11 @@ const PENDING_TEXT: Record<string, string> = {
 
 /** Books with the supplier after money is secured. Refunds automatically if the supplier fails. */
 export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
-  const b = await db.booking.findUnique({ where: { id: bookingId } });
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
   if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
   if (b.status === "CONFIRMED") return { kind: "confirmed", bookingId };
+  if (b.status !== "PENDING_PAYMENT") throw new BookingError("This booking isn't waiting to be booked.", "LOCKED");
+  if (!fullyPaid(b)) throw new BookingError("The money held for this booking doesn't cover its total, so it can't be booked.", "UNDERPAID");
   const it = safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary);
   const travellers = safeJson<Traveller[]>(b.travellers, []);
   const gst = safeJson<{ gst?: CheckoutInput["gst"] }>(b.gstDetails, {}).gst ?? undefined;
@@ -702,19 +811,21 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
     const provider = it.kind === "FLIGHT" ? flights() : it.kind === "HOTEL" ? hotels() : it.kind === "CAB" ? cabs() : insurance();
     const res = await provider.book(req);
     if (!res.ok || res.status === "FAILED") throw new SupplierError(res.message || "Supplier could not confirm the booking");
-    const invoiceNo = await nextInvoiceNo();
-    await db.booking.update({
-      where: { id: b.id },
-      data: {
-        status: res.status === "PENDING" ? "PENDING_PAYMENT" : "CONFIRMED",
-        supplierRef: res.supplierRef || b.supplierRef,
-        pnr: res.pnr ?? res.confirmationNo,
-        ticketNumbers: res.ticketNumbers?.join(", "),
-        invoiceNo,
-        failureReason: res.status === "PENDING" ? res.message || PENDING_TEXT[b.product] || "Confirmation in progress with the supplier" : null,
-      },
+    await ensureInvoiceNo(b.id);
+    const settled = await settleBooking(b.id, {
+      status: res.status === "PENDING" ? "PENDING_PAYMENT" : "CONFIRMED",
+      supplierRef: res.supplierRef || b.supplierRef,
+      pnr: res.pnr ?? res.confirmationNo,
+      ticketNumbers: res.ticketNumbers?.join(", "),
+      failureReason: res.status === "PENDING" ? res.message || PENDING_TEXT[b.product] || "Confirmation in progress with the supplier" : null,
     });
-    if (b.promoCode) await db.promoCode.update({ where: { code: b.promoCode }, data: { usedCount: { increment: 1 } } }).catch(() => null);
+    if (!settled) {
+      await alertDesk(`booked-closed:${b.id}`, `${b.ref} was booked after it was closed`, [
+        `The supplier booked ${b.ref} (${b.title}, supplier reference ${res.supplierRef || b.supplierRef}${res.pnr ? `, PNR ${res.pnr}` : ""}), but it had been closed in the meantime.`,
+        "Check it on TripJack and cancel it there if the customer was refunded.",
+      ]);
+      return { kind: "failed", bookingId: b.id, reason: "This booking was closed while the supplier was confirming it. Our desk will contact you." };
+    }
     // Insurance is bought once the ticket is confirmed (a ticket still being issued waits for staff).
     if (it.kind === "FLIGHT" && b.insurance && res.status !== "PENDING") await issueFlightCover(b.id);
     await completeJourney(b.id);
@@ -725,17 +836,17 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
     if (isUncertain(e)) {
       // The supplier didn't answer in time. The booking may exist, so it waits as paid-and-pending and
       // is checked again by the background job (or staff) instead of being refunded as failed.
-      await db.booking.update({
-        where: { id: b.id },
-        data: { status: "PENDING_PAYMENT", invoiceNo: b.invoiceNo ?? (await nextInvoiceNo()), failureReason: PENDING_TEXT[b.product] || "Confirmation in progress with the supplier" },
-      });
+      await ensureInvoiceNo(b.id);
+      await settleBooking(b.id, { failureReason: PENDING_TEXT[b.product] || "Confirmation in progress with the supplier" });
       await alertDesk(`pending:${b.id}`, `Supplier didn't answer for ${b.ref}`, [
         `${b.ref} (${b.title}) is paid, but the supplier didn't answer when we booked it (${reason}).`,
         "It will be checked again every few minutes. If it isn't confirmed soon, check it on TripJack.",
       ]);
       return { kind: "confirmed", bookingId: b.id };
     }
-    await db.booking.update({ where: { id: b.id }, data: { status: "FAILED", failureReason: reason } });
+    // Only the one who closes the booking refunds it.
+    if (!(await settleBooking(b.id, { status: "FAILED", failureReason: reason }))) return { kind: "failed", bookingId: b.id, reason };
+    await releasePromo(b.id);
     const out = await refundBooking(b.id, "Automatic refund: supplier booking failed");
     await alertDesk(`failed:${b.id}`, `Booking failed for ${b.ref}`, [
       `The supplier couldn't confirm ${b.ref} (${b.title}): ${reason}.`,
@@ -813,7 +924,9 @@ export async function markIssued(bookingId: string, confirmationNo: string) {
   if (!paidPending(b)) throw new BookingError("Only paid bookings that are still being confirmed can be marked as issued.", "LOCKED");
   const ref = confirmationNo.trim();
   if (ref.length < 4) throw new BookingError("Enter the policy or confirmation number.", "VALIDATION");
-  await db.booking.update({ where: { id: b.id }, data: { status: "CONFIRMED", pnr: ref, invoiceNo: b.invoiceNo ?? (await nextInvoiceNo()), failureReason: null } });
+  if (!fullyPaid(b)) throw new BookingError("Part of this booking's payment has been refunded, so it can't be marked as issued.", "UNDERPAID");
+  await ensureInvoiceNo(b.id);
+  if (!(await settleBooking(b.id, { status: "CONFIRMED", pnr: ref, failureReason: null }))) throw new BookingError("Someone else has just settled this booking.", "LOCKED");
   if (b.product === "FLIGHT" && b.insurance) await issueFlightCover(b.id);
   await notifyConfirmed(b.id);
   return ref;
@@ -841,10 +954,9 @@ export async function recheckSupplier(bookingId: string) {
   if (!p?.status) throw new BookingError("This supplier can't be re-checked automatically. Confirm it on the supplier's portal, then mark it as issued.", "UNSUPPORTED");
   const res = await p.status(b.supplierRef ?? "");
   if (res.status === "CONFIRMED") {
-    await db.booking.update({
-      where: { id: b.id },
-      data: { status: "CONFIRMED", invoiceNo: b.invoiceNo ?? (await nextInvoiceNo()), pnr: res.pnr ?? res.confirmationNo ?? b.pnr, ticketNumbers: res.ticketNumbers?.join(", ") || b.ticketNumbers, failureReason: null },
-    });
+    await ensureInvoiceNo(b.id);
+    const settled = await settleBooking(b.id, { status: "CONFIRMED", pnr: res.pnr ?? res.confirmationNo ?? b.pnr, ticketNumbers: res.ticketNumbers?.join(", ") || b.ticketNumbers, failureReason: null });
+    if (!settled) throw new BookingError("Someone else has just settled this booking.", "LOCKED");
     if (b.product === "FLIGHT" && b.insurance) await issueFlightCover(b.id);
     await notifyConfirmed(b.id);
   } else if (res.status === "FAILED") {
@@ -855,7 +967,9 @@ export async function recheckSupplier(bookingId: string) {
 
 /** Closes a paid booking the supplier couldn't confirm, refunding everything still held. */
 async function failPaidPending(bookingId: string, reason: string) {
-  const b = await db.booking.update({ where: { id: bookingId }, data: { status: "FAILED", failureReason: reason } });
+  if (!(await settleBooking(bookingId, { status: "FAILED", failureReason: reason }))) throw new BookingError("Someone else has just settled this booking.", "LOCKED");
+  await releasePromo(bookingId);
+  const b = await db.booking.findUniqueOrThrow({ where: { id: bookingId } });
   const out = await refundBooking(b.id, `Refund: ${b.ref} couldn't be confirmed`);
   await sendBookingNote(b.id, "Booking not confirmed", "We couldn't confirm your booking", [
     `The ${b.product === "FLIGHT" ? "airline" : "supplier"} couldn't confirm ${b.title}.`,
@@ -895,6 +1009,15 @@ export async function recheckPendingBookings() {
       "Check it on TripJack. If it is booked there, use Mark as issued. If not, use Refund and close.",
     ], { everyMinutes: 120 });
   }
+  // A refund that was being sent when the server stopped: nobody knows whether the gateway got it.
+  const lost = await db.payment.findMany({ where: { refundingAt: { lt: new Date(Date.now() - STUCK_MS) }, refundError: null }, include: { booking: true }, take: 50 });
+  for (const p of lost) {
+    await db.payment.updateMany({ where: { id: p.id, refundError: null, refundingAt: { not: null } }, data: { refundError: "A refund was started but never finished. Check the gateway dashboard before sending it again" } });
+    await alertDesk(`refund-lost:${p.id}`, `Refund not confirmed for ${p.booking.ref}`, [
+      `A refund for ${p.booking.ref} (${p.booking.title}) was started, but we never saw it finish.`,
+      "Check payment on the gateway dashboard, refund it there if it hasn't gone back, then use Mark refund done.",
+    ]);
+  }
   for (const b of list) {
     if (!paidPending(b)) continue;
     out.checked++;
@@ -921,6 +1044,8 @@ export async function approveBooking(bookingId: string, approverId: string, note
   const b = await db.booking.findUnique({ where: { id: bookingId }, include: { company: true } });
   if (!b || b.status !== "PENDING_APPROVAL") throw new BookingError("Nothing to approve", "LOCKED");
   if (b.companyId) assertActiveCompany(b.company);
+  // Nobody signs off their own trip, or one they booked for someone else. That goes for admins too.
+  if (b.travellerUserId === approverId || b.userId === approverId) throw new BookingError("You can't approve a trip you booked or are travelling on. Someone else in your company has to.", "SELF_APPROVAL");
   const w = await db.booking.updateMany({ where: { id: b.id, status: "PENDING_APPROVAL" }, data: { status: "DRAFT", approvedById: approverId, approvedAt: new Date(), approvalNote: note || null, failureReason: null } });
   if (!w.count) throw new BookingError("Nothing to approve", "LOCKED"); // someone else decided it a moment ago
   if (b.company && b.company.billingMode !== "CARD") return chargeCompany(b.id);

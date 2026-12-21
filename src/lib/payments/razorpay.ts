@@ -170,11 +170,19 @@ export const razorpay: PaymentGateway = {
   async refund(gid, amount) {
     let paymentId = gid;
     if (gid.startsWith("order_")) {
-      const s = await settle(gid);
+      const s = await settle(gid).catch((e: Error) => e);
+      if (s instanceof Error) return { ok: false, raw: { reason: s.message } }; // only looked it up; nothing was sent
       if (s.status !== "SUCCESS" || !s.payment) return { ok: false, raw: { reason: "nothing captured" } };
       paymentId = s.payment.id;
     }
-    const r = await rz<{ id: string; status: string }>("POST", `/payments/${paymentId}/refund`, amount ? { amount: paise(amount) } : {});
+    let r: { id: string; status: string };
+    try {
+      r = await rz("POST", `/payments/${paymentId}/refund`, amount ? { amount: paise(amount) } : {});
+    } catch (e) {
+      const refused = e instanceof RazorpayError && (e.code === "CONFIG" || (e.httpStatus != null && e.httpStatus < 500));
+      if (refused) return { ok: false, raw: { reason: e.message } };
+      throw e;
+    }
     return { ok: r.status === "processed" || r.status === "pending", raw: r };
   },
 };

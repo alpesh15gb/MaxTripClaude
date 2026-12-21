@@ -57,7 +57,7 @@ function makeState() {
     summary: new TtlMap<HotelSummary>(30 * MIN, 20000),
     correlation: new TtlMap<string>(14 * MIN, 20000),
     // optionId -> what review needs. TripJack's review must use the hash from the SAME pricing reply.
-    options: new TtlMap<{ hid: string; reviewHash: string; correlationId: string; total: number }>(10 * MIN, 50000),
+    options: new TtlMap<{ hid: string; reviewHash: string; correlationId: string; total: number; query: string }>(10 * MIN, 50000),
     regions: null as Record<string, string[]> | null,
     regionScan: null as Promise<Record<string, string[]>> | null,
   };
@@ -421,7 +421,7 @@ export const tripjackHotels: HotelProvider = {
     // No rooms for these dates: show the hotel with an empty room list rather than an error.
     if (opts.length && !reviewHash) throw new SupplierError("Room availability could not be checked. Please try again.", "NO_REVIEW_HASH");
     const rooms = opts.map((o) => mapOption(o, nights, q)).sort((a, b) => a.total - b.total);
-    if (reviewHash) for (const r of rooms) S.options.set(r.id, { hid: id, reviewHash, correlationId: corr, total: r.total });
+    if (reviewHash) for (const r of rooms) S.options.set(r.id, { hid: id, reviewHash, correlationId: corr, total: r.total, query: queryKey(id, q) });
     const base = S.summary.get(queryKey(id, q)) ?? mapSummary(id, obj(res), c[id] ?? {}, q, rooms[0]);
     const cc = c[id] ?? {};
     const desc = description(cc);
@@ -457,7 +457,8 @@ export const tripjackHotels: HotelProvider = {
 
   async review(hotelId, optionId, q) {
     const ctx = S.options.get(optionId);
-    if (!ctx || ctx.hid !== hotelId) throw new SupplierError("Room prices changed. Please reopen the hotel and pick a room again.", "ROOM_EXPIRED");
+    // The price belongs to the dates and guests it was quoted for, not to whatever the browser sends now.
+    if (!ctx || ctx.hid !== hotelId || ctx.query !== queryKey(hotelId, q)) throw new SupplierError("Room prices changed. Please reopen the hotel and pick a room again.", "ROOM_EXPIRED");
     const res = await tjh<{ bookingId?: string; option?: unknown }>("hms", "/hms/v3/hotel/review", { hid: hotelId, optionId, reviewHash: ctx.reviewHash, correlationId: ctx.correlationId }, { timeoutMs: 45000 });
     const o = obj(res.option);
     if (!res.bookingId || !usable({ ...o, optionId: o.optionId ?? optionId })) throw new SupplierError("Room no longer available", "ROOM_UNAVAILABLE");

@@ -25,13 +25,14 @@ export async function decideApprovalAction(fd: FormData) {
   const subject = b.traveller ?? b.user;
   const allowed = user.role === "CORP_ADMIN" || (subject?.approverId === user.id && subject.id !== user.id);
   if (!allowed) redirect(`${returnTo}?error=forbidden`);
+  if (decision === "approve" && (b.userId === user.id || b.travellerUserId === user.id)) redirect(`${returnTo}?error=self`);
   if (b.status !== "PENDING_APPROVAL") redirect(`${returnTo}?error=decided`);
 
   try {
     if (decision === "approve") await approveBooking(b.id, user.id, note || undefined);
     else await rejectBooking(b.id, user.id, note || undefined);
   } catch (e) {
-    if (e instanceof BookingError) redirect(`${returnTo}?error=decided`);
+    if (e instanceof BookingError) redirect(`${returnTo}?error=${e.code === "SELF_APPROVAL" ? "self" : e.code === "FARE_CHANGED" ? "changed" : "decided"}`);
     console.error("approval failed", e);
     redirect(`${returnTo}?error=server`);
   }

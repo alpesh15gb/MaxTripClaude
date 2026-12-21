@@ -1,0 +1,94 @@
+// The search a booking is started from comes back from the browser, so nothing in it is trusted: every
+// field is checked against the same limits the search forms use before anything is priced.
+import { z } from "zod";
+import type { CabSearch, FlightSearch, HotelSearch, InsuranceSearch, Product } from "@/lib/providers/types";
+import { addDays, nightsBetween, parseDay, toDay } from "@/lib/format";
+
+const day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((s) => toDay(parseDay(s)) === s) // a real date: no 30 February
+  // One day of slack for shoppers whose clock is behind the server's.
+  .refine((s) => s >= toDay(addDays(new Date(), -1)) && s <= toDay(addDays(new Date(), 730)));
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const int = (min: number, max: number) => z.number().int().min(min).max(max);
+const text = (max: number) => z.string().trim().min(1).max(max);
+const iata = z.string().regex(/^[A-Z]{3}$/);
+
+const flight = z
+  .object({
+    from: iata,
+    to: iata,
+    date: day,
+    returnDate: day.optional(),
+    pax: z.object({ adults: int(1, 9), children: int(0, 8), infants: int(0, 4) }),
+    cabin: z.enum(["ECONOMY", "PREMIUM_ECONOMY", "BUSINESS", "FIRST"]),
+    directOnly: z.boolean().optional(),
+  })
+  .refine((q) => q.from !== q.to)
+  .refine((q) => q.pax.adults + q.pax.children <= 9 && q.pax.infants <= q.pax.adults)
+  .refine((q) => !q.returnDate || q.returnDate >= q.date);
+
+const hotel = z
+  .object({
+    city: text(40),
+    checkIn: day,
+    checkOut: day,
+    rooms: z
+      .array(z.object({ adults: int(1, 4), children: int(0, 3), childAges: z.array(int(0, 17)).max(3).optional() }))
+      .min(1)
+      .max(6),
+    stars: z.array(int(1, 5)).max(5).optional(),
+  })
+  .refine((q) => q.checkOut > q.checkIn && nightsBetween(q.checkIn, q.checkOut) <= 90);
+
+const cab = z
+  .object({
+    tripType: z.enum(["AIRPORT", "ONEWAY", "ROUND", "HOURLY"]),
+    from: text(300),
+    to: text(300).optional(),
+    fromId: text(500).optional(),
+    toId: text(500).optional(),
+    date: day,
+    time,
+    returnDate: day.optional(),
+    returnTime: time.optional(),
+    hours: int(4, 12).optional(),
+    pax: int(1, 10).optional(),
+  })
+  .refine((q) => (q.tripType === "HOURLY" ? q.hours !== undefined : q.hours === undefined))
+  .refine((q) => (q.tripType === "ROUND" ? !!q.returnDate && q.returnDate >= q.date : true));
+
+const insurance = z
+  .object({
+    tripType: z.enum(["DOMESTIC", "INTERNATIONAL"]),
+    destination: text(200),
+    startDate: day,
+    endDate: day,
+    travellers: int(1, 9),
+    ages: z.array(int(0, 99)).min(1).max(9),
+  })
+  .refine((q) => q.ages.length === q.travellers)
+  .refine((q) => q.endDate >= q.startDate);
+
+export interface SearchOf {
+  FLIGHT: FlightSearch;
+  HOTEL: HotelSearch;
+  CAB: CabSearch;
+  INSURANCE: InsuranceSearch;
+}
+const SCHEMA = { FLIGHT: flight, HOTEL: hotel, CAB: cab, INSURANCE: insurance };
+
+/** The checked search, or null when it isn't one our search pages could have made. */
+export function checkedSearch<P extends Product>(product: P, raw: unknown): SearchOf[P] | null {
+  let value = raw;
+  if (typeof raw === "string") {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  const r = SCHEMA[product].safeParse(value);
+  return r.success ? (r.data as SearchOf[P]) : null;
+}

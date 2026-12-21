@@ -8,6 +8,7 @@ import { submitCheckoutAction, type ActionState } from "@/app/actions/booking";
 import type { CheckoutInput, Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
 import { Alert, Button, Field, Input, Select } from "@/components/ui";
 import { Spinner } from "@/components/ui/spinner";
+import { isEmailAddress } from "@/lib/email-address";
 import { cn, money } from "@/lib/format";
 import { PromoBox, type PromoChip } from "./promo-box";
 import { TripCover, type CoverProps } from "./trip-cover";
@@ -209,10 +210,10 @@ export function CheckoutForm(props: {
         else {
           const age = yearsBetween(t.dob, travelDate);
           if (new Date(t.dob) > new Date()) e[`t${i}.dob`] = "Date of birth can't be in the future";
+          else if (isInsurance) return; // priced again for the real ages when the details are saved
           else if (s.type === "INFANT" && age >= 2) e[`t${i}.dob`] = "Infants must be under 2 on the travel date";
           else if (s.type === "CHILD" && (age < 2 || age > 11)) e[`t${i}.dob`] = "Children must be 2–11 years on the travel date";
           else if (s.type === "ADULT" && age < 12) e[`t${i}.dob`] = "Adults must be 12 or older";
-          else if (isInsurance && s.age != null && Math.abs(age - s.age) > 1) e[`t${i}.dob`] = `This makes the traveller ${age}, but the quote was for age ${s.age}. Search again with the right age.`;
         }
       }
       if (needPassport(s)) {
@@ -224,12 +225,12 @@ export function CheckoutForm(props: {
     });
     if (cabNotes.flightNo.trim() && !/^[A-Za-z0-9]{2}\s?-?\d{1,5}[A-Za-z]?$/.test(cabNotes.flightNo.trim())) e["cab.flightNo"] = "Enter a flight number like 6E 2134";
     if (!contact.name.trim()) e["contact.name"] = "Enter a contact name";
-    if (!/^\S+@\S+\.\S+$/.test(contact.email.trim())) e["contact.email"] = "Enter a valid email address";
+    if (!isEmailAddress(contact.email.trim())) e["contact.email"] = "Enter a valid email address";
     if (!/^[6-9]\d{9}$/.test(contact.phone.replace(/\D/g, ""))) e["contact.phone"] = "Enter a valid 10-digit mobile number";
     if (gstOn) {
       if (!/^[0-9]{2}[A-Z0-9]{13}$/.test(gst.number.trim().toUpperCase())) e["gst.number"] = "GSTIN should be 15 characters, e.g. 29ABCDE1234F1Z5";
       if (!gst.name.trim()) e["gst.name"] = "Registered company name is required";
-      if (gst.email && !/^\S+@\S+\.\S+$/.test(gst.email)) e["gst.email"] = "Enter a valid email";
+      if (gst.email && !isEmailAddress(gst.email.trim())) e["gst.email"] = "Enter a valid email";
     }
     if (corporate?.canChoose && !travellerUserId) e["corp.traveller"] = "Choose who is travelling";
     return e;

@@ -39,7 +39,7 @@ export const mockCabs: CabProvider = {
     const pax = q.pax ?? 1;
     return CABS.filter((c) => c.seats >= pax).map((c) => {
       let leg = Math.max(MIN_FARE[c.category], Math.round(BASE[c.category] + legKm * RATE[c.category] * (0.95 + r() * 0.1)));
-      if (q.tripType === "HOURLY") leg = Math.round((q.hours ?? 8) * RATE[c.category] * 22);
+      if (q.tripType === "HOURLY") leg = Math.max(MIN_FARE[c.category], Math.round((q.hours ?? 8) * RATE[c.category] * 22));
       leg = Math.round(leg / 10) * 10;
       const total = leg * (round ? 2 : 1);
       const h = FREE_CANCEL[c.category];

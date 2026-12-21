@@ -5,7 +5,7 @@ import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { BRAND } from "@/lib/brand";
-import { sendMail } from "@/lib/email";
+import { addressList, sendMail } from "@/lib/email";
 import { getSettings } from "@/lib/pricing";
 import { fmtDate } from "@/lib/format";
 
@@ -141,7 +141,7 @@ async function notify(ref: string, e: EnquiryInput) {
   const what = e.kind === "TOUR" ? "Tour package" : "Visa";
   const rows: [string, string][] = [["Reference", ref], ["Name", e.name], ["Mobile", `+91 ${e.phone}`], ["Email", e.email], ["City", e.city ?? "—"], ...detailRows(e)];
   await sendMail(
-    desk,
+    addressList(desk),
     `New ${what.toLowerCase()} enquiry ${ref} · ${e.name}`,
     `<div style="font-family:Arial,sans-serif;color:#1c1f33"><p><b>${esc(what)} enquiry ${esc(ref)}</b> from the website. Please call back.</p>${table(rows)}</div>`,
     `${what} enquiry ${ref}\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}`,
