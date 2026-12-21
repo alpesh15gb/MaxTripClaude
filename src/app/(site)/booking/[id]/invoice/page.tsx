@@ -74,14 +74,16 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const posState = STATE_BY_CODE[posCode] ?? SELLER.state;
   const intra = posCode === SELLER.stateCode;
 
-  const component = round2(b.supplierFare + b.addonsTotal);
+  // One travel amount: the supplier's fare is not shown to customers. The taxable value and GST stay, because
+  // a tax invoice has to state them.
+  const component = round2(b.supplierFare + b.markup + b.addonsTotal);
   const taxable = round2(b.markup + b.convenienceFee);
   const gstAmt = round2(b.gstOnFee);
   const half = round2(gstAmt / 2);
   // The rate this booking was charged at, which may not be the one in settings today.
   const rate = taxable > 0 ? Math.round((gstAmt / taxable) * 200) / 2 : 0;
   const cover = b.insuranceTotal > 0 ? safeJson<{ plan: { name: string }; status: string; refunded?: number } | null>(b.insurance, null) : null;
-  const sum = round2(component + b.insuranceTotal + taxable + gstAmt - b.discount);
+  const sum = round2(component + b.insuranceTotal + b.convenienceFee + gstAmt - b.discount);
   const roundOff = round2(b.total - sum);
   const paidPayment = b.payments.find((p) => p.status === "SUCCESS") ?? b.payments.find((p) => p.status === "REFUNDED" && p.captured == null);
   const invoiceDate = paidPayment?.updatedAt ?? b.updatedAt;
@@ -201,7 +203,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                     <td className="px-3 py-3">1</td>
                     <td className="px-3 py-3">
                       <p className="font-semibold text-ink-900">{COMPONENT[b.product] ?? "Travel component"}</p>
-                      <p className="text-xs text-ink-500">Collected as pure agent on behalf of the service provider (Rule 33, CGST Rules). Not a taxable supply by MaxTravel.</p>
+                      <p className="text-xs text-ink-500">Includes the amount collected for the service provider and our service charge. GST below is charged only on our service charge and convenience fee.</p>
                     </td>
                     <td className="px-3 py-3 text-ink-500">—</td>
                     <td className="px-3 py-3 text-right tabular text-ink-500">—</td>
@@ -225,12 +227,12 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                   <tr className="border-b border-ink-100">
                     <td className="px-3 py-3">2</td>
                     <td className="px-3 py-3">
-                      <p className="font-semibold text-ink-900">Service & convenience fee</p>
+                      <p className="font-semibold text-ink-900">Convenience fee</p>
                       <p className="text-xs text-ink-500">{sac.desc}</p>
                     </td>
                     <td className="px-3 py-3 font-mono">{sac.code}</td>
-                    <td className="px-3 py-3 text-right tabular">{money2(taxable)}</td>
-                    <td className="px-3 py-3 text-right font-semibold tabular">{money2(taxable)}</td>
+                    <td className="px-3 py-3 text-right tabular text-ink-500">—</td>
+                    <td className="px-3 py-3 text-right font-semibold tabular">{money2(b.convenienceFee)}</td>
                   </tr>
                   {intra ? (
                     <>

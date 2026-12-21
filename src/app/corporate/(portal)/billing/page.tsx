@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowDownLeft, ArrowUpRight, Building2, CreditCard, Info, Landmark, Receipt, RotateCcw, Wallet } from "lucide-react";
 import { requireCorporate } from "@/lib/auth";
+import { customerPrice } from "@/lib/booking/customer-price";
 import { db } from "@/lib/db";
 import { addMonths, monthKey, monthLabel, startOfMonth } from "@/lib/corporate/data";
 import { cn, fmtDate, fmtDateTime, money } from "@/lib/format";
@@ -22,7 +23,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     db.walletTxn.findMany({ where: { companyId: c.id }, orderBy: { createdAt: "desc" }, take: 50 }),
     db.booking.findMany({
       where: { companyId: c.id, status: { in: ["CONFIRMED", "CANCELLED"] }, createdAt: { gte: since } },
-      select: { id: true, ref: true, title: true, status: true, total: true, gstOnFee: true, convenienceFee: true, invoiceNo: true, createdAt: true, contactName: true, traveller: { select: { name: true } } },
+      select: { id: true, ref: true, title: true, status: true, total: true, markup: true, addonsTotal: true, insuranceTotal: true, discount: true, gstOnFee: true, convenienceFee: true, invoiceNo: true, createdAt: true, contactName: true, traveller: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
     }),
   ]);
@@ -36,7 +37,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         label: monthLabel(d, true),
         count: confirmed.length,
         total: confirmed.reduce((a, b) => a + b.total, 0),
-        fees: confirmed.reduce((a, b) => a + b.convenienceFee + b.gstOnFee, 0),
+        fees: confirmed.map(customerPrice).reduce((a, p) => a + p.convenienceFee + p.gstOnFee, 0),
         invoices: rows.filter((b) => b.invoiceNo).length,
       };
     })

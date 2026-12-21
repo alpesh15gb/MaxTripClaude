@@ -86,10 +86,8 @@ function CancelFlow({ bookingId, product, onClose }: { bookingId: string; produc
   const p = quote.preview;
   const rows: [string, number][] = [
     ["You paid", p.held],
-    [product === "FLIGHT" ? "Airline cancellation charges" : product === "HOTEL" ? "Hotel cancellation charges" : "Cancellation charges", -p.supplierCharges],
-    ["Booking fee (not refundable)", -p.bookingFee],
+    ["Cancellation charges and booking fee", -p.charges],
     ...(p.insuranceKept > 0 ? ([["Travel insurance (stays valid)", -p.insuranceKept]] as [string, number][]) : []),
-    ...(p.ourFee > 0 ? ([["Max Travel cancellation fee", -p.ourFee]] as [string, number][]) : []),
   ];
   return (
     <div className="space-y-3 rounded-xl border border-rose-100 bg-rose-50/50 p-4">

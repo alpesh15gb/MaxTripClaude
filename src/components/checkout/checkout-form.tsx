@@ -5,24 +5,17 @@ import type { SavedPick } from "@/lib/saved-travellers";
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, BadgeCheck, Building2, Car, Headset, Lock, Mail, Phone, ShieldCheck, User, Wallet, Zap, Luggage, Utensils, CreditCard, ChevronUp } from "lucide-react";
 import { submitCheckoutAction, type ActionState } from "@/app/actions/booking";
-import type { CheckoutInput, Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
+import type { CheckoutInput, CheckoutItinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
 import { Alert, Button, Field, Input, Select } from "@/components/ui";
 import { Spinner } from "@/components/ui/spinner";
 import { isEmailAddress } from "@/lib/email-address";
 import { cn, money } from "@/lib/format";
 import { PromoBox, type PromoChip } from "./promo-box";
+import type { CustomerPrice } from "@/lib/booking/customer-price";
 import { TripCover, type CoverProps } from "./trip-cover";
 import { SeatPicker } from "./seat-picker";
 
-export interface CheckoutPrices {
-  supplierFare: number;
-  markup: number;
-  addonsTotal: number;
-  insuranceTotal: number;
-  convenienceFee: number;
-  gstOnFee: number;
-  discount: number;
-  total: number;
+export interface CheckoutPrices extends CustomerPrice {
   promoCode: string | null;
 }
 
@@ -79,7 +72,7 @@ const yearsBetween = (dob: string, on: string) => {
 export function CheckoutForm(props: {
   bookingId: string;
   product: string;
-  it: Itinerary;
+  it: CheckoutItinerary;
   prices: CheckoutPrices;
   slots: TravellerSlot[];
   initialTravellers: Traveller[];
@@ -269,7 +262,7 @@ export function CheckoutForm(props: {
 
   const fareRows = (
     <dl className="space-y-2.5 text-sm">
-      <Row label={baseLabel} value={money(prices.supplierFare + prices.markup)} />
+      <Row label={baseLabel} value={money(prices.fare)} />
       {isFlight && (() => {
         const extras = selectedAddons.filter((a) => a.type !== "seat");
         const extrasTotal = extras.reduce((a, x) => a + x.amount, 0);
@@ -283,7 +276,7 @@ export function CheckoutForm(props: {
       })()}
       {coverPick && <Row label="Travel insurance (TripSafe)" value={money(coverTotal)} />}
       <Row label="Convenience fee" value={money(prices.convenienceFee)} />
-      <Row label="GST on fees" value={money(prices.gstOnFee)} />
+      <Row label="GST on convenience fee" value={money(prices.gstOnFee)} />
       {prices.discount > 0 && <Row label={`Promo discount${prices.promoCode ? ` (${prices.promoCode})` : ""}`} value={`− ${money(prices.discount)}`} good />}
       <div className="flex items-baseline justify-between border-t border-dashed border-ink-200 pt-3">
         <dt className="font-bold text-ink-900">Total</dt>
@@ -508,7 +501,7 @@ export function CheckoutForm(props: {
         {it.kind === "CAB" && (
           <Section icon={<Car className="h-4 w-4" />} title="Ride details" sub="Optional. Shared with the driver.">
             <div className="grid gap-3 sm:grid-cols-[220px_1fr]">
-              {it.search.tripType === "AIRPORT" && (
+              {it.tripType === "AIRPORT" && (
                 <Field label="Flight number (for airport pickups)" error={errors["cab.flightNo"]}>
                   <Input
                     data-err="cab.flightNo"
@@ -611,7 +604,7 @@ export function CheckoutForm(props: {
           </Section>
         )}
 
-        {it.kind === "FLIGHT" && <FareRulesBox bookingId={bookingId} refundable={it.fare.refundable} />}
+        {it.kind === "FLIGHT" && <FareRulesBox bookingId={bookingId} refundable={it.refundable} />}
 
         <p className="px-1 text-xs text-ink-500">
           By continuing you agree to MaxTravel&apos;s{" "}

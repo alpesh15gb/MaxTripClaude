@@ -21,6 +21,7 @@ import { pricedFor, rematchPriceIds, shownNet } from "@/lib/search/flights";
 import { ageOn, coverSearchFor, defaultAges, priceCover, type FlightCover } from "./flight-cover";
 import { checkSeats, SeatError, seatMapsFor, seatsByTraveller } from "./seats";
 import { heldAmount, refundMismatch, refundMoney } from "./refunds";
+import { customerPrice } from "./customer-price";
 import { ensureInvoiceNo } from "./invoice";
 import { releasePromo, takePromo } from "./promos";
 
@@ -156,10 +157,10 @@ async function renewFlightHold(b: Booking, it: Extract<Itinerary, { kind: "FLIGH
   const markup = rule ? markupFor(r.total, rule) : b.markup;
   next.priceChanged = { from: b.supplierFare, to: r.total };
   const totals = await recompute({ ...b, supplierFare: r.total, markup }, seats ? { addonsTotal: seats.addonsTotal } : {});
-  await writeEdit(b, { supplierRef: r.supplierRef, supplierItemId: priceIds.join(","), itinerary: JSON.stringify(next), supplierFare: r.total, markup, ...seatPatch, ...totals });
+  const saved = await writeEdit(b, { supplierRef: r.supplierRef, supplierItemId: priceIds.join(","), itinerary: JSON.stringify(next), supplierFare: r.total, markup, ...seatPatch, ...totals });
   const diff = r.total - b.supplierFare;
   throw new BookingError(
-    `The airline ${diff > 0 ? "raised" : "lowered"} this fare by ${money(Math.abs(diff))} since you picked it. Please check the new total and pay again.${seatNote}`,
+    `The airline ${diff > 0 ? "raised" : "lowered"} this fare since you picked it. Your total is now ${money(saved.total)} instead of ${money(b.total)}. Please check it and pay again.${seatNote}`,
     "FARE_CHANGED",
   );
 }
@@ -564,7 +565,7 @@ export async function startCheckout(bookingId: string, appUrl: string, opts: { p
   }
 
   if (b.channel === "CORPORATE" && b.company) {
-    const violations = policyViolations(b.company.policy, it, b.supplierFare + b.markup + b.addonsTotal, b.travelDate);
+    const violations = policyViolations(b.company.policy, it, policyFare(b), b.travelDate);
     if (!b.approvedAt) await db.booking.update({ where: { id: b.id }, data: { policyViolations: JSON.stringify(violations) } });
     if (!b.approvedAt && needsApproval(b.company.policy, violations)) {
       const sent = await db.booking.updateMany({ where: { id: b.id, status: { in: EDITABLE }, ...UNPAID }, data: { status: "PENDING_APPROVAL" } });
@@ -635,6 +636,12 @@ function assertActiveCompany(c: { status: string } | null) {
   if (c?.status !== "ACTIVE") throw new BookingError("Your company's MaxTravel Business account isn't active, so this trip can't be booked. Please contact cs@maxtravel.in.", "COMPANY_INACTIVE");
 }
 
+/** The fare a company policy is checked against: what the employee sees, without the booking fee. */
+export const policyFare = (b: Booking) => {
+  const p = customerPrice(b);
+  return p.fare + p.addonsTotal;
+};
+
 class NoFunds extends Error {
   constructor(public short: string, public reason: string) {
     super(short);
@@ -652,7 +659,7 @@ export async function chargeCompany(bookingId: string): Promise<CheckoutOutcome>
   assertActiveCompany(b.company);
   const c = b.company;
   // Checked again on the version being charged, in case the trip was changed since it was approved.
-  if (!b.approvedAt && needsApproval(c.policy, policyViolations(c.policy, safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary), b.supplierFare + b.markup + b.addonsTotal, b.travelDate))) {
+  if (!b.approvedAt && needsApproval(c.policy, policyViolations(c.policy, safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary), policyFare(b), b.travelDate))) {
     throw new BookingError("This trip has changed and needs approval again. Please submit it once more.", "LOCKED");
   }
   const txn = newTxnId();

@@ -81,7 +81,7 @@ async function HotelResultsSection({ q, fresh }: { q: HotelSearch; fresh: boolea
     (h) => h.totalFrom,
     (h) => ({ product: "HOTEL", channel: actor.channel, companyId: actor.companyId, city: q.city, stars: h.stars }),
   );
-  const items: PricedHotel[] = list.map((h, i) => ({ h, total: totals[i], perNight: Math.round(totals[i] / nights / rooms) }));
+  const items: PricedHotel[] = list.map(({ fromPrice: _net, totalFrom: _netTotal, ...h }, i) => ({ h, total: totals[i], perNight: Math.round(totals[i] / nights / rooms) }));
   const guests = q.rooms.reduce((a, r) => a + r.adults + r.children, 0);
   await track({
     product: "HOTEL",

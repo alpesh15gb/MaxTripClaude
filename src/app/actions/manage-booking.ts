@@ -3,7 +3,8 @@ import { forCustomer } from "@/lib/site/customer-text";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { canAccessBooking } from "@/app/actions/booking";
-import { CancelError, selfCancelBlocker, cancelBooking, quoteCancellation, type CancelPreview } from "@/lib/booking/cancellation";
+import { CancelError, selfCancelBlocker, cancelBooking, quoteCancellation } from "@/lib/booking/cancellation";
+import { customerCancelPreview, type CustomerCancelPreview } from "@/lib/booking/customer-price";
 import { alertDesk } from "@/lib/alerts";
 import { sendBookingNote } from "@/lib/email";
 import { fmtDate } from "@/lib/format";
@@ -24,7 +25,7 @@ const friendly = (e: unknown) => {
   return "Something went wrong on our side. Please try again, or call us.";
 };
 
-export type QuoteState = { ok: true; preview: CancelPreview } | { ok: false; error: string };
+export type QuoteState = { ok: true; preview: CustomerCancelPreview } | { ok: false; error: string };
 
 export async function quoteMyCancellationAction(bookingId: string): Promise<QuoteState> {
   const b = await ownBooking(bookingId);
@@ -32,7 +33,7 @@ export async function quoteMyCancellationAction(bookingId: string): Promise<Quot
   const block = selfCancelBlocker(b);
   if (block) return { ok: false, error: block };
   try {
-    return { ok: true, preview: await quoteCancellation(b.id) };
+    return { ok: true, preview: customerCancelPreview(await quoteCancellation(b.id)) };
   } catch (e) {
     return { ok: false, error: friendly(e) };
   }

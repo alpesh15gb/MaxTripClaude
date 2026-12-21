@@ -3,7 +3,8 @@ import type { Metadata } from "next";
 import { FareHold } from "@/components/checkout/fare-hold";
 import { notFound, redirect } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
-import { getBooking, visiblePromos } from "@/lib/booking/service";
+import { checkoutItinerary, customerPrice } from "@/lib/booking/customer-price";
+import { getBooking, policyFare, visiblePromos } from "@/lib/booking/service";
 import { canAccessBooking, canEditBooking } from "@/app/actions/booking";
 import { returnedPayment } from "@/lib/booking/refunds";
 import { currentUser } from "@/lib/auth";
@@ -72,7 +73,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
       : b.traveller
         ? [{ id: b.traveller.id, name: b.traveller.name }]
         : [];
-    const violations = policyViolations(c.policy, it, b.supplierFare + b.markup + b.addonsTotal, b.travelDate);
+    const violations = policyViolations(c.policy, it, policyFare(b), b.travelDate);
     const billingMode = (c.billingMode as CorporateInfo["billingMode"]) ?? "WALLET";
     const billingNote =
       billingMode === "WALLET"
@@ -147,8 +148,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
             <div>
               <p className="font-bold">The {it.kind === "FLIGHT" ? "airline" : "hotel"} updated the price</p>
               <p className="mt-0.5">
-                The fare changed by {money(Math.abs(priceChanged.to - priceChanged.from))} ({priceChanged.to > priceChanged.from ? "up" : "down"}) since you searched. The total below is the
-                latest confirmed price.
+                The fare went {priceChanged.to > priceChanged.from ? "up" : "down"} since you searched. The total below is the latest confirmed price.
               </p>
             </div>
           </div>
@@ -159,18 +159,8 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
             summary={<ItinerarySummary it={it} />}
             bookingId={b.id}
             product={b.product}
-            it={it}
-            prices={{
-              supplierFare: b.supplierFare,
-              markup: b.markup,
-              addonsTotal: b.addonsTotal,
-              insuranceTotal: b.insuranceTotal,
-              convenienceFee: b.convenienceFee,
-              gstOnFee: b.gstOnFee,
-              discount: b.discount,
-              total: b.total,
-              promoCode: b.promoCode,
-            }}
+            it={checkoutItinerary(it)}
+            prices={{ ...customerPrice(b), promoCode: b.promoCode }}
             slots={slotsFor(it)}
             initialTravellers={safeJson<Traveller[]>(b.travellers, [])}
             initialAddons={safeJson<SelectedAddon[]>(b.addons, [])}

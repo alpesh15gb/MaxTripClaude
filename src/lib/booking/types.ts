@@ -33,6 +33,13 @@ export type Itinerary =
   | { kind: "CAB"; search: CabSearch; cab: CabOption; notes?: CabNotes }
   | { kind: "INSURANCE"; search: InsuranceSearch; plan: InsurancePlan };
 
+/** What the checkout form gets in the browser (see customer-price.ts). */
+export type CheckoutItinerary =
+  | { kind: "FLIGHT"; refundable: boolean; addons: { baggage: AddonItem[]; meals: AddonItem[] }; requires: { passport: boolean; dob: boolean; gst: boolean }; seatSelection?: boolean }
+  | { kind: "CAB"; tripType: CabSearch["tripType"]; notes?: CabNotes }
+  | { kind: "HOTEL" }
+  | { kind: "INSURANCE" };
+
 /** Extra details a cab operator needs: flight number for airport pickups, and a special request. */
 export interface CabNotes {
   flightNo?: string;

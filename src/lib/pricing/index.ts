@@ -30,20 +30,17 @@ export async function getSettings() {
 
 export const activeRules = cache(async () => db.markupRule.findMany({ where: { active: true } }));
 
-/** Customer price for a single item (used to show marked-up prices in search results). */
-export async function sellPrice(net: number, ctx: PricingContext) {
-  const rules = await activeRules();
-  const rule = pickRule(rules, ctx);
-  return { price: Math.round(net + markupFor(net, rule)), markup: markupFor(net, rule), ruleId: rule?.id };
-}
-
-/** Batch helper: avoids re-reading rules for every result row. */
+/**
+ * Customer prices for search results. GST on our margin is included, so the price in the results is the
+ * fare line at checkout and only the booking fee is added there.
+ */
 export async function priceList<T>(items: T[], net: (i: T) => number, ctx: (i: T) => PricingContext) {
   const rules = await activeRules();
+  const gst = gstRateFrom((await getSettings())["gst.rate"]) / 100;
   return items.map((i) => {
     const n = net(i);
     const rule = pickRule(rules, ctx(i));
-    return Math.round(n + markupFor(n, rule));
+    return Math.round(n + markupFor(n, rule) * (1 + gst));
   });
 }
 

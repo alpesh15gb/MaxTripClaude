@@ -14,7 +14,8 @@ import { isNegativeTrait, placeLine } from "@/lib/hotels/text";
 import { useModalKeys } from "@/lib/use-modal-keys";
 
 export interface PricedHotel {
-  h: HotelSummary;
+  /** Without the supplier's prices: this goes to the browser. */
+  h: Omit<HotelSummary, "fromPrice" | "totalFrom">;
   total: number; // sell price for the whole stay, all rooms
   perNight: number; // sell price per room per night
 }

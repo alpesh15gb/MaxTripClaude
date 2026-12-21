@@ -4,7 +4,7 @@ import type { Itinerary } from "./types";
 import { money } from "@/lib/format";
 
 /** Returns human-readable policy breaches for a corporate booking (empty = in policy). */
-/** `total` should be the fare value (supplier fare + markup + add-ons), excluding convenience fee and GST. */
+/** `total` should be the fare value the customer sees (fare and add-ons), without the convenience fee and its GST. */
 export function policyViolations(policy: TravelPolicy | null | undefined, it: Itinerary, total: number, travelDate?: Date | null): string[] {
   if (!policy) return [];
   const v: string[] = [];

@@ -111,7 +111,7 @@ describe("cached TripJack flight search", () => {
     await searchFlights(q, { fresh: true });
     reviewFare = 5400;
     const before = b.total;
-    await expect(startCheckout(b.id, "http://localhost")).rejects.toThrow(/raised this fare by/);
+    await expect(startCheckout(b.id, "http://localhost")).rejects.toThrow(/raised this fare since you picked it\. Your total is now/);
     b = await db.booking.findUniqueOrThrow({ where: { id: b.id } });
     expect(b.supplierFare).toBe(5400);
     expect(b.total - before).toBe(400);

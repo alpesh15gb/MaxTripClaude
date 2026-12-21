@@ -342,7 +342,8 @@ export const tripjackCabs: CabProvider = {
     if (!created?.id) throw new SupplierError("The cab booking wasn't created. Please try again.");
     const price = num(created.totalPrice, quote.totalFare);
     if (price > req.amount + 1) {
-      return { ok: false, supplierRef: created.id, status: "FAILED", message: `The cab fare changed from ₹${req.amount} to ₹${price}. You have not been charged for the cab.` };
+      console.warn(`[cabs] ${created.id}: fare changed from ₹${req.amount} to ₹${price}`); // supplier fares stay out of customer messages
+      return { ok: false, supplierRef: created.id, status: "FAILED", message: "The cab operator changed the fare, so the cab wasn't booked." };
     }
     await tjCabs("POST", "/cabs/v1/payment/create", {
       amount: price,
