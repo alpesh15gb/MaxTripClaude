@@ -192,6 +192,7 @@ export default async function SettingsPage() {
             <div className="space-y-3">
               {[
                 { label: "Webhook URL", url: `${base}/api/payments/webhook` },
+                { label: "Also works (the address the old app used)", url: `${base}/api/webhooks/razorpay` },
               ].map((u) => (
                 <div key={u.url} className="flex flex-col gap-2 rounded-xl border border-ink-100 p-3 sm:flex-row sm:items-center">
                   <div className="min-w-0 flex-1">

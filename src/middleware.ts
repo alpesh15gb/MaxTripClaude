@@ -10,4 +10,4 @@ export function middleware(req: NextRequest) {
   return res;
 }
 
-export const config = { matcher: ["/((?!_next/|api/payments|favicon|.*\\.(?:svg|png|jpg|ico|css|js)$).*)"] };
+export const config = { matcher: ["/((?!_next/|api/payments|api/webhooks|favicon|.*\\.(?:svg|png|jpg|ico|css|js)$).*)"] };
