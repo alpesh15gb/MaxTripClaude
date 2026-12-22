@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AuthCard } from "@/components/site/auth-card";
 import { currentUser } from "@/lib/auth";
+import { emailEnabled } from "@/lib/email";
 import { safeNext } from "@/lib/site/safe-next";
 import { SignupForm } from "./signup-form";
 
@@ -13,7 +14,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
   if (await currentUser()) redirect(safe ?? "/trips");
   return (
     <AuthCard title="Create your account" sub="It takes 30 seconds. Your trips stay synced across devices.">
-      <SignupForm next={safe} />
+      <SignupForm next={safe} byEmail={emailEnabled()} />
     </AuthCard>
   );
 }

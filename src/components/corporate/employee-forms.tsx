@@ -39,7 +39,19 @@ function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) 
   );
 }
 
-function PasswordReveal({ title, name, email, password }: { title: string; name: string; email: string; password: string }) {
+function PasswordReveal({ title, name, email, password }: { title: string; name: string; email: string; password: string | null }) {
+  if (!password) {
+    return (
+      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5">
+        <p className="flex items-center gap-2 font-bold text-emerald-900">
+          <CircleCheck className="h-5 w-5 text-emerald-600" /> {title}
+        </p>
+        <p className="mt-1 text-sm text-emerald-900/80">
+          We&apos;re emailing {name} a link at {email} to choose a password. They can sign in once they&apos;ve used it.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5">
       <p className="flex items-center gap-2 font-bold text-emerald-900">
@@ -54,13 +66,13 @@ function PasswordReveal({ title, name, email, password }: { title: string; name:
       </div>
       <p className="mt-3 flex gap-2 text-xs text-emerald-900/80">
         <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-        Share this with the employee; email invites aren&apos;t configured in this build. It&apos;s shown only once — you can reset it later if needed.
+        Share this with the employee. It works for 3 days and they choose their own password when they first sign in. It&apos;s shown only once.
       </p>
     </div>
   );
 }
 
-export function EmployeeForm({ employee, approvers, departments, isSelf }: { employee: EmployeeDraft; approvers: Person[]; departments: string[]; isSelf: boolean }) {
+export function EmployeeForm({ employee, approvers, departments, isSelf, byEmail }: { employee: EmployeeDraft; approvers: Person[]; departments: string[]; isSelf: boolean; /** Passwords are chosen from an emailed link. */ byEmail: boolean }) {
   const [state, action] = useActionState<EmployeeState, FormData>(saveEmployeeAction, undefined);
   const [reset, resetAction] = useActionState<EmployeeState, FormData>(resetPasswordAction, undefined);
   const [role, setRole] = useState(employee.role ?? "CORP_TRAVELLER");
@@ -76,6 +88,16 @@ export function EmployeeForm({ employee, approvers, departments, isSelf }: { emp
             Done
           </Link>
         </div>
+      </div>
+    );
+  }
+  if (state && "reset" in state) {
+    return (
+      <div className="space-y-4">
+        <PasswordReveal title="Saved with the new email" name={state.name} email={state.email} password={state.password} />
+        <Link href="/corporate/employees" className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-brand-600 text-sm font-semibold text-white hover:bg-brand-700">
+          Done
+        </Link>
       </div>
     );
   }
@@ -151,7 +173,7 @@ export function EmployeeForm({ employee, approvers, departments, isSelf }: { emp
         <SubmitButton className="h-12 w-full" pendingText="Saving…">
           {employee.id ? "Save changes" : "Add employee"}
         </SubmitButton>
-        {!employee.id && <p className="text-center text-xs text-ink-500">We&apos;ll create a temporary password for them to sign in with.</p>}
+        {!employee.id && <p className="text-center text-xs text-ink-500">{byEmail ? "We'll email them a link to choose a password." : "We'll create a temporary password for them to sign in with."}</p>}
       </form>
 
       {employee.id && (
@@ -163,7 +185,7 @@ export function EmployeeForm({ employee, approvers, departments, isSelf }: { emp
               <input type="hidden" name="id" value={employee.id} />
               <div>
                 <p className="text-sm font-bold text-ink-900">Forgot their password?</p>
-                <p className="text-xs text-ink-500">Create a new temporary password. The old one stops working.</p>
+                <p className="text-xs text-ink-500">{byEmail ? "Email them a link to choose a new one, or their invitation again. The old one stops working." : "Create a new temporary password. The old one stops working, and travellers they saved are removed."}</p>
               </div>
               <SubmitButton variant="outline" size="sm" pendingText="Resetting…">
                 <KeyRound className="h-4 w-4" /> Reset password
@@ -182,6 +204,7 @@ export function BulkImportForm({ approvers }: { approvers: Person[] }) {
   if (state?.done) {
     const created = state.created ?? [];
     const problems = state.problems ?? [];
+    const withPassword = created.some((c) => c.password);
     const csv = ["name,email,temporary password", ...created.map((c) => `${c.name},${c.email},${c.password}`)].join("\n");
     return (
       <div className="space-y-4">
@@ -198,8 +221,8 @@ export function BulkImportForm({ approvers }: { approvers: Person[] }) {
         {created.length > 0 && (
           <div className="rounded-2xl border border-ink-100">
             <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
-              <p className="text-sm font-bold text-ink-900">Temporary passwords</p>
-              <CopyButton text={csv} label="Copy all" />
+              <p className="text-sm font-bold text-ink-900">{withPassword ? "Temporary passwords" : "Invited by email"}</p>
+              {withPassword && <CopyButton text={csv} label="Copy all" />}
             </div>
             <ul className="max-h-60 divide-y divide-ink-100 overflow-y-auto text-sm">
               {created.map((c) => (
@@ -208,11 +231,11 @@ export function BulkImportForm({ approvers }: { approvers: Person[] }) {
                     <span className="block truncate font-semibold text-ink-900">{c.name}</span>
                     <span className="block truncate text-xs text-ink-500">{c.email}</span>
                   </span>
-                  <code className="shrink-0 font-mono text-sm font-bold text-ink-900">{c.password}</code>
+                  {c.password && <code className="shrink-0 font-mono text-sm font-bold text-ink-900">{c.password}</code>}
                 </li>
               ))}
             </ul>
-            <p className="border-t border-ink-100 px-4 py-3 text-xs text-ink-500">Share these with each employee; email invites aren&apos;t configured in this build. They&apos;re shown only once.</p>
+            <p className="border-t border-ink-100 px-4 py-3 text-xs text-ink-500">{withPassword ? "Share these with each employee. They work for 3 days and are shown only once." : "Each person gets a link to choose a password. To send one again, open the employee and reset the password."}</p>
           </div>
         )}
         {problems.length > 0 && (

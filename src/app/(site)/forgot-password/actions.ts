@@ -1,5 +1,6 @@
 "use server";
 import { redirect } from "next/navigation";
+import { createSession } from "@/lib/auth";
 import { requestPasswordReset, resetPassword } from "@/lib/password-reset";
 
 export type ResetState = { error?: string; sent?: boolean; email?: string } | undefined;
@@ -16,5 +17,10 @@ export async function resetPasswordAction(_prev: ResetState, fd: FormData): Prom
   if (password !== String(fd.get("confirm") ?? "")) return { error: "The two passwords don't match." };
   const r = await resetPassword(token, password);
   if (!r.ok) return { error: r.error };
-  redirect("/login?reset=1");
+  // A new customer has just proved the mailbox is theirs, so there is nothing left to ask.
+  if (r.purpose === "SIGNUP" && r.user.role === "CUSTOMER") {
+    await createSession(r.user);
+    redirect("/trips");
+  }
+  redirect(r.user.role === "ADMIN" ? "/admin/login" : r.user.role.startsWith("CORP") ? "/corporate/login?reset=1" : "/login?reset=1");
 }

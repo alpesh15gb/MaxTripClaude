@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { BadgeCheck, ClipboardCheck, FileText, Landmark, Scale } from "lucide-react";
 import { Logo } from "@/components/logo";
+import { emailEnabled } from "@/lib/email";
 import { CorporateRegisterForm } from "@/components/corporate/register-form";
 
 export const metadata: Metadata = { title: "Register your company · MaxTravel Business" };
@@ -33,7 +34,7 @@ export default function CorporateRegisterPage() {
           <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-ink-900">Register your company</h1>
           <p className="mt-2 text-ink-500">Takes about 3 minutes. We&apos;ll verify your details and switch your account on.</p>
           <div className="mt-7">
-            <CorporateRegisterForm />
+            <CorporateRegisterForm byEmail={emailEnabled()} />
           </div>
         </div>
         <aside className="hidden lg:block">

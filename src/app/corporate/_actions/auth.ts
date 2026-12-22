@@ -2,7 +2,11 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createSession, hashPassword, signInWithPassword, CORP_ROLES, type Role } from "@/lib/auth";
+import { isTaken, temporaryPassword, unopened } from "@/lib/accounts";
+import { afterReply } from "@/lib/after-reply";
 import { signupLimit } from "@/lib/auth-throttle";
+import { emailEnabled } from "@/lib/email";
+import { mayMail, sendAlreadyRegistered, sendCompanyLink } from "@/lib/password-reset";
 import { db } from "@/lib/db";
 
 export type LoginState = { error?: string; email?: string } | undefined;
@@ -26,13 +30,15 @@ export async function corporateLoginAction(_: LoginState, fd: FormData): Promise
   if (!company) return { error: "We couldn't find your company account. Please contact cs@maxtravel.in.", email };
   if (company.status === "PENDING") return { error: "Your company is being verified by MaxTravel. We'll email you once it's approved.", email };
   if (company.status !== "ACTIVE") return { error: "Your company's account is suspended. Please contact cs@maxtravel.in to restore access.", email };
+  const temp = await temporaryPassword(user);
+  if (temp) return "error" in temp ? { error: temp.error, email } : redirect(temp.path);
   await createSession(user);
   redirect("/corporate");
 }
 
 export type RegisterState =
   | { ok?: false; error?: string; fieldErrors?: Record<string, string>; values?: Record<string, string> }
-  | { ok: true; company: string; email: string }
+  | { ok: true; company: string; email: string; /** They still have to open an emailed link. */ confirm: boolean }
   | undefined;
 
 const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
@@ -53,7 +59,7 @@ const registerSchema = z
       .string()
       .transform((s) => s.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, ""))
       .pipe(z.string().regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number.")),
-    password: z.string().min(8, "Use at least 8 characters.").max(100),
+    password: z.string().max(100),
     spend: z.enum(["UNDER_1L", "1L_5L", "5L_20L", "OVER_20L"], { message: "Choose your expected monthly spend." }),
     billing: z.enum(["WALLET", "CREDIT"], { message: "Choose a billing preference." }),
     terms: z.literal("on", { message: "Please accept the terms to continue." }),
@@ -73,16 +79,28 @@ export async function corporateRegisterAction(_: RegisterState, fd: FormData): P
     return { error: "Please fix the highlighted fields.", fieldErrors, values };
   }
   const v = parsed.data;
+  const byEmail = emailEnabled();
+  if (!byEmail && v.password.length < 8) return { error: "Please fix the highlighted fields.", fieldErrors: { password: "Use at least 8 characters." }, values };
   const limited = await signupLimit();
   if (limited) return { error: limited, values };
-  if (await db.user.findUnique({ where: { email: v.email } })) {
+  // With email on, an address that already has an account gets the same answer as a new one, and an email.
+  const existing = await db.user.findUnique({ where: { email: v.email }, include: { company: true } });
+  // A registration nobody confirmed holds nothing: the address can be used for a new one.
+  const reuse = !!existing && unopened(existing) && (!existing.company || existing.company.status === "PENDING");
+  if (existing && !reuse && byEmail) {
+    await afterReply("register-mail", async () => {
+      if (existing.active && (await mayMail(v.email))) await (unopened(existing) ? sendCompanyLink(existing, existing.company!.name) : sendAlreadyRegistered(existing));
+    });
+    return { ok: true, company: v.companyName, email: v.email, confirm: true };
+  }
+  if (existing && !reuse) {
     return { error: "An account already exists with this email.", fieldErrors: { email: "This email is already registered. Try logging in." }, values };
   }
-  if (await db.company.findFirst({ where: { gstin: v.gstin } })) {
+  if (await db.company.findFirst({ where: { gstin: v.gstin, OR: [{ status: { not: "PENDING" } }, { users: { some: { emailPending: false } } }] } })) {
     return { error: "This GSTIN is already registered with MaxTravel Business.", fieldErrors: { gstin: "Already registered. Ask your company's travel admin to add you." }, values };
   }
-  const passwordHash = await hashPassword(v.password);
-  await db.$transaction(async (tx) => {
+  const passwordHash = byEmail ? null : await hashPassword(v.password);
+  const register = () => db.$transaction(async (tx) => {
     const company = await tx.company.create({
       data: {
         name: v.companyName,
@@ -101,11 +119,25 @@ export async function corporateRegisterAction(_: RegisterState, fd: FormData): P
       },
     });
     await tx.travelPolicy.create({ data: { companyId: company.id } });
-    await tx.user.create({ data: { email: v.email, name: v.adminName, phone: v.mobile, role: "CORP_ADMIN", companyId: company.id, passwordHash } });
+    const admin = { name: v.adminName, phone: v.mobile, role: "CORP_ADMIN", companyId: company.id, passwordHash, emailPending: true };
+    const user = existing ? await tx.user.update({ where: { id: existing.id }, data: admin }) : await tx.user.create({ data: { ...admin, email: v.email } });
     // Sign-up answers with no column of their own, for MaxTravel's verification team.
     await tx.setting.create({
       data: { key: `corp.signup.${company.id}`, value: JSON.stringify({ expectedMonthlySpend: v.spend, billingPreference: v.billing, submittedAt: new Date().toISOString() }) },
     });
+    return user;
   });
-  return { ok: true, company: v.companyName, email: v.email };
+  let user;
+  try {
+    user = await register();
+  } catch (e) {
+    if (isTaken(e)) return { error: "We've just received this registration. Please don't send it twice.", values };
+    throw e;
+  }
+  if (byEmail) {
+    await afterReply("register-mail", async () => {
+      if (await mayMail(v.email)) await sendCompanyLink(user, v.companyName, true);
+    });
+  }
+  return { ok: true, company: v.companyName, email: v.email, confirm: byEmail };
 }

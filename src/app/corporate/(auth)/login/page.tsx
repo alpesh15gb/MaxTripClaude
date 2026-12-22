@@ -3,12 +3,14 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser, CORP_ROLES, type Role } from "@/lib/auth";
 import { Logo } from "@/components/logo";
+import { Alert } from "@/components/ui";
 import { CorporateLoginForm } from "@/components/corporate/login-form";
 import { MarketingPanel } from "../marketing";
 
 export const metadata: Metadata = { title: "Sign in · MaxTravel Business" };
 
-export default async function CorporateLoginPage() {
+export default async function CorporateLoginPage({ searchParams }: { searchParams: Promise<{ reset?: string }> }) {
+  const { reset } = await searchParams;
   const u = await currentUser();
   if (u && CORP_ROLES.includes(u.role as Role) && u.company?.status === "ACTIVE") redirect("/corporate");
   return (
@@ -22,6 +24,7 @@ export default async function CorporateLoginPage() {
           <h1 className="text-3xl font-extrabold tracking-tight text-ink-900">Welcome back</h1>
           <p className="mt-2 text-ink-500">Sign in to book trips, approve requests and manage your company&apos;s travel.</p>
           <div className="mt-8">
+            {reset && <Alert tone="success" className="mb-4">Your password is saved. Sign in with it.</Alert>}
             <CorporateLoginForm />
           </div>
           <p className="mt-6 text-center text-sm text-ink-500">

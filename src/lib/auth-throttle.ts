@@ -1,23 +1,18 @@
 import "server-only";
-import { headers } from "next/headers";
 import { db } from "@/lib/db";
+import { callerAddress } from "@/lib/rate-limit";
 
-// Slows down password guessing: after too many wrong attempts for one account (or from one address)
-// in 15 minutes, sign-in is refused for 15 minutes. A correct sign-in clears the account's count.
+// Slows down password guessing: after too many wrong attempts in 15 minutes, sign-in is refused for 15
+// minutes. The strict limit counts one account from one address ("pair"), so a stranger's guesses don't
+// lock the owner out. A looser one covers the account from everywhere ("email"), and one the address.
 // New accounts are limited per address too (signup).
 
 const WINDOW_MS = 15 * 60_000;
 const LOCK_MS = 15 * 60_000;
-const LIMITS: Record<string, number> = { email: 5, ip: 25, code: 5, otp: 5, otpip: 20, signup: 10 };
+const LIMITS: Record<string, number> = { pair: 5, email: 30, known: 10, ip: 25, code: 5, otpip: 20, otptry: 20, signup: 10, reset: 5, resetip: 20 };
 
-export async function clientIp() {
-  try {
-    const h = await headers();
-    return (h.get("x-real-ip") || h.get("x-forwarded-for")?.split(",")[0] || "").trim() || "unknown";
-  } catch {
-    return "unknown";
-  }
-}
+/** The caller's address (an IPv6 customer counts as one /64), or "unknown". */
+export const clientIp = async () => (await callerAddress()) ?? "unknown";
 
 const limitFor = (key: string) => LIMITS[key.split(":")[0]] ?? 5;
 
@@ -74,6 +69,11 @@ export async function signupLimit() {
 
 export async function clearFailures(keys: string[]) {
   await db.authThrottle.deleteMany({ where: { key: { in: keys } } });
+}
+
+/** Ends every sign-in lock on an account, for example after its owner chose a new password. */
+export async function clearSignInLocks(email: string) {
+  await db.authThrottle.deleteMany({ where: { OR: [{ key: `email:${email}` }, { key: { startsWith: `pair:${email}|` } }] } });
 }
 
 export const lockMessage = (mins: number) => `Too many attempts. For your security, please wait ${mins} minute${mins === 1 ? "" : "s"} and try again.`;

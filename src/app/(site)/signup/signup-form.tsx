@@ -5,9 +5,16 @@ import { Alert, Field, Input } from "@/components/ui";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { signupAction } from "../login/actions";
 
-export function SignupForm({ next }: { next?: string }) {
+export function SignupForm({ next, byEmail }: { next?: string; /** The password is chosen from an emailed link. */ byEmail: boolean }) {
   const [state, action] = useActionState(signupAction, undefined);
   const f = state?.fields;
+  if (state?.sent) {
+    return (
+      <Alert tone="success" title="Check your inbox">
+        We&apos;ve sent an email to {state.sent}. Open the link in it to choose your password and finish. The link works for 24 hours. Nothing there after a few minutes? Check your spam folder.
+      </Alert>
+    );
+  }
   return (
     <form action={action} className="space-y-4">
       {next && <input type="hidden" name="next" value={next} />}
@@ -24,9 +31,13 @@ export function SignupForm({ next }: { next?: string }) {
           <Input name="mobile" type="tel" inputMode="numeric" autoComplete="tel-national" pattern="[6-9][0-9]{9}" maxLength={10} required defaultValue={f?.mobile} placeholder="98765 43210" className="rounded-l-none" />
         </div>
       </Field>
-      <Field label="Password" hint="At least 8 characters.">
-        <Input name="password" type="password" autoComplete="new-password" minLength={8} required placeholder="Create a password" />
-      </Field>
+      {byEmail ? (
+        <p className="text-sm text-ink-500">We&apos;ll email you a link to choose your password.</p>
+      ) : (
+        <Field label="Password" hint="At least 8 characters.">
+          <Input name="password" type="password" autoComplete="new-password" minLength={8} required placeholder="Create a password" />
+        </Field>
+      )}
       <SubmitButton className="w-full" size="lg" pendingText="Creating account…">
         Create account
       </SubmitButton>

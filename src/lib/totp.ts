@@ -50,14 +50,17 @@ export function totpAt(secret: string, time = Date.now(), step = 30, digits = 6)
 }
 
 /** Accepts the current code and the ones either side of it, for a phone clock that is a little off. */
-export function verifyTotp(secret: string, code: string, time = Date.now()) {
+export const verifyTotp = (secret: string, code: string, time = Date.now()) => totpStep(secret, code, time) !== null;
+
+/** The 30-second step a code belongs to, or null. Storing the newest one used makes a code work once. */
+export function totpStep(secret: string, code: string, time = Date.now()): number | null {
   const c = code.replace(/\D/g, "");
-  if (c.length !== 6) return false;
+  if (c.length !== 6) return null;
   for (const d of [-1, 0, 1]) {
-    const want = Buffer.from(totpAt(secret, time + d * 30_000));
-    if (timingSafeEqual(want, Buffer.from(c))) return true;
+    const at = time + d * 30_000;
+    if (timingSafeEqual(Buffer.from(totpAt(secret, at)), Buffer.from(c))) return Math.floor(at / 30_000);
   }
-  return false;
+  return null;
 }
 
 export function otpauthUri(secret: string, account: string, issuer = "MaxTravel Admin") {

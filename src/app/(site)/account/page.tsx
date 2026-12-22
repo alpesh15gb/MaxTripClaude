@@ -4,6 +4,8 @@ import { Briefcase, ChevronRight, Headset, LayoutDashboard, LogOut, Luggage, Mai
 import { logoutAction } from "@/app/actions/auth";
 import { removeSavedTravellerAction } from "@/app/actions/account";
 import { savedTravellers } from "@/lib/saved-travellers";
+import { otpLoginEnabled } from "@/lib/otp-login";
+import { PhoneForm } from "./phone-form";
 import { Card } from "@/components/ui";
 import { requireCustomer, CORP_ROLES, type Role } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -62,6 +64,14 @@ export default async function AccountPage() {
           </div>
         </dl>
       </Card>
+
+      {user.role === "CUSTOMER" && otpLoginEnabled() && !user.phoneVerifiedAt && (
+        <Card className="mt-4 p-5">
+          <h2 className="text-sm font-bold text-ink-900">Log in with your mobile</h2>
+          <p className="mb-3 mt-0.5 text-xs text-ink-500">Confirm your number once, and you can log in with a code instead of your password.</p>
+          <PhoneForm mobile={user.phone?.replace(/\D/g, "").slice(-10)} />
+        </Card>
+      )}
 
       <div className="mt-4 grid grid-cols-2 gap-3">
         <Card className="p-5">

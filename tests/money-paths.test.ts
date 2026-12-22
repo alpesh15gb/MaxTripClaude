@@ -76,7 +76,7 @@ const used = async (code: string) => (await db.promoCode.findUniqueOrThrow({ whe
 
 beforeAll(async () => {
   const admin = await db.user.create({ data: { email: "money-admin@maxtravel.test", name: "Money Admin", passwordHash: "x", role: "ADMIN" } });
-  await createSession(admin);
+  await createSession(admin, { mfa: true });
 });
 beforeEach(() => resetSearchLimits());
 afterEach(() => {

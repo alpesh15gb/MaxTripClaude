@@ -1,5 +1,6 @@
 "use server";
 import { db } from "@/lib/db";
+import { emailEnabled } from "@/lib/email";
 import { money } from "@/lib/format";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 
@@ -14,6 +15,9 @@ export async function setCompanyStatusAction(_p: R, fd: FormData): Promise<R> {
     const id = String(fd.get("id"));
     const status = String(fd.get("status"));
     if (!["ACTIVE", "SUSPENDED", "PENDING"].includes(status)) return { ok: false, message: "Unknown status." };
+    if (status === "ACTIVE" && emailEnabled() && !(await db.user.count({ where: { companyId: id, role: "CORP_ADMIN", active: true, emailPending: false } }))) {
+      return { ok: false, message: "Nobody has confirmed the work email of this registration yet. Their travel admin has to open the link we emailed first (or ask for a new one with 'Forgot your password')." };
+    }
     const c = await db.company.update({ where: { id }, data: { status } });
     refreshAdmin(`/admin/corporates/${id}`, "/admin/corporates");
     return { ok: true, message: status === "ACTIVE" ? `${c.name} is approved — their team can book now.` : status === "SUSPENDED" ? `${c.name} is suspended. Nobody there can make new bookings.` : `${c.name} moved back to pending.` };

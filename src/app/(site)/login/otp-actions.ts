@@ -12,7 +12,7 @@ export async function otpAction(prev: OtpState, fd: FormData): Promise<OtpState>
   if (intent === "send" || intent === "resend") {
     const r = await requestLoginOtp(mobile);
     if (!r.ok) return { step: intent === "resend" ? "code" : "phone", mobile, error: r.error };
-    return { step: "code", mobile: r.mobile, notice: `If ${r.mobile.replace(/(\d{5})(\d{5})/, "$1 $2")} is on a MaxTravel account, we've sent it a 6-digit code.` };
+    return { step: "code", mobile: r.mobile, notice: `If ${r.mobile.replace(/(\d{5})(\d{5})/, "$1 $2")} is confirmed on a MaxTravel account, we've sent it a 6-digit code. You can confirm your number on your account page.` };
   }
   if (intent === "change") return { step: "phone", mobile };
   const r = await verifyLoginOtp(mobile, String(fd.get("code") ?? ""));

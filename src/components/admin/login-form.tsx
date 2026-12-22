@@ -80,7 +80,7 @@ function CodeForm({ first, next }: { first: Exclude<LoginState, null>; next: str
               Account: <b>{setup.account}</b>, key:
               <code className="mt-1 block select-all break-all rounded-lg bg-white px-2.5 py-2 font-mono text-[13px] tracking-wider text-ink-900 ring-1 ring-ink-200">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</code>
             </li>
-            <li>Type the 6-digit code the app shows below.</li>
+            <li>Type the 6-digit code the app shows below, and the setup code we sent to {setup.sentTo}.</li>
           </ol>
           <a href={setup.uri} className="inline-block text-xs font-semibold text-brand-600 hover:underline">On this phone? Open the authenticator app directly</a>
         </div>
@@ -94,6 +94,11 @@ function CodeForm({ first, next }: { first: Exclude<LoginState, null>; next: str
           <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]*" maxLength={7} required autoFocus placeholder="123 456" aria-label="Six-digit code" className={cn(inputClass, "pl-10 tabular tracking-[0.3em]")} />
         </div>
       </Field>
+      {setup && (
+        <Field label="Setup code" hint={`From ${setup.sentTo}. It shows that this is really you.`}>
+          <input name="setupCode" autoComplete="off" maxLength={12} required placeholder="ABCD-EFGH" aria-label="Setup code" className={cn(inputClass, "uppercase tracking-[0.2em]")} />
+        </Field>
+      )}
       <SubmitButton className="w-full" size="lg" pendingText="Checking…">
         {setup ? "Turn on and sign in" : "Sign in"}
       </SubmitButton>

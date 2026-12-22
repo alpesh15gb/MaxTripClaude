@@ -11,7 +11,7 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
   const { token = "" } = await searchParams;
   const valid = await findReset(token);
   return (
-    <AuthCard title="Choose a new password" sub="Pick a password you don't use anywhere else.">
+    <AuthCard title={valid?.purpose === "SIGNUP" || valid?.purpose === "INVITE" ? "Choose your password" : "Choose a new password"} sub={valid?.purpose === "TEMP" ? "The password you used was temporary. Pick your own to carry on." : "Pick a password you don't use anywhere else."}>
       {valid ? (
         <ResetForm token={token} />
       ) : (

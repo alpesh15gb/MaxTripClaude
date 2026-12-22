@@ -17,7 +17,7 @@ export function authSecret() {
   return s;
 }
 
-export type KeyUse = "session" | "two-step" | "guest-booking" | "sandbox" | "otp" | "price-ref";
+export type KeyUse = "session" | "two-step" | "guest-booking" | "sandbox" | "otp" | "price-ref" | "known-browser" | "admin-setup";
 const cache = new Map<string, Uint8Array>();
 
 /** A separate key for each use, so a token made for one purpose is worthless for any other. */

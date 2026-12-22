@@ -1,4 +1,5 @@
 import "server-only";
+import { createHmac } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -18,12 +19,35 @@ export interface SessionPayload {
   cid?: string | null;
   /** The account's credentialsVersion at sign-in. Raising it (password reset, deactivation) ends the session. */
   cv: number;
+  /** This sign-in included the authenticator code. Admin sessions need it while two-step is on. */
+  mfa?: boolean;
 }
 
-export async function createSession(u: { id: string; role: string; companyId?: string | null; credentialsVersion: number }) {
-  const p: SessionPayload = { uid: u.id, role: u.role as Role, cid: u.companyId ?? null, cv: u.credentialsVersion };
+export async function createSession(u: { id: string; role: string; companyId?: string | null; credentialsVersion: number }, opts: { mfa?: boolean } = {}) {
+  const p: SessionPayload = { uid: u.id, role: u.role as Role, cid: u.companyId ?? null, cv: u.credentialsVersion, ...(opts.mfa ? { mfa: true } : {}) };
   const token = await new SignJWT({ ...p }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("14d").sign(deriveKey("session"));
   (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 14 });
+  await rememberBrowser(u);
+}
+
+/* A browser that signed in to an account before may keep trying when strangers' guesses have used up the
+   account's own allowance. The cookie outlives signing out, opens nothing by itself, and ends with the password. */
+const KNOWN_COOKIE = "mt_known";
+const knownTag = (u: { id: string; credentialsVersion: number }) => createHmac("sha256", deriveKey("known-browser")).update(`${u.id}:${u.credentialsVersion}`).digest("base64url");
+
+async function rememberBrowser(u: { id: string; credentialsVersion: number }) {
+  const c = await cookies();
+  const tags = (c.get(KNOWN_COOKIE)?.value ?? "").split(".").filter((t) => /^[\w-]{43}$/.test(t));
+  const mine = knownTag(u);
+  c.set(KNOWN_COOKIE, [mine, ...tags.filter((t) => t !== mine)].slice(0, 5).join("."), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 180 });
+}
+
+async function isKnownBrowser(u: { id: string; credentialsVersion: number }) {
+  try {
+    return ((await cookies()).get(KNOWN_COOKIE)?.value ?? "").split(".").includes(knownTag(u));
+  } catch {
+    return false; // outside a request
+  }
 }
 
 export async function destroySession() {
@@ -47,6 +71,8 @@ export const currentUser = cache(async () => {
   if (!s) return null;
   const user = await db.user.findUnique({ where: { id: s.uid }, include: { company: { include: { policy: true } } } });
   if (!user || !user.active || user.credentialsVersion !== s.cv) return null;
+  // A session made with the password alone (while two-step was off) ends when two-step is back on.
+  if (user.role === "ADMIN" && adminTwoStepOn() && !s.mfa) return null;
   return user;
 });
 
@@ -74,14 +100,11 @@ export async function requireCustomer(next = "/trips") {
 export const hashPassword = (p: string) => bcrypt.hash(p, 10);
 export const checkPassword = (p: string, h?: string | null) => (h ? bcrypt.compare(p, h) : Promise.resolve(false));
 
-export async function authenticate(email: string, password: string) {
-  const user = await db.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-  if (!user || !user.active || !(await checkPassword(password, user.passwordHash))) return null;
-  return user;
-}
+/** The hash of a random string nobody knows, so an unknown address takes as long to refuse as a wrong password. */
+const NOBODY = "$2b$10$difu2cR/uUXOpIeyThc6Bu/yeeBZ54Gq1bNIzkO3qRTp4u5pWd7aS";
 
 /**
- * Password sign-in with a lock after repeated wrong attempts (per account and per address).
+ * Password sign-in with a lock after repeated wrong attempts (see auth-throttle.ts).
  * Returns the user, or the message to show.
  */
 export async function signInWithPassword(email: string, password: string) {
@@ -89,14 +112,19 @@ export async function signInWithPassword(email: string, password: string) {
   const e = email.trim().toLowerCase();
   const ip = await clientIp();
   // An unknown address (no proxy header) isn't counted, so one shared key can't lock everyone out.
-  const keys = [`email:${e}`, ...(ip !== "unknown" ? [`ip:${ip}`] : [])];
+  const account = await db.user.findUnique({ where: { email: e } });
+  const known = !!account && (await isKnownBrowser(account));
+  const own = [`pair:${e}|${ip}`, known ? `known:${account.id}` : `email:${e}`];
+  const keys = [...own, ...(ip !== "unknown" ? [`ip:${ip}`] : [])];
   // The attempt is counted before the password is checked, so guesses sent at the same moment can't
   // all slip in under the limit.
   const mins = (await lockedFor(keys)) || (await reserveAttempt(keys));
   if (mins) return { error: lockMessage(mins) } as const;
-  const user = await authenticate(e, password);
-  if (!user) return { error: null } as const;
-  await clearFailures([keys[0]]);
+  const user = account?.active ? account : null;
+  const right = await bcrypt.compare(password, user?.passwordHash ?? NOBODY);
+  if (!user?.passwordHash || !right) return { error: null } as const;
+  // Only this address's own count is cleared: guesses from elsewhere keep counting.
+  await clearFailures([own[0]]);
   await releaseAttempt(keys.slice(1));
   return { user } as const;
 }

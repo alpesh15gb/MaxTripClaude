@@ -4,6 +4,7 @@ import { Pencil, Search, Upload, UserPlus, Users } from "lucide-react";
 import { requireCorporate } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ROLE_LABEL } from "@/lib/corporate/data";
+import { emailEnabled } from "@/lib/email";
 import { cn } from "@/lib/format";
 import { Alert, Badge, Card, EmptyState, Input, Select } from "@/components/ui";
 import { Drawer } from "@/components/corporate/drawer";
@@ -121,7 +122,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                 </Td>
                 <Td className="text-ink-700">{u.approver?.name ?? <span className="text-ink-300">—</span>}</Td>
                 <Td className="tabular text-ink-700">{trips.get(u.id) ?? 0}</Td>
-                <Td>{u.active ? <Badge tone="positive" dot>Active</Badge> : <Badge tone="neutral">Deactivated</Badge>}</Td>
+                <Td>{!u.active ? <Badge tone="neutral">Deactivated</Badge> : u.emailPending && !u.passwordHash ? <Badge tone="attention">Invited</Badge> : <Badge tone="positive" dot>Active</Badge>}</Td>
                 <Td>
                   <div className="flex items-center justify-end gap-1">
                     <Link href={`/corporate/employees?edit=${u.id}`} scroll={false} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-ink-600 hover:bg-white hover:text-brand-700" aria-label={`Edit ${u.name}`}>
@@ -151,7 +152,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
 
       {(sp.new || editing) && (
         <Drawer title={editing ? `Edit ${editing.name}` : "Add employee"} sub={editing ? editing.email : "They'll be able to book travel on your company account."} closeHref="/corporate/employees">
-          <EmployeeForm
+          <EmployeeForm byEmail={emailEnabled()}
             key={editing?.id ?? "new"}
             employee={editing ? { id: editing.id, name: editing.name, email: editing.email, phone: editing.phone, role: editing.role, approverId: editing.approverId, department: editing.department, costCenter: editing.costCenter, employeeCode: editing.employeeCode } : {}}
             approvers={approvers}

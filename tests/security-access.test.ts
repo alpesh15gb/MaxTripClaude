@@ -111,7 +111,10 @@ describe("sessions", () => {
     await startTwoStep(admin, "code");
     jar.set("mt_session", jar.get("mt_2step")!);
     expect(await redirectOf(requireAdmin())).toBe("/admin/login");
+    // Made with the password alone, while two-step was off.
     await createSession(admin);
+    expect(await redirectOf(requireAdmin())).toBe("/admin/login");
+    await createSession(admin, { mfa: true });
     expect((await requireAdmin()).id).toBe(admin.id);
   });
 
@@ -203,6 +206,23 @@ describe("sign-in and sign-up limits", () => {
     const tries = await Promise.all(Array.from({ length: 12 }, () => signInWithPassword(emp.email, "wrong")));
     expect(tries.filter((t) => t.error === null).length).toBeLessThanOrEqual(5);
     expect((await signInWithPassword(emp.email, "right-password")).error).toMatch(/wait/);
+  });
+
+  it("doesn't let a stranger's guesses lock the owner out", async () => {
+    ip.value = "203.0.113.20";
+    for (let i = 0; i < 6; i++) await signInWithPassword(boss.email, "wrong");
+    expect((await signInWithPassword(boss.email, "right-password")).error).toMatch(/wait/);
+    ip.value = "203.0.113.21";
+    expect((await signInWithPassword(boss.email, "right-password")).user?.id).toBe(boss.id);
+    // Guesses from many addresses do close the account, except to a browser that signed in before.
+    await createSession(boss);
+    const known = jar.get("mt_known")!;
+    jar.clear();
+    await db.authThrottle.update({ where: { key: `email:${boss.email}` }, data: { count: 40, firstAt: new Date(), lockedUntil: new Date(Date.now() + 600_000) } });
+    ip.value = "203.0.113.22";
+    expect((await signInWithPassword(boss.email, "right-password")).error).toMatch(/wait/);
+    jar.set("mt_known", known);
+    expect((await signInWithPassword(boss.email, "right-password")).user?.id).toBe(boss.id);
   });
 
   it("doesn't use up the address's allowance on correct sign-ins", async () => {

@@ -69,7 +69,7 @@ describe("password reset", () => {
   it("works once with a fresh token and never again", async () => {
     const { db } = await import("@/lib/db");
     const { resetPassword } = await import("@/lib/password-reset");
-    const { authenticate } = await import("@/lib/auth");
+    const { signInWithPassword } = await import("@/lib/auth");
     const email = "reset-test@example.com";
     await db.user.deleteMany({ where: { email } });
     const u = await db.user.create({ data: { email, name: "Reset Test", role: "CUSTOMER" } });
@@ -77,7 +77,7 @@ describe("password reset", () => {
     await db.passwordReset.create({ data: { tokenHash: createHash("sha256").update(token).digest("hex"), userId: u.id, expiresAt: new Date(Date.now() + 600_000) } });
     expect((await resetPassword(token, "short")).ok).toBe(false);
     expect((await resetPassword(token, "new-password-1")).ok).toBe(true);
-    expect(await authenticate(email, "new-password-1")).not.toBeNull();
+    expect((await signInWithPassword(email, "new-password-1")).user?.id).toBe(u.id);
     expect((await resetPassword(token, "another-pass-2")).ok).toBe(false);
   });
 });
@@ -117,7 +117,7 @@ describe("sign-in by mobile code", () => {
     await db.authThrottle.deleteMany();
     await db.otpCode.deleteMany();
     await db.user.deleteMany({ where: { email } });
-    await db.user.create({ data: { email, name: "Otp Test", role: "CUSTOMER", phone: "9123456780" } });
+    await db.user.create({ data: { email, name: "Otp Test", role: "CUSTOMER", phone: "9123456780", phoneVerifiedAt: new Date() } });
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const r = await requestLoginOtp("+91 91234 56780");
     expect(r).toEqual({ ok: true, mobile: "9123456780" });

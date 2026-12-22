@@ -34,7 +34,7 @@ function Section({ icon, title, sub, children }: { icon: React.ReactNode; title:
   );
 }
 
-export function CorporateRegisterForm() {
+export function CorporateRegisterForm({ byEmail }: { /** The password is chosen from an emailed link. */ byEmail: boolean }) {
   const [state, action] = useActionState<RegisterState, FormData>(corporateRegisterAction, undefined);
   if (state?.ok) {
     return (
@@ -46,6 +46,7 @@ export function CorporateRegisterForm() {
         <p className="mx-auto mt-2 max-w-md text-ink-500">Our business team now verifies your company details. Here&apos;s what happens next:</p>
         <ol className="mx-auto mt-8 max-w-md space-y-4 text-left">
           {[
+            ...(state.confirm ? [{ t: "Open the link we've emailed you", b: `Check ${state.email} and choose your password. We can't approve the company before that.` }] : []),
             { t: "We verify your GSTIN and PAN", b: "Usually within one working day." },
             { t: "We email you at " + state.email, b: "Once approved, you can sign in straight away." },
             { t: "Set up your workspace", b: "Add employees, choose approvers and tune your travel policy. Then start booking." },
@@ -116,9 +117,13 @@ export function CorporateRegisterForm() {
             <Input name="mobile" type="tel" inputMode="numeric" required maxLength={14} placeholder="98450 12345" defaultValue={val.mobile} className={cn("pl-12", inv("mobile"))} autoComplete="tel-national" />
           </div>
         </Field>
-        <Field label="Password" error={err("password")} hint="At least 8 characters">
-          <Input name="password" type="password" required minLength={8} placeholder="Create a password" className={inv("password")} autoComplete="new-password" />
-        </Field>
+        {byEmail ? (
+          <p className="self-end pb-2 text-sm text-ink-500">We&apos;ll email you a link to choose your password.</p>
+        ) : (
+          <Field label="Password" error={err("password")} hint="At least 8 characters">
+            <Input name="password" type="password" required minLength={8} placeholder="Create a password" className={inv("password")} autoComplete="new-password" />
+          </Field>
+        )}
       </Section>
 
       <Section icon={<Wallet className="h-5 w-5" />} title="Travel & billing" sub="Helps us set up the right account for you.">
