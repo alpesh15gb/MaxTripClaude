@@ -38,6 +38,27 @@ Optional, before step 3: `sudo bash maxtravel-docker.sh stage` shows the new app
 It asks before getting a Let's Encrypt certificate with your existing certbot account. Without
 HTTPS you can browse and search there but not sign in.
 
+## Clearing the demo data before launch
+
+Run this once, while payments are still in test mode and before any real customer books:
+
+```bash
+sudo bash maxtravel-docker.sh clear-demo            # lists what would go and what stays; changes nothing
+sudo bash maxtravel-docker.sh clear-demo --delete   # lists it again, asks you to type DELETE, backs up, clears
+```
+
+- **Goes:** all bookings, payments, customers, companies, their staff logins, saved travellers, visitor journeys,
+  markup rules made for one company, and saved search prices. This is everything, not only the sample data, so
+  read the list for real people first.
+- **Stays:** Settings and saved keys, your admin login, promo codes (use counts go back to 0), general markup
+  rules, tour and visa enquiries, the record of admin changes, and the invoice counter (numbers carry on from the
+  last one used, so none is ever used twice).
+- With several admin logins, name the one to keep with `--admin-email you@example.com`; the others are deleted.
+- It stops without deleting anything when a real payment is recorded, when the backup fails, or when something
+  new was added after the list was shown. Everything is deleted in one step or not at all.
+- The backup is `/var/backups/maxtravel-v2/before-clear-demo-<time>.dump`. It is kept until you delete it, and the
+  command prints the three lines that put it back. The old app's database is never touched.
+
 ## Good to know before you switch
 
 - **Old bookings, customers and logins don't move over.** The two apps store data differently, so

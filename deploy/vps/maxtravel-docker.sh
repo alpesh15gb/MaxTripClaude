@@ -13,6 +13,7 @@
 #   sudo bash maxtravel-docker.sh backup-schedule   back it up every night at 02:30 IST (asks first)
 #   sudo bash maxtravel-docker.sh admin-password    set a new admin password (shown once on this screen)
 #   sudo bash maxtravel-docker.sh admin-check       why an admin sign-in fails (read-only; can test a password)
+#   sudo bash maxtravel-docker.sh clear-demo        list the demo data to clear before launch (read-only; --delete clears it)
 #
 # Rules this script keeps:
 #   * The old app (its Docker project, containers, database and volumes) is never stopped, rebuilt or changed.
@@ -44,6 +45,7 @@ PAYGLOCAL_URL=""
 YES=0
 RESET_PHONE_CODE=0
 CHOOSE_PASSWORD=0
+DELETE=0
 SKIP_DB_BACKUP=0
 BUILD_MEM="2g"
 MIN_FREE_GB=6
@@ -53,7 +55,7 @@ MODE="check"
 if [[ $# -gt 0 && "$1" != -* ]]; then MODE="$1"; shift; fi
 
 usage() {
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 Options:
@@ -71,6 +73,7 @@ Options:
   --build-memory SIZE    memory cap for the build container (default 2g)
   --reset-phone-code     with admin-password: also clear the admin's phone code, so it is set up again at sign-in
   --choose-password      with admin-password: type your own password (hidden) instead of getting a random one
+  --delete               with clear-demo: back up, then really clear the demo data (you type DELETE; --yes doesn't skip that)
   --yes                  answer yes to every question (for unattended runs)
 EOF
 }
@@ -82,6 +85,7 @@ while [[ $# -gt 0 ]]; do
     --admin-email) ADMIN_EMAIL="$2"; CLI_ADMIN_EMAIL="$2"; shift ;;
     --reset-phone-code) RESET_PHONE_CODE=1 ;;
     --choose-password) CHOOSE_PASSWORD=1 ;;
+    --delete) DELETE=1 ;;
     --stage-host) STAGE_HOST="$2"; CLI_STAGE_HOST="$2"; shift ;;
     --tripjack-url) TRIPJACK_URL="$2"; CLI_TRIPJACK_URL="$2"; shift ;;
     --payglocal-url) PAYGLOCAL_URL="$2"; CLI_PAYGLOCAL_URL="$2"; shift ;;
@@ -1450,6 +1454,7 @@ cmd_backup() {
   [[ "${items:-0}" -gt 0 ]] || { rm -f "$file.part"; backup_fail "the backup file looked empty or broken"; }
   mv "$file.part" "$file"; chmod 600 "$file"
   size="$(du -h "$file" | cut -f1)"
+  BACKUP_FILE="$file"
   ok "database saved: $file ($size, $items items, checked)"
   find "$dir" -maxdepth 1 -name 'maxtravel-*.dump' -mtime +"$keep" -print -delete | sed 's/^/  removed old backup: /'
   remote="$(extra_get BACKUP_REMOTE)"
@@ -1500,6 +1505,163 @@ cmd_status() {
   say "  New app answers: $code"
   if [[ -f "$BACKUP_ROOT/nightly/last-ok" ]]; then say "  Last database backup: $(cat "$BACKUP_ROOT/nightly/last-ok")"
   else say "  Database backups: none yet (set them up with: sudo bash $0 backup-schedule)"; fi
+}
+
+# ---------------- Clearing the demo data before launch ----------------
+# clear-demo            shows what would go and what stays; changes nothing
+# clear-demo --delete   shows the same, asks you to type DELETE, backs the database up, then clears it
+#
+# Works only on the new app's own database, through the new app's container. Everything is deleted in one
+# transaction: either all of it goes or nothing does. It stops when real money has been taken, or when
+# anything was added after the list you looked at.
+CLEAR_JS='
+const {PrismaClient,Prisma}=require("@prisma/client");const crypto=require("crypto");const bcrypt=require("bcryptjs");
+const base=new PrismaClient();
+const DO=process.env.MT_DO==="1",WANT=(process.env.MT_EMAIL||"").toLowerCase().split(",").map(s=>s.trim()).filter(Boolean);
+// Every table is in one of these lists; a table in neither is reported, never deleted.
+const CLEAR=["ChangeRequest","Payment","PromoRedemption","WalletTxn","Booking","FunnelEvent","FunnelSession","SavedTraveller","PasswordReset","OtpCode","AlertLog","SearchSnapshot","FareDay","TravelPolicy","User","Company"];
+const KEEP=["Setting","PromoCode","MarkupRule","Counter","Enquiry","AdminAudit","AuthThrottle","SearchRoute"];
+const NAMES={Booking:"bookings",Payment:"payments",User:"logins (customers, company staff and other admins)",Company:"companies",TravelPolicy:"company travel policies",WalletTxn:"company wallet entries",
+  ChangeRequest:"booking change requests",PromoRedemption:"promo code uses",FunnelSession:"visitor journeys (abandoned bookings report)",FunnelEvent:"steps in those journeys",SavedTraveller:"saved travellers",
+  PasswordReset:"password links",OtpCode:"SMS codes",AlertLog:"past desk alerts",SearchSnapshot:"saved search results (new searches make them again)",FareDay:"saved calendar fares (new searches make them again)"};
+const has=n=>Prisma.dmmf.datamodel.models.some(m=>m.name===n);
+const t=(d,n)=>d[n[0].toLowerCase()+n.slice(1)];
+// Names and emails were typed by visitors: no control characters reach the terminal.
+const clean=(s,n=40)=>String(s==null?"-":s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g," ").slice(0,n);
+const day=d=>d.toLocaleDateString("en-GB",{timeZone:"Asia/Kolkata",day:"2-digit",month:"short",year:"numeric"});
+const seeded=e=>/(\.test|@example\.com)$/i.test(e||"")||/^demo@maxtravel\.in$/i.test(e||"");
+const say=s=>console.log(s);const stop=s=>{const e=new Error(s);e.plain=true;throw e};
+const GATEWAY={notIn:["MOCK","WALLET","CREDIT"]};
+
+async function look(d){
+  const admins=await d.user.findMany({where:{role:"ADMIN"},orderBy:{createdAt:"asc"}});
+  let keep=[],problem="";
+  const missing=WANT.filter(w=>!admins.some(a=>a.email.toLowerCase()===w));
+  if(missing.length)problem="there is no admin login "+clean(missing.join(", "),200)+". The ones that exist are listed above.";
+  else if(WANT.length)keep=admins.filter(a=>WANT.includes(a.email.toLowerCase()));
+  else if(admins.length===1)keep=admins;
+  else problem=admins.length?"there are several admin logins. Say which to keep with --admin-email EMAIL (a comma between two). The others are deleted.":"there is no admin login to keep, so you could not sign in afterwards.";
+  if(!problem&&!keep.some(a=>a.active&&a.passwordHash))problem="the admin login to keep is switched off or has no password. Set one first with admin-password.";
+  const real=has("Payment")?await d.payment.findMany({where:{provider:GATEWAY,test:false},include:{booking:{select:{ref:true}}},take:20}):[];
+  if(real.length)problem="real (not test) payments are recorded here, on "+real.map(p=>p.booking.ref).join(", ")+". Those are financial records, so this command will not clear this database.";
+  // A fingerprint of everything a person could have added, to notice anything new since the list was shown.
+  const h=crypto.createHash("sha256");
+  for(const n of ["User","Company","Booking","Payment","WalletTxn","ChangeRequest","SavedTraveller"]){
+    h.update(n);for(const r of await t(d,n).findMany({select:{id:true},orderBy:{id:"asc"}}))h.update(r.id+";");}
+  h.update("keep:"+keep.map(a=>a.id).join(";"));
+  return {admins,keep,problem,print:h.digest("hex")};
+}
+
+// Which rows of a table go: all of them, except what belongs to the admin login that is kept.
+const goes=(n,keepIds)=>n==="User"?{id:{notIn:keepIds}}:n==="PasswordReset"?{userId:{notIn:keepIds}}:{};
+
+async function show(d,s){
+  const keepIds=s.keep.map(a=>a.id);
+  say("  Admin logins:");
+  for(const a of s.admins)say("    "+(keepIds.includes(a.id)?"KEEP    ":s.keep.length?"DELETE  ":"?       ")+clean(a.email,60)+" ("+clean(a.name)+", "+(a.active?"active":"switched off")+")");
+  for(const a of s.keep)for(const p of ["Admin@123","Demo@123","Corp@123"])if(a.passwordHash&&await bcrypt.compare(p,a.passwordHash))say("    WARNING: "+clean(a.email,60)+" still has a demo password that is public on GitHub. Change it: admin-password");
+  say("");say("  Would be deleted:");
+  for(const n of CLEAR){if(!has(n))continue;const c=await t(d,n).count({where:goes(n,keepIds)});if(c)say("    "+String(c).padStart(6)+"  "+NAMES[n]);}
+  const users=await d.user.findMany({where:{id:{notIn:keepIds}},orderBy:{createdAt:"desc"},select:{email:true,name:true,role:true,createdAt:true}});
+  const mine=users.filter(u=>!seeded(u.email));
+  say("");say("  CHECK THESE FOR REAL PEOPLE. Sample accounts: "+(users.length-mine.length)+". Other logins: "+mine.length+(mine.length?"":" (none)"));
+  for(const u of mine.slice(0,200))say("    "+day(u.createdAt)+"  "+clean(u.email,60)+"  "+clean(u.name)+"  "+u.role);
+  if(mine.length>200)say("    ... and "+(mine.length-200)+" more");
+  const books=await d.booking.findMany({orderBy:{createdAt:"desc"},select:{ref:true,product:true,status:true,supplier:true,contactName:true,contactEmail:true,title:true,total:true,createdAt:true,payments:{select:{provider:true,test:true,status:true}}}});
+  const own=books.filter(b=>!seeded(b.contactEmail));
+  say("  Sample bookings: "+(books.length-own.length)+". Other bookings: "+own.length+(own.length?"":" (none)"));
+  for(const b of own.slice(0,200)){
+    const p=b.payments.map(x=>x.provider+" "+x.status+(x.provider==="MOCK"||x.test===true?" (test)":["WALLET","CREDIT"].includes(x.provider)?"":x.test===null?" (test or real not recorded)":" (REAL)")).join(", ")||"no payment";
+    say("    "+day(b.createdAt)+"  "+clean(b.ref,12)+"  "+b.product+" "+b.status+"  "+clean(b.contactName||"no name")+"  "+clean(b.contactEmail,60)+"  Rs "+Math.round(b.total)+"  "+clean(b.supplier,12)+"  "+p);
+  }
+  if(own.length>200)say("    ... and "+(own.length-200)+" more");
+  const unsure=own.flatMap(b=>b.payments).filter(p=>!GATEWAY.notIn.includes(p.provider)&&p.test===null&&["SUCCESS","REFUNDED","CAPTURED_MISMATCH"].includes(p.status)).length;
+  if(unsure)say("    WARNING: for "+unsure+" gateway payment(s) it was not recorded whether they were test or real. Look them up in the gateway dashboard first.");
+  say("");say("  Stays: all Settings and saved keys, the admin login marked KEEP, "+await d.promoCode.count()+" promo codes (their use counts go back to 0), "+await d.markupRule.count({where:{companyId:null}})+" general markup rules,");
+  say("  the record of admin changes, the invoice number counter, and "+(has("Enquiry")?await d.enquiry.count():0)+" tour and visa enquiries (they may be from real visitors).");
+  const cr=await d.markupRule.count({where:{companyId:{not:null}}});if(cr)say("  Also deleted: "+cr+" markup rule(s) made for one of the companies above.");
+  const odd=Prisma.dmmf.datamodel.models.map(m=>m.name).filter(n=>!CLEAR.includes(n)&&!KEEP.includes(n));
+  if(odd.length)say("  WARNING: this script does not know these tables, so they are left alone: "+odd.join(", "));
+}
+
+async function wipe(){
+  await base.$transaction(async d=>{
+    // Nobody can add or change anything here until this is finished; it gives up if it has to wait too long.
+    await d.$executeRawUnsafe("SET LOCAL lock_timeout = \u002715s\u0027");
+    await d.$executeRawUnsafe("LOCK TABLE "+[...CLEAR,"Setting","PromoCode","MarkupRule","Enquiry"].filter(has).map(n=>"\""+n+"\"").join(", ")+" IN SHARE ROW EXCLUSIVE MODE");
+    const s=await look(d);
+    if(s.problem)stop(s.problem);
+    if(s.print!==process.env.MT_PRINT)stop("something was added or removed on the site after the list above was made. Run it again and check the new list.");
+    const keepIds=s.keep.map(a=>a.id);
+    const settings=await d.setting.count({where:{NOT:{key:{startsWith:"corp.signup."}}}});
+    const gone={};
+    await d.user.updateMany({data:{approverId:null,companyId:null}});
+    if(has("Enquiry"))await d.enquiry.updateMany({where:{userId:{notIn:keepIds}},data:{userId:null}});
+    await d.markupRule.deleteMany({where:{companyId:{not:null}}});
+    for(const n of CLEAR)if(has(n))gone[n]=(await t(d,n).deleteMany({where:goes(n,keepIds)})).count;
+    await d.setting.deleteMany({where:{key:{startsWith:"corp.signup."}}});
+    await d.promoCode.updateMany({data:{usedCount:0}});
+    if(has("AdminAudit"))await d.adminAudit.create({data:{actorId:"server",actorEmail:"server script",action:"clear-demo",detail:"Cleared "+gone.Booking+" bookings, "+gone.User+" logins, "+gone.Company+" companies. Kept "+s.keep.map(a=>a.email).join(", ")}});
+    // Read back before anything is final: a surprise here undoes all of it.
+    const left=await d.user.findMany({select:{id:true}});
+    if(left.length!==keepIds.length||!left.every(u=>keepIds.includes(u.id))||await d.booking.count()||await d.payment.count()||await d.company.count()||await d.setting.count()!==settings)stop("the result did not look right.");
+    say("  Deleted: "+gone.Booking+" bookings, "+gone.Payment+" payments, "+gone.User+" logins, "+gone.Company+" companies, "+gone.FunnelSession+" visitor journeys.");
+  },{maxWait:20000,timeout:120000});
+}
+
+(async()=>{
+  if(DO)await wipe();
+  else{const s=await look(base);await show(base,s);say(s.problem?"MT_PROBLEM "+s.problem:"MT_PRINT "+s.print);}
+})().then(()=>base.$disconnect(),async e=>{
+  console.error("  "+(e.plain?e.message:"database error: "+String(e.message).trim().split("\n").pop()));
+  await base.$disconnect();process.exit(1)});
+'
+
+cmd_clear_demo() {
+  need_root; load_state
+  local cid="${PROJECT}-app-1" email="${CLI_ADMIN_EMAIL:-}" out print a saved
+  docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null | grep -q true || die "the new app ($cid) isn't running. Nothing was changed."
+  head1 "Demo data in the new app's database"
+  # The list holds names and emails, so it goes to this screen only, never to a log file.
+  out="$(printf '%s' "$CLEAR_JS" | docker exec -i -e "MT_EMAIL=$email" "$cid" node -)" || die "couldn't read the new app's database. Nothing was changed."
+  printf '%s\n' "$out" | grep -v '^MT_' || true
+  say ""
+  if [[ "$out" == *$'\n'"MT_PROBLEM "* ]]; then
+    bad "$(printf '%s\n' "$out" | sed -n 's/^MT_PROBLEM //p')"
+    say "  Nothing was changed."
+    [[ $DELETE -eq 0 ]] || exit 1
+    return 0
+  fi
+  print="$(printf '%s\n' "$out" | sed -n 's/^MT_PRINT //p')"
+  [[ "$print" =~ ^[0-9a-f]{64}$ ]] || die "the list came back incomplete. Nothing was changed."
+  if [[ $DELETE -eq 0 ]]; then
+    ok "this was only a look; nothing was changed"
+    say "  If every login and booking above is a test, clear them with: sudo bash $0 clear-demo --delete${email:+ --admin-email $email}"
+    return 0
+  fi
+  [[ -r /dev/tty && -w /dev/tty ]] || die "run this in a terminal: it asks you to type DELETE. Nothing was changed."
+  say "  A backup is made first. If any person above is a real customer, press Enter to stop."
+  while read -r -t 0.2 _ </dev/tty 2>/dev/null; do :; done
+  printf '  %s>%s Type DELETE to clear everything listed as deleted: ' "$B" "$N" >/dev/tty
+  read -r a </dev/tty || a=""
+  [[ "$a" == DELETE ]] || die "you didn't type DELETE. Nothing was changed."
+
+  head1 "Backup"
+  cmd_backup
+  # Kept apart from the nightly backups, which are removed after some days.
+  saved="$BACKUP_ROOT/before-clear-demo-$STAMP.dump"
+  cp -p "$BACKUP_FILE" "$saved" && cmp -s "$BACKUP_FILE" "$saved" || die "couldn't keep a copy of the backup. Nothing was deleted."
+  ok "kept until you delete it: $saved"
+
+  head1 "Clearing"
+  printf '%s' "$CLEAR_JS" | docker exec -i -e MT_DO=1 -e "MT_PRINT=$print" -e "MT_EMAIL=$email" "$cid" node - \
+    || die "nothing was deleted: the whole change was undone."
+  ok "demo data cleared; settings and your admin login are still there"
+  local url; url="$(admin_login_url)"; say "  Check that you can still sign in to admin${url:+: $url}"
+  say "  To undo it (this also loses anything added since), run these three lines:"
+  say "    sudo docker stop $cid"
+  say "    sudo cat $saved | sudo docker exec -i ${PROJECT}-db-1 sh -c 'pg_restore --clean --if-exists --single-transaction -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"'"
+  say "    sudo docker start $cid"
 }
 
 # ---------------- New admin password ----------------
@@ -1677,6 +1839,7 @@ main() {
     backup-schedule) start_log; cmd_backup_schedule ;;
     admin-password) cmd_admin_password ;;
     admin-check) cmd_admin_check ;;
+    clear-demo) cmd_clear_demo ;;
     -h|--help|help) usage ;;
     *) usage; exit 2 ;;
   esac
