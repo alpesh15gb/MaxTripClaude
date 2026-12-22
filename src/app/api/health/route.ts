@@ -3,8 +3,16 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { lastRun } from "@/lib/jobs";
+import { modeProblem, paymentMode, supplierIsLive, testPayment } from "@/lib/payments/real-money";
 
 export const dynamic = "force-dynamic";
+
+/** For the deploy script: "open" sells real trips for real money, "test" neither, "closed" sells nothing. */
+function checkout() {
+  const m = paymentMode();
+  if (modeProblem(m)) return "closed";
+  return supplierIsLive() && !testPayment(m) ? "open" : "test";
+}
 
 export async function GET() {
   const t0 = Date.now();
@@ -17,6 +25,7 @@ export async function GET() {
   const body = {
     status: database === "ok" ? "ok" : "down",
     database,
+    checkout: checkout(),
     dbMs: Date.now() - t0,
     jobs: lastRun.at ? { lastRun: lastRun.at.toISOString(), ok: lastRun.ok } : { lastRun: null },
     time: new Date().toISOString(),

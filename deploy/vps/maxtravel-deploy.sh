@@ -16,7 +16,7 @@ umask 077
 
 VERSION="1.0"
 REPO_URL_DEFAULT="https://github.com/alpesh15gb/maxtripclaude.git"
-REF_DEFAULT="claude/project-thread-jeoovb"
+REF_DEFAULT="claude/payment-review-2"
 
 # ---------------------------------------------------------------- options
 MODE="check"
@@ -62,7 +62,7 @@ Options (all optional; the script discovers what it can):
   --base-dir DIR         Where releases live (default /opt/maxtravel)
   --backup-dir DIR       Where backups go (default /var/backups/maxtravel)
   --skip-db-backup       Go on without a database dump (not recommended)
-  --seed-demo            Empty database only: load MaxTravel's demo data (random password, shown once)
+  --seed-demo            Empty database only: load MaxTravel's demo data (a random password is shown once)
   --create-admin EMAIL   Empty database only: create an admin; a random password is shown once
   --keep-new             rollback only: leave the new version running for inspection
 EOF
@@ -111,12 +111,9 @@ die()  { printf '\n%sStopped:%s %s\n' "$R" "$N" "$*" >&2; [[ -n "${LOG_FILE:-}" 
 WARNINGS=(); BLOCKERS=()
 
 start_log() {
-  if [[ $DRY_RUN -eq 1 || "$MODE" == "check" || "$MODE" == "status" ]]; then
-    LOG_FILE="/tmp/maxtravel-deploy-$MODE-$STAMP.log"
-  else
-    mkdir -p "$LOG_DIR"; chmod 700 "$LOG_DIR"
-    LOG_FILE="$LOG_DIR/$MODE-$STAMP.log"
-  fi
+  # Always in a folder only root can write: in /tmp another account could plant a link under this name.
+  mkdir -p "$LOG_DIR"; chmod 700 "$LOG_DIR"
+  LOG_FILE="$LOG_DIR/$MODE-$STAMP.log"
   : >"$LOG_FILE"; chmod 600 "$LOG_FILE"
   exec > >(tee -a "$LOG_FILE") 2>&1
   say "MaxTravel deploy $VERSION  mode=$MODE  dry-run=$DRY_RUN  $(date -Is)"
@@ -141,6 +138,19 @@ run() {
 as_app() {  # run a command as the app user, in the release dir, with a clean login-ish env
   if [[ "$APP_USER" == "$(id -un)" ]]; then (cd "$RELEASE_DIR" && "$@"); else
     sudo -u "$APP_USER" -H env "PATH=$PATH" bash -c 'cd "$0" && exec "$@"' "$RELEASE_DIR" "$@"; fi
+}
+
+# The old folder and the release folder belong to app accounts, which can put links or git settings in them.
+# So root doesn't read, write or run anything in there itself: it is done with that account's own rights.
+as_user() {  # as_user USER COMMAND...
+  local u="$1"; shift
+  if [[ "$u" == "$(id -un)" ]]; then (cd / && "$@"); else (cd / && sudo -u "$u" -H env "PATH=$PATH" "$@"); fi
+}
+owner_of() { local u; u="$(stat -c %U "$1" 2>/dev/null || true)"; [[ -n "$u" && "$u" != UNKNOWN ]] && echo "$u" || echo nobody; }
+# Shows a password on the terminal only, never in the log file.
+show_password() {  # show_password WHAT PASSWORD
+  if { printf '\n  %s%s  password: %s%s\n  Copy it now; it is not saved anywhere. Change it after signing in if you like.\n\n' "$B" "$1" "$2" "$N" >/dev/tty; } 2>/dev/null; then ok "$1: password shown on screen only"
+  else printf '%s\n' "$2" >"$BACKUP_DIR/admin-password.txt"; ok "$1: no terminal, so the password is in $BACKUP_DIR/admin-password.txt (root only). Delete it after use."; fi
 }
 
 # Hide credentials whenever a URL is shown.
@@ -217,6 +227,14 @@ discover_web() {
   [[ -z "$DOMAIN" ]] && DOMAIN="$(awk '{print $1}' <<<"$WEB_NAMES")"
   ok "old site is proxied to port $OLD_PORT in: ${WEB_FILES[*]}"
   ok "site name(s): ${WEB_NAMES:-none set}  https: $([[ $WEB_TLS -eq 1 ]] && echo yes || echo no)"
+  # The app's sign-in limits count visitors by X-Real-IP, so the web server has to set it itself.
+  if [[ "$WEB" == nginx ]]; then
+    grep -qsiE 'proxy_set_header[[:space:]]+X-Real-IP[[:space:]]+\$remote_addr' "${WEB_FILES[@]}" \
+      || warn "nginx doesn't set X-Real-IP for this site, so visitors could get around the sign-in limits. Add next to proxy_pass: proxy_set_header X-Real-IP \$remote_addr;"
+  else
+    grep -qsiE 'header_up[[:space:]]+X-Real-IP[[:space:]]+\{(remote_host|client_ip|http\.request\.remote\.host)\}' "${WEB_FILES[@]}" \
+      || warn "caddy doesn't set X-Real-IP for this site, so visitors could get around the sign-in limits. Add inside reverse_proxy { }: header_up X-Real-IP {remote_host}"
+  fi
 }
 
 discover_old_app() {
@@ -264,13 +282,14 @@ discover_old_app() {
   fi
   if [[ -n "$OLD_DIR" && -d "$OLD_DIR" ]]; then
     ok "folder: $OLD_DIR ($(du -sh --exclude=node_modules --exclude=.next "$OLD_DIR" 2>/dev/null | cut -f1) without node_modules/.next)"
+    local own; own="$(owner_of "$OLD_DIR")"
     if [[ -f "$OLD_DIR/package.json" ]]; then
-      local pn; pn="$(node -e 'try{console.log(require(process.argv[1]).name||"")}catch{}' "$OLD_DIR/package.json" 2>/dev/null || true)"
+      local pn; pn="$(as_user "$own" node -e 'try{console.log(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).name||"").replace(/[^\w@/.-]/g,"").slice(0,80))}catch{}' "$OLD_DIR/package.json" 2>/dev/null || true)"
       [[ "$pn" == "maxtravel" ]] && OLD_IS_MAXTRAVEL=1
       say "     package name: ${pn:-?} $([[ $OLD_IS_MAXTRAVEL -eq 1 ]] && echo '(an earlier MaxTravel build)' || echo '(not MaxTravel; a different app)')"
     fi
     if [[ -d "$OLD_DIR/.git" ]]; then
-      say "     git: $(mask_url "$(git -c safe.directory='*' -C "$OLD_DIR" config --get remote.origin.url 2>/dev/null || echo none)")  branch $(git -c safe.directory='*' -C "$OLD_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null)  commit $(git -c safe.directory='*' -C "$OLD_DIR" log -1 --format='%h %s' 2>/dev/null | cut -c1-70)"
+      say "     git: $(mask_url "$(as_user "$own" git -C "$OLD_DIR" config --get remote.origin.url 2>/dev/null || echo none)")  branch $(as_user "$own" git -C "$OLD_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || true)  commit $(as_user "$own" git -C "$OLD_DIR" log -1 --format='%h %s' 2>/dev/null | cut -c1-70 || true)"
     fi
   else
     warn "couldn't find the old version's folder; pass --old-dir if it has env files to reuse"
@@ -285,7 +304,7 @@ pm2_as() {  # pm2_as USER args...
 
 # Read KEY=VALUE lines (dotenv style) into ENVV, later files win. Values are never printed.
 read_env_file() {
-  local f="$1" line k v
+  local f="$1" reader="$2" line k v  # reader: the account whose rights are used to open the file
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
     [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=(.*)$ ]] || continue
@@ -295,7 +314,7 @@ read_env_file() {
     elif [[ "$v" =~ ^\'(.*)\'([[:space:]]*#.*)?$ ]]; then v="${BASH_REMATCH[1]}"
     else v="$(sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//' <<<"$v")"; fi
     ENVV["$k"]="$v"
-  done <"$f"
+  done < <(as_user "$reader" cat -- "$f")
 }
 
 discover_env() {
@@ -305,14 +324,23 @@ discover_env() {
   elif [[ -n "$OLD_DIR" ]]; then
     for n in .env .env.production .env.local .env.production.local; do [[ -f "$OLD_DIR/$n" ]] && files+=("$OLD_DIR/$n"); done
   fi
-  for f in "${files[@]}"; do read_env_file "$f"; ENV_SOURCES+=("$f"); done
+  # A file found in the old folder is read with the old app's own rights: it may be a link to another app's
+  # settings. Only a file named with --env-file is read as root.
+  local reader; reader="$(id -un)"
+  [[ -z "$ENV_FILE" && -n "$OLD_DIR" ]] && reader="${OLD_USER:-$(owner_of "$OLD_DIR")}"
+  for f in "${files[@]}"; do
+    if as_user "$reader" test -r "$f"; then read_env_file "$f" "$reader"; ENV_SOURCES+=("$f")
+    else warn "$f can't be read by $reader (the old app's user), so it is left out; name it with --env-file if it should be used"; fi
+  done
   # The running process may get settings from PM2 or systemd instead of a file; those win, as in Next.js.
-  local example_keys="DATABASE_URL APP_URL AUTH_SECRET SUPPLIER_MODE TRIPJACK_BASE_URL TRIPJACK_API_KEY TRIPJACK_CABS_BASE_URL TRIPJACK_CABS_API_KEY TRIPJACK_CABS_AGENT_ID TRIPJACK_CABS_AGENT_EMAIL TRIPJACK_CABS_AGENT_PHONE PAYMENT_MODE PAYGLOCAL_BASE_URL PAYGLOCAL_MERCHANT_ID PAYGLOCAL_PRIVATE_KID PAYGLOCAL_PUBLIC_KID PAYGLOCAL_PRIVATE_KEY_PATH PAYGLOCAL_PUBLIC_KEY_PATH PAYGLOCAL_PRIVATE_KEY_PEM PAYGLOCAL_PUBLIC_KEY_PEM SMTP_URL MAIL_FROM DIRECT_URL"
+  local example_keys="DATABASE_URL APP_URL AUTH_SECRET SUPPLIER_MODE TRIPJACK_BASE_URL TRIPJACK_API_KEY TRIPJACK_PAY_USER_ID TRIPJACK_HOTEL_BASE_URL TRIPJACK_HOTEL_BOOKER_URL TRIPJACK_CABS_BASE_URL TRIPJACK_CABS_AGENT_EMAIL TRIPJACK_CABS_AGENT_PHONE PAYMENT_MODE RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET KEYS_ENCRYPTION_KEY PAYGLOCAL_BASE_URL PAYGLOCAL_MERCHANT_ID PAYGLOCAL_PRIVATE_KID PAYGLOCAL_PUBLIC_KID PAYGLOCAL_PRIVATE_KEY_PATH PAYGLOCAL_PUBLIC_KEY_PATH PAYGLOCAL_PRIVATE_KEY_PEM PAYGLOCAL_PUBLIC_KEY_PEM SMTP_URL MAIL_FROM DIRECT_URL"
+  # Every other setting the app reads, so nothing that was set for the old process is lost without a word.
+  local app_keys='^(TRIPJACK|TRIPSAFE|RAZORPAY|PAYGLOCAL|SEARCH|SELLER|GRIEVANCE|MSG91|WHATSAPP|GOOGLE|ALERT|FLIGHT|HOTEL)_[A-Z0-9_]+$|^(KEYS_ENCRYPTION_KEY|ADMIN_2FA|OTP_LOGIN|SMS_PROVIDER|JOBS|JOBS_EVERY_SECONDS|WALLET_ALERT_BELOW|ENQUIRY_NOTIFY_EMAIL|GA_MEASUREMENT_ID|LEGAL_PAGES_APPROVED|AIRLINE_LOGO_URL|LOGO_CACHE_DIR|PHOTO_CACHE_DIR|MAXTRAVEL_CACHE_DIR)$'
   if [[ -n "$OLD_PID" && -r /proc/$OLD_PID/environ ]]; then
     local n=0 k v
     while IFS= read -r -d '' kv; do
       k="${kv%%=*}"; v="${kv#*=}"
-      if [[ " $example_keys " == *" $k "* || "$k" == *DATABASE_URL* || -n "${ENVV[$k]+x}" ]]; then ENVV["$k"]="$v"; n=$((n + 1)); fi
+      if [[ " $example_keys " == *" $k "* || "$k" == *DATABASE_URL* || "$k" =~ $app_keys || -n "${ENVV[$k]+x}" ]]; then ENVV["$k"]="$v"; n=$((n + 1)); fi
     done </proc/"$OLD_PID"/environ
     [[ $n -gt 0 ]] && ENV_SOURCES+=("running process ($n settings)")
   fi
@@ -343,14 +371,14 @@ discover_db() {
       DB_TARGET="$(sed -E 's#^[a-z]+://([^@]*@)?([^/?]+)/?([^?]*).*#\2/\3#' <<<"$DB_URL")"
       ok "Postgres at $DB_TARGET (from $key)"
       if have psql; then
-        local pgurl; pgurl="$(libpq_url "$DB_URL")"
-        local ver; ver="$(psql "$pgurl" -XAtqc 'show server_version' 2>/dev/null || true)"
+        local pgurl; pg_login "$DB_URL"; pgurl="$PG_URL"
+        local ver; ver="$(with_pg psql "$pgurl" -XAtqc 'show server_version' 2>/dev/null || true)"
         if [[ -z "$ver" ]]; then bad "can't connect to the database with psql"; return; fi
         ok "server version $ver; pg_dump $(pg_dump --version 2>/dev/null | awk '{print $3}' || echo missing)"
         local schema; schema="$(sed -nE 's/.*[?&]schema=([^&]+).*/\1/p' <<<"$DB_URL")"; schema="${schema:-public}"
-        local tables; tables="$(psql "$pgurl" -XAtqc "select count(*) from information_schema.tables where table_schema='$schema' and table_name<>'_prisma_migrations'" 2>/dev/null || echo "?")"
-        if psql "$pgurl" -XAtqc "select 1 from information_schema.tables where table_schema='$schema' and table_name='User'" 2>/dev/null | grep -q 1; then
-          DB_USERS="$(psql "$pgurl" -XAtqc "select count(*) from \"$schema\".\"User\"" 2>/dev/null || echo "?")"
+        local tables; tables="$(with_pg psql "$pgurl" -XAtqc "select count(*) from information_schema.tables where table_schema='$schema' and table_name<>'_prisma_migrations'" 2>/dev/null || echo "?")"
+        if with_pg psql "$pgurl" -XAtqc "select 1 from information_schema.tables where table_schema='$schema' and table_name='User'" 2>/dev/null | grep -q 1; then
+          DB_USERS="$(with_pg psql "$pgurl" -XAtqc "select count(*) from \"$schema\".\"User\"" 2>/dev/null || echo "?")"
         else DB_USERS=0; fi
         say "     schema '$schema': $tables tables, MaxTravel users: $DB_USERS"
       else warn "psql is not installed, so I can't look inside the database (apt install postgresql-client)"; fi
@@ -379,6 +407,17 @@ libpq_url() {
   done
   echo "$base${out:+?$out}"
 }
+# Splits the password off, because other accounts can read a program's arguments: PG_URL has none, and
+# with_pg hands it over in the environment.
+PG_URL=""; PG_PW=""
+pg_login() {
+  PG_URL="$(libpq_url "$1")"; PG_PW=""
+  if [[ "$PG_URL" =~ ^([a-z]+://[^/@:]*):([^/]*)@(.*)$ ]]; then
+    PG_URL="${BASH_REMATCH[1]}@${BASH_REMATCH[3]}"
+    local pw="${BASH_REMATCH[2]//\\/\\\\}"; printf -v PG_PW '%b' "${pw//%/\\x}"
+  fi
+}
+with_pg() { if [[ -n "$PG_PW" ]]; then PGPASSWORD="$PG_PW" "$@"; else "$@"; fi; }
 
 discover_host() {
   head1 "Server"
@@ -478,6 +517,8 @@ Type=simple
 User=$APP_USER
 WorkingDirectory=$RELEASE_DIR
 Environment=NODE_ENV=production
+NoNewPrivileges=yes
+PrivateTmp=yes
 ExecStart=$node_bin $RELEASE_DIR/node_modules/next/dist/bin/next start -p $NEW_PORT -H 127.0.0.1
 Restart=always
 RestartSec=3
@@ -504,7 +545,7 @@ stop_proc() {  # stop_proc KIND ID USER
     pm2) run pm2_as "$user" stop "$id"; run pm2_as "$user" save ;;
     systemd) run systemctl stop "$id"; run systemctl disable "$id" ;;
     docker) run docker stop "$id"; run docker update --restart=no "$id" ;;
-    nohup) [[ -f "$id" ]] && run kill "$(cat "$id")" ;;
+    nohup) [[ -f "$id" ]] && run as_user "$user" kill "$(as_user "$user" cat -- "$id" | tr -dc 0-9)" ;;
     process) run kill "$id" ;;
     *) warn "don't know how to stop '$kind $id'; stop it yourself" ;;
   esac
@@ -532,6 +573,9 @@ health_check() {  # health_check PORT
   done
   return $fails
 }
+# What checkout does in the new version (it also knows the keys saved in admin Settings): open = real trips
+# and real payments, test = neither is real, closed = the two don't match, so the app refuses checkout.
+checkout_state() { curl -s --max-time 30 "http://127.0.0.1:$1/api/health" | grep -oE '"checkout":"[a-z]+"' | cut -d'"' -f4 || true; }
 
 # ---------------------------------------------------------------- cutover
 write_release_env() {
@@ -551,8 +595,7 @@ write_release_env() {
   [[ $DRY_RUN -eq 1 ]] && { say "  [dry-run] would write $f with: $(printf '%s\n' "${!ENVV[@]}" | sort | xargs echo)"; return; }
   { echo "# Written by maxtravel-deploy.sh $STAMP from: ${ENV_SOURCES[*]:-none}"
     for k in $(printf '%s\n' "${!ENVV[@]}" | sort); do v="${ENVV[$k]}"; v="${v//\\/\\\\}"; v="${v//\"/\\\"}"; printf '%s="%s"\n' "$k" "$v"; done
-  } >"$f"
-  chown "$APP_USER" "$f"; chmod 600 "$f"
+  } | as_app sh -c 'umask 077; rm -f .env; cat >.env' || die "couldn't write the settings file as $APP_USER. Old version untouched."
   ok "wrote $f ($(printf '%s\n' "${!ENVV[@]}" | wc -l) settings, values not shown)"
 }
 
@@ -562,22 +605,24 @@ prepare_schema() {
     SCHEMA="prisma/postgres/schema.prisma"
     local direct=""; [[ -n "${ENVV[DIRECT_URL]:-}" ]] && direct=$'\n  directUrl = env("DIRECT_URL")'
     [[ $DRY_RUN -eq 1 ]] && { say "  [dry-run] would derive $SCHEMA (provider postgresql)"; return; }
-    as_app mkdir -p prisma/postgres
-    perl -0pe 's/datasource db \{[^}]*\}/datasource db {\n  provider  = "postgresql"\n  url       = env("DATABASE_URL")'"${direct//$'\n'/\\n}"'\n}/' \
-      "$RELEASE_DIR/prisma/schema.prisma" >"$RELEASE_DIR/$SCHEMA"
-    chown "$APP_USER" "$RELEASE_DIR/$SCHEMA"
+    as_app sh -c 'mkdir -p prisma/postgres && perl -0pe "$1" prisma/schema.prisma >"$2"' sh \
+      's/datasource db \{[^}]*\}/datasource db {\n  provider  = "postgresql"\n  url       = env("DATABASE_URL")'"${direct//$'\n'/\\n}"'\n}/' "$SCHEMA" \
+      || die "couldn't prepare the Postgres schema. Old version untouched."
   fi
 }
 
 # SQLite rewrites whole tables for some changes, so instead of reading the SQL, try it on a copy
 # and list every existing table or column that would disappear, or table that would lose rows.
 sqlite_loss_check() {
-  local sqlf="$1" tmp; tmp="$(mktemp -d)"; chmod 755 "$tmp"
-  [[ -f "$DB_TARGET" ]] || { rm -rf "$tmp"; return 0; }
+  local sqlf="$1" tmp
+  [[ -f "$DB_TARGET" ]] || return 0
+  # The app account makes the copies itself, so the file it reads is one it could read anyway.
+  tmp="$(as_app mktemp -d)" || { echo "couldn't make a test copy of the database"; return 0; }
   have python3 || { echo "python3 is needed to check SQLite changes safely"; rm -rf "$tmp"; return 0; }
-  cp "$DB_TARGET" "$tmp/before.db"; cp "$DB_TARGET" "$tmp/after.db"; cp "$sqlf" "$tmp/change.sql"; chown -R "$APP_USER" "$tmp"
+  as_app sh -c 'cp -- "$1" "$2/before.db" && cp -- "$1" "$2/after.db" && cat >"$2/change.sql"' sh "$DB_TARGET" "$tmp" <"$sqlf" \
+    || { echo "$APP_USER couldn't copy the database for a test"; as_app rm -rf "$tmp"; return 0; }
   as_app npx prisma db execute --url "file:$tmp/after.db" --file "$tmp/change.sql" >/dev/null 2>&1 || { echo "the change failed on a test copy of the database"; rm -rf "$tmp"; return 0; }
-  python3 - "$tmp/before.db" "$tmp/after.db" <<'PY'
+  as_app python3 -I - "$tmp/before.db" "$tmp/after.db" <<'PY' || echo "the test copy of the database couldn't be compared"
 import sqlite3, sys
 def shape(p):
     c = sqlite3.connect(p); out = {}
@@ -604,7 +649,8 @@ do_backup() {
     else
       local schema; schema="$(sed -nE 's/.*[?&]schema=([^&]+).*/\1/p' <<<"$DB_URL")"
       say "  \$ pg_dump -Fc ${schema:+-n $schema} $(mask_url "$DB_URL")"
-      pg_dump -Fc --no-owner ${schema:+-n "$schema"} -f "$BACKUP_DIR/database.dump" "$(libpq_url "$DB_URL")" || die "database dump failed; nothing else was changed."
+      pg_login "$DB_URL"
+      with_pg pg_dump -Fc --no-owner ${schema:+-n "$schema"} -f "$BACKUP_DIR/database.dump" "$PG_URL" || die "database dump failed; nothing else was changed."
       ok "database.dump ($(du -h "$BACKUP_DIR/database.dump" | cut -f1)); check: $(pg_restore -l "$BACKUP_DIR/database.dump" | grep -c 'TABLE DATA' || true) tables of data"
     fi
   elif [[ "$DB_KIND" == "sqlite" && -f "$DB_TARGET" ]]; then
@@ -635,7 +681,7 @@ EOF
 
 cmd_cutover() {
   need_root
-  exec 9>/var/lock/maxtravel-deploy.lock; flock -n 9 || die "another run of this script is in progress."
+  exec 9>"$LOG_DIR/deploy.lock"; flock -n 9 || die "another run of this script is in progress."
   discover_all
   if [[ ${#BLOCKERS[@]} -gt 0 ]]; then report_check; die "fix the items above first. Nothing was changed."; fi
   RELEASE_DIR="$BASE_DIR/releases/$STAMP"
@@ -651,8 +697,10 @@ cmd_cutover() {
     elif [[ "$SOURCE" == *.zip ]]; then local t; t="$(mktemp -d)"; run unzip -q "$SOURCE" -d "$t"; local top; top="$(find "$t" -name package.json -not -path '*/node_modules/*' -printf '%h\n' | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)"; run mv "$top" "$RELEASE_DIR"
     else run mkdir -p "$RELEASE_DIR"; run tar -xzf "$SOURCE" -C "$RELEASE_DIR" --strip-components=1; fi
     [[ -f "$RELEASE_DIR/package.json" && -f "$RELEASE_DIR/prisma/schema.prisma" ]] || die "$RELEASE_DIR doesn't look like MaxTravel (no package.json or prisma/schema.prisma)."
-    chown -R "$APP_USER" "$RELEASE_DIR"
-    ok "code ready: $( [[ -d $RELEASE_DIR/.git ]] && git -c safe.directory='*' -C "$RELEASE_DIR" log -1 --format='%h %s' || echo "$SOURCE")"
+    # Read before the folder is handed over; after that its git settings are the app account's.
+    local code_desc="$SOURCE"; [[ -z "$SOURCE" ]] && code_desc="$REF at $(git -C "$RELEASE_DIR" log -1 --format='%h %s' | cut -c1-70)"
+    chown -hR "$APP_USER" "$RELEASE_DIR"
+    ok "code ready: $code_desc"
   fi
   write_release_env
 
@@ -688,10 +736,8 @@ cmd_cutover() {
       fi
       confirm "Apply exactly these additive changes to the database (the old version keeps working)?" || die "stopped before changing the database. Old version untouched."
       # Apply the very SQL that was shown and checked (not a fresh diff), in one transaction on Postgres.
-      local applyf="$RELEASE_DIR/.schema-change.sql"
-      if [[ "$DB_KIND" == "postgres" ]]; then { echo "BEGIN;"; cat "$sqlf"; echo "COMMIT;"; } >"$applyf"; else cp "$sqlf" "$applyf"; fi
-      chown "$APP_USER" "$applyf"
-      as_app npx prisma db execute --schema "$SCHEMA" --file "$applyf" || die "the database change failed (message above); on Postgres it was rolled back as a whole. Old version untouched."
+      { [[ "$DB_KIND" != postgres ]] || echo "BEGIN;"; cat "$sqlf"; [[ "$DB_KIND" != postgres ]] || echo "COMMIT;"; } \
+        | as_app npx prisma db execute --schema "$SCHEMA" --stdin || die "the database change failed (message above); on Postgres it was rolled back as a whole. Old version untouched."
       local left; left="$(as_app npx prisma migrate diff --from-schema-datasource "$SCHEMA" --to-schema-datamodel "$SCHEMA" --script 2>/dev/null | grep -cE '^(CREATE|ALTER|DROP)' || true)"
       [[ "$left" == 0 ]] || die "after the change the database still differs from the new schema ($left statements). Old version untouched; nothing was switched."
       ok "database updated"
@@ -699,15 +745,18 @@ cmd_cutover() {
     # Empty database: never seed silently (the demo data has well-known passwords).
     local users; users="$(as_app node -e 'const {PrismaClient}=require("@prisma/client");const d=new PrismaClient();d.user.count().then(n=>{console.log(n);return d.$disconnect()}).catch(()=>console.log("?"))')"
     if [[ "$users" == 0 ]]; then
+      # Passwords go in on standard input: sudo logs the arguments of what it runs, and ps shows them.
+      local pw; pw="$(head -c 32 /dev/urandom | base64 | tr -d '\n/+=' | cut -c1-24)"
       if [[ $SEED_DEMO -eq 1 ]]; then
-        confirm "Load MaxTravel's demo data into this empty database (the demo logins get a random password, shown once below)?" && as_app env NODE_ENV=production ALLOW_SEED=true npx tsx prisma/seed.ts
+        if confirm "Load MaxTravel's demo data into this empty database (the demo logins get a random password, shown once below)?"; then
+          printf '%s\n' "$pw" | as_app sh -c 'IFS= read -r SEED_PASSWORD; export SEED_PASSWORD; NODE_ENV=production ALLOW_SEED=true exec npx tsx prisma/seed.ts' || die "loading the demo data failed. Old version untouched."
+          show_password "Demo logins" "$pw"
+        fi
       elif [[ -n "$CREATE_ADMIN" ]]; then
-        local pw; pw="$(head -c 24 /dev/urandom | base64 | tr -d '\n/+=' | cut -c1-20)"
-        as_app env ADMIN_EMAIL="$CREATE_ADMIN" ADMIN_PW="$pw" node -e 'const {PrismaClient}=require("@prisma/client");const b=require("bcryptjs");const d=new PrismaClient();
-          b.hash(process.env.ADMIN_PW,10).then(h=>d.user.create({data:{email:process.env.ADMIN_EMAIL,name:"Admin",role:"ADMIN",passwordHash:h}})).then(()=>d.$disconnect())'
-        # Shown on the terminal only, never in the log file.
-        if { printf '\n  %sAdmin created: %s  password: %s%s\n  Copy it now; it is not saved anywhere. Change it after signing in if you like.\n\n' "$B" "$CREATE_ADMIN" "$pw" "$N" >/dev/tty; } 2>/dev/null; then ok "admin $CREATE_ADMIN created; password shown on screen only"
-        else printf '%s\n' "$pw" >"$BACKUP_DIR/admin-password.txt"; ok "admin $CREATE_ADMIN created; no terminal, so the password is in $BACKUP_DIR/admin-password.txt (root only). Delete it after use."; fi
+        printf '%s' "$pw" | as_app env ADMIN_EMAIL="$CREATE_ADMIN" node -e 'const {PrismaClient}=require("@prisma/client");const b=require("bcryptjs");const d=new PrismaClient();
+          const pw=require("fs").readFileSync(0,"utf8");if(pw.length<12)throw new Error("no password");
+          b.hash(pw,12).then(h=>d.user.create({data:{email:process.env.ADMIN_EMAIL.trim().toLowerCase(),name:"Admin",role:"ADMIN",passwordHash:h}})).then(()=>d.$disconnect())' || die "creating the admin login failed. Old version untouched."
+        show_password "Admin $CREATE_ADMIN" "$pw"
       else
         warn "the database has no users, so nobody can sign in to /admin yet. Rerun with --create-admin you@example.com, or --seed-demo for demo data."
       fi
@@ -730,6 +779,13 @@ cmd_cutover() {
       discard_new
       die "the new version failed the checks above, so I stopped it. The site never left the old version."
     fi
+    case "$(checkout_state "$NEW_PORT")" in
+      open) ok "checkout: real trips, real payments" ;;
+      test) warn "bookings or payments in the new version are test ones, so customers can't buy real trips on it"
+        confirm "Go on with test bookings and payments?" || { discard_new; die "stopped. The site never left the old version."; } ;;
+      *) discard_new
+        die "checkout is closed in the new version: TripJack and the payment gateway don't match (one real, one test), or a saved payment key can't be read (is KEYS_ENCRYPTION_KEY the same as before?). I stopped it; the site never left the old version." ;;
+    esac
     if [[ "$PM_CHOICE" == pm2 ]]; then pm2_as "$APP_USER" save >/dev/null 2>&1 || true; fi
   fi
   # Record everything rollback/finalize need before touching the web server.
@@ -824,11 +880,12 @@ cmd_status() {
 }
 
 # ---------------------------------------------------------------- main
+need_root
 start_log
 case "$MODE" in
-  check) need_root; discover_all; report_check ;;
+  check) discover_all; report_check ;;
   cutover) cmd_cutover ;;
   rollback) cmd_rollback ;;
   finalize) cmd_finalize ;;
-  status) need_root; cmd_status ;;
+  status) cmd_status ;;
 esac

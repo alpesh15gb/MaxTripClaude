@@ -2,7 +2,6 @@
    ~90 historical bookings and abandoned shopping journeys so every screen has realistic content. */
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
-import { randomBytes } from "node:crypto";
 import { mockFlights } from "../src/lib/providers/mock/flights";
 import { mockHotels } from "../src/lib/providers/mock/hotels";
 import { mockCabs } from "../src/lib/providers/mock/cabs-insurance";
@@ -19,17 +18,24 @@ const ref = () => "MT" + Array.from({ length: 8 }, () => REF[Math.floor(r() * RE
 const FIRST = ["Aarav", "Vivaan", "Aditya", "Ananya", "Diya", "Ishaan", "Kabir", "Meera", "Riya", "Rohan", "Saanvi", "Arjun", "Neha", "Karan", "Pooja", "Siddharth", "Tanvi", "Varun", "Zara", "Nikhil"];
 const LAST = ["Sharma", "Patel", "Iyer", "Reddy", "Nair", "Gupta", "Mehta", "Kapoor", "Singh", "Das", "Joshi", "Rao", "Banerjee", "Menon", "Shah"];
 
-// The demo passwords are in the README of a public repository. They are only used for local development;
-// on a production server every demo login gets SEED_PASSWORD, or a random one printed once below.
-const LIVE = process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
-const generated = process.env.SEED_PASSWORD || randomBytes(15).toString("base64url");
+// The demo passwords are in the README of a public repository, so they are only used with a local SQLite
+// file (or with SEED_DEMO_PASSWORDS=1). Any other database counts as live, whatever NODE_ENV says: it needs
+// SEED_PASSWORD, which is never printed.
+const LOCAL = (process.env.DATABASE_URL ?? "file:").startsWith("file:") || process.env.SEED_DEMO_PASSWORDS === "1";
+const LIVE = !LOCAL || process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
+const generated = process.env.SEED_PASSWORD ?? "";
 const demoPassword = (published: string) => (LIVE ? generated : published);
 
 /** This script deletes everything before it loads the demo data, so a live site has to insist. */
 async function refuseOnLive() {
-  if (!LIVE) return;
+  if (!LIVE) {
+    // Demo data may be loaded again over demo data, but not over accounts somebody made.
+    const others = await db.user.count({ where: { NOT: [{ email: { endsWith: "@maxtravel.in" } }, { email: { endsWith: ".test" } }, { email: { endsWith: "@example.com" } }] } });
+    if (others > 0 && process.env.FORCE_SEED !== "1") throw new Error(`Not seeding: this database has ${others} accounts that aren't demo data, and the seed would delete everything in it. Set FORCE_SEED=1 to wipe it.`);
+    return;
+  }
   if (process.env.ALLOW_SEED !== "true") throw new Error("Not seeding: this is a production environment. The seed deletes all data and creates demo logins. Set ALLOW_SEED=true if that is really what you want.");
-  if (process.env.SEED_PASSWORD && process.env.SEED_PASSWORD.length < 12) throw new Error("SEED_PASSWORD must be at least 12 characters.");
+  if (generated.length < 12) throw new Error("Set SEED_PASSWORD to a password of at least 12 characters for the demo logins. It is not printed, because build logs are kept.");
   const users = await db.user.count();
   if (users > 0 && process.env.FORCE_SEED !== "1") throw new Error(`Not seeding: this database already has ${users} users, and the seed would delete everything in it. Set FORCE_SEED=1 as well to wipe it.`);
 }
@@ -363,7 +369,7 @@ async function main() {
   console.log("  Admin:     admin@maxtravel.in / " + (LIVE ? "(password below)" : "Admin@123"));
   console.log("  Customer:  demo@maxtravel.in / " + (LIVE ? "(password below)" : "Demo@123"));
   console.log("  Corporate: travel@acme.test / " + (LIVE ? "(password below)" : "Corp@123") + " (admin), manager@acme.test (approver), employee@acme.test (traveller)");
-  if (LIVE) console.log(process.env.SEED_PASSWORD ? "  Password for all of them: the SEED_PASSWORD you set." : `  Password for all of them, shown only now: ${generated}`);
+  if (LIVE) console.log("  Password for all of them: the SEED_PASSWORD you set.");
 }
 
 main()

@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { computeTotal, markupFor, pickRule, ruleMatches, type PricingContext } from "@/lib/pricing/engine";
 import { getSettings } from "@/lib/pricing";
 import { isDomestic } from "@/lib/providers/mock/data";
+import { audit, saveSettings } from "../audit";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 import { FEE_KEYS } from "../constants";
 
@@ -44,7 +45,7 @@ const RuleSchema = z
 export async function saveRuleAction(_p: FormState, fd: FormData): Promise<FormState> {
   const id = String(fd.get("id") ?? "");
   try {
-    await assertAdmin();
+    const admin = await assertAdmin();
     const r = RuleSchema.safeParse({
       name: fd.get("name") ?? "",
       product: fd.get("product"),
@@ -91,8 +92,12 @@ export async function saveRuleAction(_p: FormState, fd: FormData): Promise<FormS
       priority: v.priority,
       active: v.active,
     };
-    if (id) await db.markupRule.update({ where: { id }, data });
-    else await db.markupRule.create({ data });
+    await db.$transaction(async (tx) => {
+      const old = id ? await tx.markupRule.findUniqueOrThrow({ where: { id } }) : null;
+      if (id) await tx.markupRule.update({ where: { id }, data });
+      else await tx.markupRule.create({ data });
+      await audit(tx, admin, id ? "markup-edit" : "markup-add", `Rule "${v.name}"`, old, data);
+    });
     refreshAdmin("/admin/markups");
   } catch (e) {
     return { ok: false, message: errMsg(e) };
@@ -102,8 +107,13 @@ export async function saveRuleAction(_p: FormState, fd: FormData): Promise<FormS
 
 export async function toggleRuleAction(_p: R, fd: FormData): Promise<R> {
   try {
-    await assertAdmin();
-    const r = await db.markupRule.update({ where: { id: String(fd.get("id")) }, data: { active: fd.get("active") === "1" } });
+    const admin = await assertAdmin();
+    const active = fd.get("active") === "1";
+    const r = await db.$transaction(async (tx) => {
+      const row = await tx.markupRule.update({ where: { id: String(fd.get("id")) }, data: { active } });
+      await audit(tx, admin, "markup-switch", `Rule "${row.name}"`, null, { active });
+      return row;
+    });
     refreshAdmin("/admin/markups");
     return { ok: true, message: `“${r.name}” is now ${r.active ? "active" : "off"}.` };
   } catch (e) {
@@ -113,8 +123,12 @@ export async function toggleRuleAction(_p: R, fd: FormData): Promise<R> {
 
 export async function deleteRuleAction(_p: R, fd: FormData): Promise<R> {
   try {
-    await assertAdmin();
-    const r = await db.markupRule.delete({ where: { id: String(fd.get("id")) } });
+    const admin = await assertAdmin();
+    const r = await db.$transaction(async (tx) => {
+      const row = await tx.markupRule.delete({ where: { id: String(fd.get("id")) } });
+      await audit(tx, admin, "markup-delete", `Rule "${row.name}"`, row, null);
+      return row;
+    });
     refreshAdmin("/admin/markups");
     if (!fd.get("back")) return { ok: true, message: `“${r.name}” deleted.` };
   } catch (e) {
@@ -125,7 +139,7 @@ export async function deleteRuleAction(_p: R, fd: FormData): Promise<R> {
 
 export async function saveFeesAction(_p: FormState, fd: FormData): Promise<FormState> {
   try {
-    await assertAdmin();
+    const admin = await assertAdmin();
     const errors: Record<string, string> = {};
     const updates: [string, string][] = [];
     for (const { key } of FEE_KEYS) {
@@ -137,7 +151,7 @@ export async function saveFeesAction(_p: FormState, fd: FormData): Promise<FormS
     if (gst == null || !Number.isFinite(gst) || gst < 0 || gst > 28) errors["gst.rate"] = "0 – 28%";
     else updates.push(["gst.rate", String(gst)]);
     if (Object.keys(errors).length) return { ok: false, message: "Please fix the highlighted fees.", errors };
-    await db.$transaction(updates.map(([key, value]) => db.setting.upsert({ where: { key }, create: { key, value }, update: { value } })));
+    await db.$transaction((tx) => saveSettings(tx, admin, "fees", "Fees and GST", Object.fromEntries(updates)));
     refreshAdmin("/admin/markups", "/admin/settings");
     return { ok: true, message: "Fees & GST saved. New prices apply to bookings started from now." };
   } catch (e) {

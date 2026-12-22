@@ -24,8 +24,8 @@
     "clsx": "^2.1.1",
     "jose": "^6.3.1",
     "lucide-react": "^1.89.0",
-    "next": "^15.5.29",
-    "nodemailer": "^6.10.1",
+    "next": "^15.5.31",
+    "nodemailer": "^10.6.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
@@ -35,7 +35,6 @@
     "@tailwindcss/postcss": "^4.3.5",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^26.6.12",
-    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "postcss": "^8.5.34",
@@ -44,5 +43,8 @@
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "postcss": "$postcss"
   }
 }

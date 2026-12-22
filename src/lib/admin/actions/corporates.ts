@@ -2,6 +2,7 @@
 import { db } from "@/lib/db";
 import { emailEnabled } from "@/lib/email";
 import { money } from "@/lib/format";
+import { audit } from "../audit";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 
 type R = { ok: boolean; message?: string } | null;
@@ -11,14 +12,18 @@ const amount = (v: FormDataEntryValue | null) => Number(String(v ?? "").replace(
 
 export async function setCompanyStatusAction(_p: R, fd: FormData): Promise<R> {
   try {
-    await assertAdmin();
+    const admin = await assertAdmin();
     const id = String(fd.get("id"));
     const status = String(fd.get("status"));
     if (!["ACTIVE", "SUSPENDED", "PENDING"].includes(status)) return { ok: false, message: "Unknown status." };
     if (status === "ACTIVE" && emailEnabled() && !(await db.user.count({ where: { companyId: id, role: "CORP_ADMIN", active: true, emailPending: false } }))) {
       return { ok: false, message: "Nobody has confirmed the work email of this registration yet. Their travel admin has to open the link we emailed first (or ask for a new one with 'Forgot your password')." };
     }
-    const c = await db.company.update({ where: { id }, data: { status } });
+    const c = await db.$transaction(async (tx) => {
+      const old = await tx.company.findUniqueOrThrow({ where: { id } });
+      await audit(tx, admin, "company-status", `${old.name} (${id})`, { status: old.status }, { status });
+      return tx.company.update({ where: { id }, data: { status } });
+    });
     refreshAdmin(`/admin/corporates/${id}`, "/admin/corporates");
     return { ok: true, message: status === "ACTIVE" ? `${c.name} is approved — their team can book now.` : status === "SUSPENDED" ? `${c.name} is suspended. Nobody there can make new bookings.` : `${c.name} moved back to pending.` };
   } catch (e) {
@@ -28,7 +33,7 @@ export async function setCompanyStatusAction(_p: R, fd: FormData): Promise<R> {
 
 export async function saveBillingAction(_p: FormState, fd: FormData): Promise<FormState> {
   try {
-    await assertAdmin();
+    const admin = await assertAdmin();
     const id = String(fd.get("id"));
     const billingMode = String(fd.get("billingMode"));
     if (!["WALLET", "CREDIT", "CARD"].includes(billingMode)) return { ok: false, errors: { billingMode: "Pick a billing mode" } };
@@ -37,7 +42,10 @@ export async function saveBillingAction(_p: FormState, fd: FormData): Promise<Fo
     const c = await db.company.findUnique({ where: { id } });
     if (!c) return { ok: false, message: "Company not found." };
     if (billingMode === "CREDIT" && limit < c.creditUsed) return { ok: false, errors: { creditLimit: `Can't be below the ${money(c.creditUsed)} already used` } };
-    await db.company.update({ where: { id }, data: { billingMode, creditLimit: limit } });
+    await db.$transaction(async (tx) => {
+      await tx.company.update({ where: { id }, data: { billingMode, creditLimit: limit } });
+      await audit(tx, admin, "company-billing", `${c.name} (${id})`, { billingMode: c.billingMode, creditLimit: c.creditLimit }, { billingMode, creditLimit: limit });
+    });
     refreshAdmin(`/admin/corporates/${id}`, "/admin/corporates");
     return { ok: true, message: "Billing settings saved." };
   } catch (e) {
@@ -58,6 +66,7 @@ export async function addWalletFundsAction(_p: FormState, fd: FormData): Promise
     if (Object.keys(errors).length) return { ok: false, errors };
     const c = await db.$transaction(async (tx) => {
       const co = await tx.company.update({ where: { id }, data: { walletBalance: { increment: amt } } });
+      await audit(tx, admin, "company-wallet", `${co.name} (${id})`, null, { added: amt, balance: co.walletBalance, note });
       await tx.walletTxn.create({ data: { companyId: id, type: "CREDIT", amount: amt, balanceAfter: co.walletBalance, note: `${note} · added by ${admin.name}` } });
       return co;
     });

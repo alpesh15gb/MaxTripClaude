@@ -2,6 +2,7 @@
 import { db } from "@/lib/db";
 import { PLAN_IDS, type RateCard } from "@/lib/providers/tripsafe/plans";
 import { RATE_CARD_KEY } from "@/lib/providers/tripsafe";
+import { saveSettings } from "../audit";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 
 export type RateFormState = { ok?: boolean; message?: string; errors?: Record<string, string> } | null;
@@ -14,7 +15,7 @@ const num = (fd: FormData, k: string) => {
 /** Saves the TripSafe rate card (Setting "tripsafe.rateCard"). */
 export async function saveRateCardAction(_p: RateFormState, fd: FormData): Promise<RateFormState> {
   try {
-    await assertAdmin();
+    const admin = await assertAdmin();
     const errors: Record<string, string> = {};
     const bandCount = Number(fd.get("bandCount") ?? 0);
     const ageCount = Number(fd.get("ageCount") ?? 0);
@@ -51,7 +52,7 @@ export async function saveRateCardAction(_p: RateFormState, fd: FormData): Promi
 
     const card: RateCard = { confirmed: fd.get("confirmed") === "on", bands, prices, ageLoading, updatedAt: new Date().toISOString() };
     const value = JSON.stringify(card);
-    await db.setting.upsert({ where: { key: RATE_CARD_KEY }, create: { key: RATE_CARD_KEY, value }, update: { value } });
+    await db.$transaction((tx) => saveSettings(tx, admin, "insurance-rates", card.confirmed ? "TripSafe rates (confirmed)" : "TripSafe rates (draft)", { [RATE_CARD_KEY]: value }));
     refreshAdmin("/admin/insurance");
     return {
       ok: true,

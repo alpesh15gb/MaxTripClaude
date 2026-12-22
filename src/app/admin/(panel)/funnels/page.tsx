@@ -4,9 +4,9 @@ import { Laptop, ShoppingCart, Smartphone, TrendingDown, UserRound, X, Zap } fro
 import { db } from "@/lib/db";
 import { addDays, money, timeAgo } from "@/lib/format";
 import { getSettings } from "@/lib/pricing";
-import { funnelWhere, pageOf, rangeDays, sp1, startOfDay, PAGE_SIZE, type SP } from "@/lib/admin/queries";
+import { funnelOf, funnelWhere, journeyCounts, pageOf, sumOf, rangeDays, sp1, startOfDay, PAGE_SIZE, type SP } from "@/lib/admin/queries";
 import { recoveryMessage } from "@/lib/admin/recovery";
-import { pct, PRODUCTS, PRODUCT_LABEL, STAGES, STAGE_LABEL, stageRank } from "@/lib/admin/constants";
+import { pct, PRODUCTS, PRODUCT_LABEL, STAGES, STAGE_LABEL } from "@/lib/admin/constants";
 import { FunnelChart } from "@/components/admin/charts";
 import { CopyButton, FilterForm, PillSelect } from "@/components/admin/client";
 import { Empty, Kpi, PageHeader, Pagination, Panel, ProductIcon, StageDots, Table, Td, Th, Tr } from "@/components/admin/ui";
@@ -26,7 +26,7 @@ export default async function FunnelsPage({ searchParams }: { searchParams: Prom
   const abandonedWhere = funnelWhere(sp, { completed: false });
 
   const [all, rows, total, todayCount, weekAgg, settings] = await Promise.all([
-    db.funnelSession.findMany({ where: funnelWhere({ range: String(days), product }), select: { stage: true, completed: true } }),
+    journeyCounts(funnelWhere({ range: String(days), product })),
     db.funnelSession.findMany({ where: abandonedWhere, orderBy: { updatedAt: "desc" }, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
     db.funnelSession.count({ where: abandonedWhere }),
     db.funnelSession.count({ where: { completed: false, updatedAt: { gte: today }, stage: { in: ["SELECT", "TRAVELLERS", "PAYMENT"] }, ...(product ? { product } : {}) } }),
@@ -34,12 +34,13 @@ export default async function FunnelsPage({ searchParams }: { searchParams: Prom
     getSettings(),
   ]);
 
-  const funnel = STAGES.map((s) => ({ stage: s, count: all.filter((x) => (s === "COMPLETED" ? x.completed : x.completed || stageRank(x.stage) >= stageRank(s))).length }));
+  const journeys = sumOf(all);
+  const funnel = funnelOf(all);
   // Biggest leak = stage with the largest share of shoppers who stopped there.
-  const stops = STAGES.slice(0, -1).map((s) => ({ stage: s, n: all.filter((x) => !x.completed && x.stage === s).length }));
+  const stops = STAGES.slice(0, -1).map((s) => ({ stage: s, n: sumOf(all, (x) => !x.completed && x.stage === s) }));
   const topDrop = stops.sort((a, b) => b.n - a.n)[0];
-  const abandonedTotal = all.filter((x) => !x.completed).length;
-  const conversion = all.length ? (funnel.at(-1)!.count / all.length) * 100 : 0;
+  const abandonedTotal = sumOf(all, (x) => !x.completed);
+  const conversion = journeys ? (funnel.at(-1)!.count / journeys) * 100 : 0;
   const plain: Record<string, string | undefined> = { range: days === 30 ? undefined : String(days), product, stage, contact };
   const filtered = !!(product || stage || contact || days !== 30);
 
@@ -56,7 +57,7 @@ export default async function FunnelsPage({ searchParams }: { searchParams: Prom
           sub={topDrop && abandonedTotal ? `${pct((topDrop.n / abandonedTotal) * 100)} of exits stop here` : undefined}
           icon={<TrendingDown className="h-4 w-4" />}
         />
-        <Kpi label="Journey conversion" value={pct(conversion)} sub={`${all.length.toLocaleString("en-IN")} journeys in ${days === 1 ? "24 hours" : `${days} days`}`} icon={<UserRound className="h-4 w-4" />} />
+        <Kpi label="Journey conversion" value={pct(conversion)} sub={`${journeys.toLocaleString("en-IN")} journeys in ${days === 1 ? "24 hours" : `${days} days`}`} icon={<UserRound className="h-4 w-4" />} />
       </div>
 
       <div className="mt-5 rounded-2xl border border-ink-100 bg-white p-3 shadow-soft">

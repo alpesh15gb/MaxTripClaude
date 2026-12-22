@@ -20,27 +20,36 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
     role: "CUSTOMER",
     ...(q ? { OR: [{ name: { contains: q } }, { email: { contains: q.toLowerCase() } }, { phone: { contains: q.replace(/\D/g, "") || q } }] } : {}),
   };
-  const users = await db.user.findMany({ where, select: { id: true, name: true, email: true, phone: true, createdAt: true, active: true } });
-  const stats = await db.booking.groupBy({
-    by: ["userId"],
-    where: { userId: { in: users.map((u) => u.id) }, status: "CONFIRMED" },
-    _count: true,
-    _sum: { total: true },
-    _max: { createdAt: true },
-  });
+  const booked: Prisma.BookingWhereInput = { status: "CONFIRMED", user: { is: where } };
+  const skip = (page - 1) * PAGE_SIZE;
+  const cols = { id: true, name: true, email: true, phone: true, createdAt: true, active: true } as const;
+  const newest = { orderBy: [{ createdAt: "desc" as const }, { id: "asc" as const }], select: cols };
+  const [total, buyers, sum, repeaters] = await Promise.all([
+    db.user.count({ where }),
+    db.user.count({ where: { AND: [where, { bookings: { some: { status: "CONFIRMED" } } }] } }),
+    db.booking.aggregate({ where: booked, _sum: { total: true } }),
+    db.booking.groupBy({ by: ["userId"], where: booked, having: { userId: { _count: { gt: 1 } } } }),
+  ]);
+  // The database sorts and cuts the page. People with bookings come first (in the chosen order), then
+  // everyone else by sign-up date.
+  let users;
+  if (sort === "new") users = await db.user.findMany({ where, skip, take: PAGE_SIZE, ...newest });
+  else {
+    const by = sort === "ltv" ? { _sum: { total: "desc" as const } } : sort === "bookings" ? { _count: { userId: "desc" as const } } : { _max: { createdAt: "desc" as const } };
+    const ranked = skip < buyers ? (await db.booking.groupBy({ by: ["userId"], where: booked, orderBy: [by, { userId: "asc" }], skip, take: PAGE_SIZE })).map((r) => r.userId!) : [];
+    const found = new Map((await db.user.findMany({ where: { id: { in: ranked } }, select: cols })).map((u) => [u.id, u]));
+    users = ranked.flatMap((id) => found.get(id) ?? []);
+    const room = PAGE_SIZE - ranked.length;
+    if (room > 0) users.push(...(await db.user.findMany({ where: { AND: [where, { bookings: { none: { status: "CONFIRMED" } } }] }, skip: Math.max(0, skip - buyers), take: room, ...newest })));
+  }
+  const stats = await db.booking.groupBy({ by: ["userId"], where: { userId: { in: users.map((u) => u.id) }, status: "CONFIRMED" }, _count: true, _sum: { total: true }, _max: { createdAt: true } });
   const byId = new Map(stats.map((s) => [s.userId, s]));
-  const rows = users
-    .map((u) => {
-      const s = byId.get(u.id);
-      return { ...u, count: s?._count ?? 0, ltv: s?._sum.total ?? 0, last: s?._max.createdAt ?? null };
-    })
-    .sort((a, b) =>
-      sort === "ltv" ? b.ltv - a.ltv : sort === "bookings" ? b.count - a.count : sort === "new" ? b.createdAt.getTime() - a.createdAt.getTime() : (b.last?.getTime() ?? 0) - (a.last?.getTime() ?? 0),
-    );
-  const total = rows.length;
-  const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const ltv = rows.reduce((a, r) => a + r.ltv, 0);
-  const repeat = rows.filter((r) => r.count > 1).length;
+  const pageRows = users.map((u) => {
+    const s = byId.get(u.id);
+    return { ...u, count: s?._count ?? 0, ltv: s?._sum.total ?? 0, last: s?._max.createdAt ?? null };
+  });
+  const ltv = sum._sum.total ?? 0;
+  const repeat = repeaters.length;
 
   return (
     <div className="animate-fade-up">

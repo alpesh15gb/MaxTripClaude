@@ -7,8 +7,8 @@ import { allow } from "@/lib/rate-limit";
 import { deriveKey } from "@/lib/secret";
 
 // The first authenticator on an admin account needs a one-time setup code besides the password, so
-// someone who only learned the password can't enrol their own phone. The code goes to the admin's mailbox,
-// or to the server's log when email is off (only whoever runs the server can read that). It is worked out
+// someone who only learned the password can't enrol their own phone. The code goes to the server's log, which
+// only whoever runs the server can read, and to the admin's mailbox when email is on. It is worked out
 // from the pending setup, so a new setup or a finished one makes it worthless.
 
 type Pending = Pick<User, "id" | "email" | "name" | "credentialsVersion" | "totpSecret">;
@@ -28,6 +28,8 @@ export function setupCodeOk(u: Pending, typed: string) {
 /** Sends the code and returns the words for where it went. */
 export async function sendSetupCode(u: Pending) {
   const code = setupCode(u).replace(/(.{4})/, "$1-");
+  // Also logged when it is emailed: the admin address may not have a mailbox.
+  console.log(`[admin-setup] Setup code for ${u.email}: ${code}`);
   if (emailEnabled() && allow(`setup-mail:${u.id}`, 5, 3600_000)) {
     try {
       const { html, text } = mailLayout("Your admin setup code", [`Hi ${u.name.split(" ")[0] || "there"},`, `Someone signed in to the MaxTravel admin panel with your password and is setting up an authenticator app. If that is you, enter this setup code: ${code}`, "If it isn't you, don't share the code, and change your password now."]);
@@ -36,7 +38,6 @@ export async function sendSetupCode(u: Pending) {
       console.error("[admin-setup] send failed:", (e as Error).message);
     }
   }
-  console.log(`[admin-setup] Setup code for ${u.email}: ${code}`);
   return "the server log";
 }
 

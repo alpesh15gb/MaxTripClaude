@@ -113,19 +113,30 @@ export const navCounts = cache(async () => {
 
 type MiniBooking = { product: string; status: string; total: number; markup: number; convenienceFee: number; discount: number; createdAt: Date };
 
-function kpis(bookings: MiniBooking[], sessions: { stage: string; completed: boolean; itemPrice: number | null }[]) {
+/** Journeys counted by the database per stage, so the work doesn't grow with the number of visitors. */
+export interface StageCount { stage: string; completed: boolean; n: number; value: number }
+export async function journeyCounts(where: Prisma.FunnelSessionWhereInput): Promise<StageCount[]> {
+  const rows = await db.funnelSession.groupBy({ by: ["stage", "completed"], where, _count: { _all: true }, _sum: { itemPrice: true } });
+  return rows.map((r) => ({ stage: r.stage, completed: r.completed, n: r._count._all, value: r._sum.itemPrice ?? 0 }));
+}
+export const sumOf = (rows: StageCount[], pick: (r: StageCount) => boolean = () => true) => rows.reduce((a, r) => a + (pick(r) ? r.n : 0), 0);
+/** How many journeys got at least this far, for each stage. */
+export const funnelOf = (rows: StageCount[]) => STAGES.map((stage) => ({ stage, count: sumOf(rows, (r) => (stage === "COMPLETED" ? r.completed : r.completed || stageRank(r.stage) >= stageRank(stage))) }));
+
+function kpis(bookings: MiniBooking[], sessions: StageCount[]) {
   const confirmed = bookings.filter((b) => b.status === "CONFIRMED");
   const gbv = confirmed.reduce((a, b) => a + b.total, 0);
   const margin = confirmed.reduce((a, b) => a + marginOf(b), 0);
-  const completed = sessions.filter((s) => s.completed).length;
+  const total = sumOf(sessions);
+  const completed = sumOf(sessions, (s) => s.completed);
   const abandoned = sessions.filter((s) => !s.completed && stageRank(s.stage) >= stageRank("SELECT"));
   return {
     gbv,
     margin,
     count: confirmed.length,
-    conversion: sessions.length ? (completed / sessions.length) * 100 : 0,
-    abandonedValue: abandoned.reduce((a, s) => a + (s.itemPrice ?? 0), 0),
-    abandonedCount: abandoned.length,
+    conversion: total ? (completed / total) * 100 : 0,
+    abandonedValue: abandoned.reduce((a, s) => a + s.value, 0),
+    abandonedCount: sumOf(abandoned),
     aov: confirmed.length ? gbv / confirmed.length : 0,
   };
 }
@@ -138,8 +149,8 @@ export async function dashboardData(days: number) {
   const [bookings, prevBookings, sessions, prevSessions] = await Promise.all([
     db.booking.findMany({ where: { createdAt: { gte: start }, status: { not: "DRAFT" } }, select: sel }),
     db.booking.findMany({ where: { createdAt: { gte: prevStart, lt: start }, status: { not: "DRAFT" } }, select: sel }),
-    db.funnelSession.findMany({ where: { startedAt: { gte: start } }, select: { stage: true, completed: true, itemPrice: true, product: true } }),
-    db.funnelSession.findMany({ where: { startedAt: { gte: prevStart, lt: start } }, select: { stage: true, completed: true, itemPrice: true, product: true } }),
+    journeyCounts({ startedAt: { gte: start } }),
+    journeyCounts({ startedAt: { gte: prevStart, lt: start } }),
   ]);
 
   const cur = kpis(bookings, sessions);
@@ -169,10 +180,7 @@ export async function dashboardData(days: number) {
   });
 
   // Funnel
-  const funnel = STAGES.map((stage) => ({
-    stage,
-    count: sessions.filter((s) => (stage === "COMPLETED" ? s.completed : s.completed || stageRank(s.stage) >= stageRank(stage))).length,
-  }));
+  const funnel = funnelOf(sessions);
 
   // Top routes & cities
   const routeMap = new Map<string, { label: string; count: number; value: number }>();

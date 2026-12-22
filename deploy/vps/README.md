@@ -19,7 +19,7 @@ next to the CRM and many other apps. `maxtravel-docker.sh` is made for that serv
 On the VPS:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/alpesh15gb/maxtripclaude/claude/project-thread-jeoovb/deploy/vps/maxtravel-docker.sh
+curl -fsSLO https://raw.githubusercontent.com/alpesh15gb/maxtripclaude/claude/payment-review-2/deploy/vps/maxtravel-docker.sh
 
 sudo bash maxtravel-docker.sh check     # 1. look around; changes nothing
 sudo bash maxtravel-docker.sh build     # 2. build and start the new app beside the old one; maxtravel.in unchanged
@@ -58,6 +58,15 @@ HTTPS you can browse and search there but not sign in.
   If the old settings don't say which TripJack server, it uses the test server and tells you; add
   `--tripjack-url https://api.tripjack.com` for production. `rzp_test_` keys never take real money. `cutover` asks again if anything
   would run on sample data or test payments.
+- **Real trips need real payments.** When any TripJack server is a real one but payments are test payments
+  (or the other way round), the app keeps checkout closed. `check` and `build` say so, and `cutover` stops.
+- **Settings changed after a build** only count after the next `build`; `cutover` stops when they differ.
+- **X-Real-IP.** The sign-in limits count visitors by this header, so the maxtravel.in block in nginx needs
+  `proxy_set_header X-Real-IP $remote_addr;` next to its `proxy_pass`. `cutover` stops without it and `check` warns.
+- **Mail over smtp://** needs a mail server that offers TLS. For a relay inside your own network that has
+  none, set `SMTP_URL=smtp://host:port?requireTLS=false` in `extra.env`.
+- **First admin sign-in** with a phone code also asks for a setup code. It is emailed to the admin address, and
+  `sudo docker logs maxtravel-v2-app-1 2>&1 | grep admin-setup | tail -1` shows it on the server.
 - **Hotels** use TripJack's Hotel API v3 on its own servers (test: `apitest-hms.tripjack.com` and
   `apitest-hotel-booker.tripjack.com`), with the hotel key. The first hotel search after a start reads
   TripJack's city list once, which can take up to a minute; until then the page says to try again shortly.
@@ -107,7 +116,7 @@ until you say so, and one command switches back.
 On the VPS, as a user that can use `sudo`:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/alpesh15gb/maxtripclaude/claude/project-thread-jeoovb/deploy/vps/maxtravel-deploy.sh
+curl -fsSLO https://raw.githubusercontent.com/alpesh15gb/maxtripclaude/claude/payment-review-2/deploy/vps/maxtravel-deploy.sh
 
 sudo bash maxtravel-deploy.sh check              # 1. look around; changes nothing
 sudo bash maxtravel-deploy.sh cutover --dry-run  # 2. see every step it would take

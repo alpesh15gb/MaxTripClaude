@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { revalidatePath } from "next/cache";
+import { saveSettings } from "../audit";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 import { checkLegal } from "@/lib/legal/validate";
 import { LEGAL_KEYS } from "@/lib/legal/seller";
@@ -15,17 +16,14 @@ const Schema = z.object({
 
 export async function saveBrandAction(_p: FormState, fd: FormData): Promise<FormState> {
   try {
-    await assertAdmin();
+    const admin = await assertAdmin();
     const r = Schema.safeParse({ phone: fd.get("supportPhone") ?? "", email: fd.get("supportEmail") ?? "" });
     if (!r.success) {
       const errors: Record<string, string> = {};
       for (const i of r.error.issues) errors[i.path[0] === "phone" ? "supportPhone" : "supportEmail"] ??= i.message;
       return { ok: false, errors };
     }
-    await db.$transaction([
-      db.setting.upsert({ where: { key: "brand.supportPhone" }, create: { key: "brand.supportPhone", value: r.data.phone }, update: { value: r.data.phone } }),
-      db.setting.upsert({ where: { key: "brand.supportEmail" }, create: { key: "brand.supportEmail", value: r.data.email }, update: { value: r.data.email } }),
-    ]);
+    await db.$transaction((tx) => saveSettings(tx, admin, "support-contact", "Support contact", { "brand.supportPhone": r.data.phone, "brand.supportEmail": r.data.email }));
     refreshAdmin("/admin/settings");
     return { ok: true, message: "Support contact saved. It shows on the site, emails and recovery messages." };
   } catch (e) {
@@ -35,7 +33,7 @@ export async function saveBrandAction(_p: FormState, fd: FormData): Promise<Form
 
 export async function saveLegalAction(_p: FormState, fd: FormData): Promise<FormState> {
   try {
-    await assertAdmin();
+    const admin = await assertAdmin();
     const r = checkLegal(Object.fromEntries(fd.entries()));
     if (!r.ok) return { ok: false, errors: r.errors };
     const d = r.data;
@@ -49,11 +47,7 @@ export async function saveLegalAction(_p: FormState, fd: FormData): Promise<Form
       [LEGAL_KEYS.approved]: d.approved ? "yes" : "",
     };
     // An empty field removes the saved value, so the extra.env value (if any) shows through again.
-    await db.$transaction(
-      Object.entries(values).map(([key, value]) =>
-        value ? db.setting.upsert({ where: { key }, create: { key, value }, update: { value } }) : db.setting.deleteMany({ where: { key } }),
-      ),
-    );
+    await db.$transaction((tx) => saveSettings(tx, admin, "company-details", "Company details", Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v || null]))));
     refreshAdmin("/admin/settings");
     revalidatePath("/", "layout");
     return { ok: true, message: "Company details saved. They show on invoices, the footer and the policy pages." };

@@ -25,7 +25,7 @@ umask 077
 trap 'printf "\nStopped unexpectedly at line %s (exit %s). Steps after that point did not run; see the messages above.\n" "$LINENO" "$?" >&2' ERR
 
 REPO_URL="https://github.com/alpesh15gb/maxtripclaude.git"
-REF="claude/project-thread-jeoovb"
+REF="claude/payment-review-2"
 DOMAIN="maxtravel.in"
 OLD_PORT="3108"
 PROJECT="maxtravel-v2"
@@ -63,7 +63,7 @@ Options:
   --stage-host NAME      test address for "stage" (default maxtravel-v2.<server-ip>.sslip.io)
   --tripjack-url URL     TripJack server for the new app, if the old settings don't say (e.g. https://api.tripjack.com)
   --payglocal-url URL    PayGlocal server for the new app, if the old settings don't say
-  --ref BRANCH           code branch to deploy (default claude/project-thread-jeoovb)
+  --ref BRANCH           code branch to deploy (default claude/payment-review-2)
   --repo URL             code repository (default the MaxTravel GitHub repo)
   --source DIR|.tar.gz   deploy from a folder or archive instead of GitHub
   --new-port N           port for the new app on 127.0.0.1 (default: first free from 3150)
@@ -83,8 +83,8 @@ while [[ $# -gt 0 ]]; do
     --reset-phone-code) RESET_PHONE_CODE=1 ;;
     --choose-password) CHOOSE_PASSWORD=1 ;;
     --stage-host) STAGE_HOST="$2"; CLI_STAGE_HOST="$2"; shift ;;
-    --tripjack-url) TRIPJACK_URL="$2"; shift ;;
-    --payglocal-url) PAYGLOCAL_URL="$2"; shift ;;
+    --tripjack-url) TRIPJACK_URL="$2"; CLI_TRIPJACK_URL="$2"; shift ;;
+    --payglocal-url) PAYGLOCAL_URL="$2"; CLI_PAYGLOCAL_URL="$2"; shift ;;
     --ref) REF="$2"; shift ;;
     --repo) REPO_URL="$2"; shift ;;
     --source) SOURCE="$2"; shift ;;
@@ -129,10 +129,10 @@ confirm() {
 }
 
 start_log() {
-  local dir="$LOG_DIR"
-  case "$MODE" in check|status) dir="/tmp" ;; esac
-  mkdir -p "$dir"
-  LOG_FILE="$dir/maxtravel-v2-$MODE-$STAMP.log"
+  need_root
+  # Always in a folder only root can write: in /tmp another account could plant a link under this name.
+  mkdir -p "$LOG_DIR"; chmod 700 "$LOG_DIR"
+  LOG_FILE="$LOG_DIR/maxtravel-v2-$MODE-$STAMP.log"
   exec > >(tee -a "$LOG_FILE") 2>&1
   say "MaxTravel Docker deploy: $MODE   ($(date -u '+%Y-%m-%d %H:%M UTC'), log: $LOG_FILE)"
 }
@@ -146,7 +146,8 @@ save_state() {
   local tmp="$STATE_FILE.tmp" k
   : >"$tmp"
   for k in NEW_PORT IMAGE PREV_IMAGE BUILD_ID BUILT_AT LIVE TARGET_CONF CONF_BACKUP CONF_AFTER_SHA OLD_PORT DOMAIN \
-           OLD_CID OLD_NAME OLD_PROJECT CUTOVER_AT CUTOVER_BACKUP_DIR STAGE_HOST STAGED SUPPLIER_DESC PAYMENT_DESC ADMIN_EMAIL NET_SUBNET; do
+           OLD_CID OLD_NAME OLD_PROJECT CUTOVER_AT CUTOVER_BACKUP_DIR STAGE_HOST STAGED SUPPLIER_DESC PAYMENT_DESC ADMIN_EMAIL NET_SUBNET \
+           TRIPJACK_URL PAYGLOCAL_URL; do
     printf '%s=%q\n' "$k" "${!k-}" >>"$tmp"
   done
   mv "$tmp" "$STATE_FILE"
@@ -169,6 +170,8 @@ load_state() {
   fi
   [[ -n "${CLI_STAGE_HOST:-}" ]] && STAGE_HOST="$CLI_STAGE_HOST"
   [[ -n "${CLI_ADMIN_EMAIL:-}" ]] && ADMIN_EMAIL="$CLI_ADMIN_EMAIL"
+  [[ -n "${CLI_TRIPJACK_URL:-}" ]] && TRIPJACK_URL="$CLI_TRIPJACK_URL"
+  [[ -n "${CLI_PAYGLOCAL_URL:-}" ]] && PAYGLOCAL_URL="$CLI_PAYGLOCAL_URL"
   return 0
 }
 
@@ -176,7 +179,7 @@ load_state() {
 # Python helper: env mapping, nginx parsing, compose file. Values are never printed, only names and modes.
 write_helper() {
   cat >"$TMPD/mt.py" <<'PYEOF'
-import json, os, re, subprocess, sys, urllib.parse
+import io, json, os, re, subprocess, sys, tarfile, urllib.parse
 
 def envdict(lst):
     d = {}
@@ -184,6 +187,32 @@ def envdict(lst):
         k, _, v = kv.partition("=")
         d[k] = v
     return d
+
+# The same rule as src/lib/payments/real-money.ts: which addresses are test servers.
+TEST_HOST = re.compile(r"(^|[.-])(api)?(test|uat|sandbox|staging)([.-]|$)|^localhost$|^127\.|\.(test|invalid|localhost)$")
+TRIPJACK_HOSTS = (("flights", "TRIPJACK_BASE_URL"), ("hotel search", "TRIPJACK_HOTEL_BASE_URL"),
+                  ("hotel booking", "TRIPJACK_HOTEL_BOOKER_URL"), ("cabs", "TRIPJACK_CABS_BASE_URL"))
+
+def host_of(url):
+    try: return (urllib.parse.urlparse(url).hostname or url).lower()
+    except ValueError: return url.lower()
+
+def is_test_host(url): return bool(TEST_HOST.search(host_of(url)))
+
+def container_file(cid, path):
+    """A file as the old container itself sees it. Nothing is opened on the host, where a link inside the
+    container could point at one of the host's own files."""
+    r = subprocess.run(["docker", "exec", cid, "head", "-c", "65536", path], capture_output=True)
+    if r.returncode == 0 and r.stdout: return r.stdout.decode("utf-8", "replace")
+    r = subprocess.run(["docker", "cp", "%s:%s" % (cid, path), "-"], capture_output=True)
+    if r.returncode != 0: return None
+    try:
+        with tarfile.open(fileobj=io.BytesIO(r.stdout)) as t:
+            m = t.next()
+            if m is None or not m.isreg() or m.size > 65536: return None
+            return t.extractfile(m).read().decode("utf-8", "replace")
+    except tarfile.TarError:
+        return None
 
 def label_for(host, kind):
     host = host or ""
@@ -223,7 +252,6 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra
             if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'": v = v[1:-1]
             if k in EXTRA_KEYS and v: extra[k] = v
     for k, v in extra.items(): old[k] = v
-    mounts = info.get("Mounts") or []
     workdir = info["Config"].get("WorkingDir") or "/"
     env, out = {}, []
     has = lambda k: bool(old.get(k, "").strip())
@@ -261,8 +289,11 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra
         setv(k, k)
     if env.get("TRIPJACK_API_KEY"):
         env["SUPPLIER_MODE"] = "tripjack"
-        host = urllib.parse.urlparse(env.get("TRIPJACK_BASE_URL", "https://apitest.tripjack.com")).hostname
-        desc = "real TripJack search and booking on the " + label_for(host, "tj")
+        # Each product has its own server, so each one is named and any real one makes the trips real.
+        used = [(n, env.get(k, "").strip()) for n, k in TRIPJACK_HOSTS]
+        real = any(u and not is_test_host(u) for _, u in used)
+        desc = "TripJack, " + ", ".join("%s: %s" % (n, (host_of(u) + (" (test)" if is_test_host(u) else " (REAL)")) if u else "TripJack's test server") for n, u in used)
+        out.append("TRIPS " + ("real" if real else "test"))
         if not tj_base:
             out.append("WARN the old settings don't say which TripJack server its key is for, so the new app will use TripJack's test server. If the key is a production key, add --tripjack-url https://api.tripjack.com")
         out.append("SUPPLIER tripjack|" + desc)
@@ -270,6 +301,7 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra
             out.append("WARN no TripJack wallet user id in the old app, so cab bookings and TripSafe policies won't be issued automatically. Add TRIPJACK_PAY_USER_ID=<id> to /opt/maxtravel-v2/secrets/extra.env and build again")
     else:
         env["SUPPLIER_MODE"] = "mock"
+        out.append("TRIPS sample")
         out.append("SUPPLIER mock|sample flights and hotels (no TripJack key found in the old app)")
 
     # --- Razorpay (the payment provider)
@@ -306,23 +338,7 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra
         elif has(theirs_path):
             p = old[theirs_path].strip()
             if not p.startswith("/"): p = os.path.normpath(os.path.join(workdir, p))
-            best = None
-            for m in mounts:
-                d = (m.get("Destination") or "").rstrip("/")
-                if d and (p == d or p.startswith(d + "/")):
-                    if best is None or len(d) > len(best[0]): best = (d, m.get("Source") or "")
-            try:
-                if best:
-                    host_path = best[1] + p[len(best[0]):]
-                    content, src = open(host_path).read(), theirs_path + " (read-only mount on the host)"
-                else:
-                    tmp = os.path.join(outdir, ".cp-" + fname)
-                    r = subprocess.run(["docker", "cp", "%s:%s" % (info["Id"], p), tmp], capture_output=True)
-                    if r.returncode == 0:
-                        content, src = open(tmp).read(), theirs_path + " (file inside the old container)"
-                        os.remove(tmp)
-            except OSError:
-                content = None
+            content, src = container_file(info["Id"], p), theirs_path + " (read inside the old container)"
         if content and "-----BEGIN" in content:
             if write:
                 d = os.path.join(outdir, "pem"); os.makedirs(d, exist_ok=True)
@@ -336,20 +352,25 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra
     pg_ready = all(env.get(k) for k in ("PAYGLOCAL_MERCHANT_ID", "PAYGLOCAL_PRIVATE_KID", "PAYGLOCAL_PUBLIC_KID")) and len(pem_ok) == 2
     if rz_ready:
         env["PAYMENT_MODE"] = "razorpay"
-        if env["RAZORPAY_KEY_ID"].startswith("rzp_test_"):
-            out.append("PAYMENT razorpay|Razorpay in test mode (rzp_test_ keys, no real money)")
+        if not env["RAZORPAY_KEY_ID"].startswith("rzp_live_"):
+            out.append("MONEY test")
+            out.append("PAYMENT razorpay|Razorpay in test mode (not rzp_live_ keys, no real money)")
         else:
+            out.append("MONEY real")
             out.append("PAYMENT razorpay|Razorpay live checkout")
         if not env.get("RAZORPAY_WEBHOOK_SECRET"):
             out.append("WARN no RAZORPAY_WEBHOOK_SECRET in the old app. Payments still work, but add a webhook in the Razorpay Dashboard so a payment is confirmed even if the shopper closes the page")
     elif pg_ready and provider in ("", "payglocal"):
         env["PAYMENT_MODE"] = "payglocal"
-        host = urllib.parse.urlparse(env.get("PAYGLOCAL_BASE_URL", "https://api.uat.payglocal.in")).hostname
+        env.setdefault("PAYGLOCAL_BASE_URL", "https://api.uat.payglocal.in")
+        host = host_of(env["PAYGLOCAL_BASE_URL"])
+        out.append("MONEY " + ("test" if is_test_host(env["PAYGLOCAL_BASE_URL"]) else "real"))
         if not pg_base:
             out.append("WARN the old settings don't say which PayGlocal server its keys are for, so the new app will use PayGlocal's UAT (test) server. For production add --payglocal-url https://api.payglocal.in")
         out.append("PAYMENT payglocal|PayGlocal checkout on the " + label_for(host, "pg"))
     else:
         env["PAYMENT_MODE"] = "mock"
+        out.append("MONEY test")
         missing = [k for k in ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET") if not env.get(k)]
         out.append("PAYMENT mock|test payments only, no real money (no Razorpay keys in the old app, missing: %s; add them to /opt/maxtravel-v2/secrets/extra.env and build again)" % ", ".join(missing))
 
@@ -365,7 +386,10 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra
             pw = old.get("SMTP_PASSWORD") or old.get("SMTP_PASS") or ""
             if pw: auth += ":" + urllib.parse.quote(pw, safe="")
             auth += "@"
-        env["SMTP_URL"] = "%s://%s%s%s" % ("smtps" if secure else "smtp", auth, old["SMTP_HOST"].strip(), (":" + port) if port else "")
+        smtp_host = old["SMTP_HOST"].strip()
+        env["SMTP_URL"] = "%s://%s%s%s" % ("smtps" if secure else "smtp", auth, smtp_host, (":" + port) if port else "")
+        # Without this a mail server connection could be kept unencrypted by someone on the way.
+        if not secure and smtp_host not in ("localhost", "127.0.0.1", "::1"): env["SMTP_URL"] += "?requireTLS=true"
         out.append("SET SMTP_URL (built from SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASSWORD)")
     else:
         out.append("WARN no SMTP settings in the old app, so the new app won't send emails")
@@ -381,6 +405,12 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra
         with open(fp, "w") as f: json.dump(env, f)
         os.chmod(fp, 0o600)
     print("\n".join(out))
+
+def drift(app_inspect, env_json):
+    """Names of settings that differ between the running new app and what a build would write now."""
+    run = envdict(json.load(open(app_inspect))[0]["Config"].get("Env"))
+    want = json.load(open(env_json))
+    print(" ".join(sorted(k for k in set(want) | (set(run) & (set(EXTRA_KEYS) | {"SUPPLIER_MODE", "PAYMENT_MODE"})) if run.get(k, "") != str(want.get(k, "")))))
 
 def old_dbname(inspect_path):
     info = json.load(open(inspect_path))[0]
@@ -483,7 +513,18 @@ def port_of(target, upstreams):
     if not m2: return []
     return [(m2.group(1), m2.group(2) or ("443" if target.startswith("https") else "80"))]
 
-def nginxscan(domain, old_port, protect):
+def proxied(items, inherited):
+    """(proxy_pass target, header settings in force there) for every location. nginx only inherits
+    proxy_set_header lines from the outer level when the inner level has none of its own."""
+    own = [a for n, a, k in items if n == "proxy_set_header" and len(a) >= 2]
+    now = own or inherited
+    for n, a, k in items:
+        if n == "proxy_pass" and a: yield a[0], now
+        elif k is not None: yield from proxied(k, now)
+
+def sets_real_ip(hdrs): return any(h[0].lower() == "x-real-ip" and h[1] == "$remote_addr" for h in hdrs)
+
+def nginxscan(domain, old_port, protect, new_port=""):
     text = sys.stdin.read()
     files, cur, buf = {}, None, []
     for line in text.split("\n"):
@@ -502,7 +543,8 @@ def nginxscan(domain, old_port, protect):
                 upstreams[args[0]] = [port_of("http://" + a[0], {})[0] for n, a, k in kids if n == "server" and a]
     loop = ("127.0.0.1", "localhost", "[::1]", "0.0.0.0")
     res = {"files": sorted(files), "targets": [], "names_in_target": [], "others_to_old_port": [], "protected_files": [],
-           "ports_referenced": [], "all_server_names": {}}
+           "ports_referenced": [], "all_server_names": {}, "real_ip": "yes"}
+    http_headers = [a for t in trees.values() for n, a, k in (t + [x for i in t if i[0] == "http" and i[2] for x in i[2]]) if n == "proxy_set_header" and len(a) >= 2]
     ports = set()
     for f, tree in trees.items():
         names_here = []
@@ -514,6 +556,10 @@ def nginxscan(domain, old_port, protect):
                 for n, a, k in walk(kids):
                     if n == "proxy_pass" and a:
                         for h, p in port_of(a[0], upstreams): proxies.append((h, p)); ports.add(p)
+                if domain in names or ("www." + domain) in names:
+                    for target, hdrs in proxied(kids, http_headers):
+                        if any(h in loop and p in (old_port, new_port) for h, p in port_of(target, upstreams)) and not sets_real_ip(hdrs):
+                            res["real_ip"] = "no"
                 to_old = any(h in loop and p == old_port for h, p in proxies)
                 if to_old:
                     if domain in names or ("www." + domain) in names:
@@ -575,7 +621,8 @@ if __name__ == "__main__":
     elif a[0] == "dbname": old_dbname(a[1])
     elif a[0] == "compose": compose(*a[1:])
     elif a[0] == "pgschema": pgschema(a[1], a[2])
-    elif a[0] == "nginxscan": nginxscan(a[1], a[2], a[3])
+    elif a[0] == "drift": drift(a[1], a[2])
+    elif a[0] == "nginxscan": nginxscan(*a[1:])
     elif a[0] == "jget": jget(a[1], *a[2:])
     elif a[0] == "subnet": pick_subnet()
 PYEOF
@@ -645,7 +692,7 @@ discover() {
 
   # nginx: which file serves DOMAIN with proxy_pass to OLD_PORT.
   nginx -T 2>/dev/null >"$TMPD/nginx-T.txt" || { nginx -t || true; die "nginx -T failed, so I can't read the web server setup."; }
-  py nginxscan "$DOMAIN" "$OLD_PORT" "$PROTECT" <"$TMPD/nginx-T.txt" >"$TMPD/nginx.json"
+  py nginxscan "$DOMAIN" "$OLD_PORT" "$PROTECT" "${NEW_PORT:-}" <"$TMPD/nginx-T.txt" >"$TMPD/nginx.json"
   mapfile -t TARGETS < <(py jget "$TMPD/nginx.json" targets)
   mapfile -t PROTECTED_FILES < <(py jget "$TMPD/nginx.json" protected_files)
   NGINX_FILES_LIST="$(py jget "$TMPD/nginx.json" files)"
@@ -679,13 +726,44 @@ discover() {
   [[ -z "${foreign// /}" ]] || BLOCKERS+=("a Docker project called $PROJECT already exists and isn't this script's ($foreign)")
 }
 
+# The app's sign-in limits count visitors by the X-Real-IP header. If nginx doesn't set it, a visitor can
+# send any value and never reach a limit. Returns 1 (and says what to add) when it is missing.
+check_real_ip() {
+  [[ "$(py jget "$TMPD/nginx.json" real_ip)" == yes ]] && return 0
+  warn "the $DOMAIN block in ${TARGET_CONF:-nginx} doesn't set X-Real-IP, so visitors could get around the sign-in limits."
+  say "        Add this line next to its proxy_pass, then run: nginx -t && systemctl reload nginx"
+  say "            proxy_set_header X-Real-IP \$remote_addr;"
+  return 1
+}
+
+# What checkout does in a running copy of the new app (it also knows the keys saved in admin Settings):
+# open = real trips and real payments, test = no real money and no real trips, closed = the two don't match,
+# so the app refuses checkout. Empty when the copy is too old to say.
+checkout_state() {  # checkout_state PORT
+  curl --noproxy '*' -s --max-time 30 "http://127.0.0.1:$1/api/health" \
+    | python3 -I -c 'import json,sys
+try: print(json.load(sys.stdin).get("checkout",""))
+except Exception: print("")' || true
+}
+
+# Real trips paid with test money, or the other way round. The app refuses checkout then.
+mode_warning() {
+  if [[ "$TRIPS_KIND" == real && "$MONEY_KIND" == test ]]; then
+    warn "TripJack would make real bookings but payments would be test payments. The app keeps checkout closed until the two match (live Razorpay keys here or in admin Settings)."
+  elif [[ "$TRIPS_KIND" == sample && "$MONEY_KIND" == real ]]; then
+    warn "payments would be real but flights and hotels only samples. The app keeps checkout closed until there is a TripJack key."
+  elif [[ "$TRIPS_KIND" != real || "$MONEY_KIND" != real ]]; then
+    warn "part of the new app would run on sample data, TripJack's test server or test payments (above). Customers would see that after cutover."
+  fi
+}
+
 env_preview() {
   [[ -f "$TMPD/old.json" ]] || return 0
   py envmap "$TMPD/old.json" "$TMPD" "https://$DOMAIN" preview "$TRIPJACK_URL" "$PAYGLOCAL_URL" "$SECRETS/extra.env" >"$TMPD/envmap.txt"
   SUPPLIER_DESC="$(grep '^SUPPLIER ' "$TMPD/envmap.txt" | cut -d'|' -f2-)"
-  SUPPLIER_KIND="$(grep '^SUPPLIER ' "$TMPD/envmap.txt" | sed 's/^SUPPLIER \([a-z]*\)|.*/\1/')"
   PAYMENT_DESC="$(grep '^PAYMENT ' "$TMPD/envmap.txt" | cut -d'|' -f2-)"
-  PAYMENT_KIND="$(grep '^PAYMENT ' "$TMPD/envmap.txt" | sed 's/^PAYMENT \([a-z]*\)|.*/\1/')"
+  TRIPS_KIND="$(sed -n 's/^TRIPS //p' "$TMPD/envmap.txt" | tail -1)"
+  MONEY_KIND="$(sed -n 's/^MONEY //p' "$TMPD/envmap.txt" | tail -1)"
 }
 
 print_env_preview() {
@@ -782,6 +860,7 @@ report_check() {
     ok "$DOMAIN -> 127.0.0.1:$([[ "${LIVE:-}" == new ]] && echo "$NEW_PORT (new app)" || echo "$OLD_PORT (old app)") in $TARGET_CONF"
     say "        names in that file: $(py jget "$TMPD/nginx.json" names_in_target | tr '\n' ' ')"
     say "        cutover changes only the proxy_pass port there; every other nginx file is left alone"
+    check_real_ip || true
   fi
   local others; others="$(py jget "$TMPD/nginx.json" others_to_old_port)"
   [[ "$others" == "[]" || -z "$others" ]] || warn "other sites also point at port $OLD_PORT and will stay on the old app: $others"
@@ -792,7 +871,7 @@ report_check() {
   say "  Every other container, network, volume and nginx file is also left as it is."
 
   head1 "Settings the new app would reuse (names only)"
-  if [[ -f "$TMPD/old.json" ]]; then print_env_preview; fi
+  if [[ -f "$TMPD/old.json" ]]; then print_env_preview; mode_warning; fi
   say ""
   say "  Old bookings, customers and logins stay in the old app's database. The new app starts with its own"
   say "  empty database (the two apps store data differently), plus an admin login: $ADMIN_EMAIL"
@@ -812,6 +891,10 @@ report_check() {
 }
 
 # ---------------------------------------------------------------------------------------------------------
+# Package code runs in the builder and owns the release folder, so it may leave links there that point
+# anywhere on this server. Root must not read or write a file in that folder after the first builder run:
+# results come out through the container's own output, and files go in as read-only mounts (BUILDER_ARGS).
+BUILDER_ARGS=()
 builder() {  # builder RELEASE_DIR COMMAND... : run in a memory-capped node container on our network
   local rel="$1"; shift
   local extra=()
@@ -820,11 +903,12 @@ builder() {  # builder RELEASE_DIR COMMAND... : run in a memory-capped node cont
             -e "http_proxy=$MT_BUILD_PROXY" -e "https_proxy=$MT_BUILD_PROXY" -e "NO_PROXY=db,localhost,127.0.0.1" -e "no_proxy=db,localhost,127.0.0.1")
   fi
   if [[ -n "${MT_BUILD_CA:-}" ]]; then extra+=(-v "$MT_BUILD_CA:/etc/mt-extra-ca.crt:ro" -e NODE_EXTRA_CA_CERTS=/etc/mt-extra-ca.crt); fi
-  docker run --rm --label "$OWNER_LABEL" --network "${PROJECT}_default" \
+  # The database address goes in by name only: other accounts can read a program's arguments.
+  DATABASE_URL="$DBURL" docker run --rm --label "$OWNER_LABEL" --network "${PROJECT}_default" \
     --memory "$BUILD_MEM" --memory-swap "$BUILD_MEM" --user 1000:1000 \
     -v "$rel:/app" -v "$BASE_DIR/cache/npm:/home/node/.npm" -w /app \
     -e HOME=/home/node -e NEXT_TELEMETRY_DISABLED=1 -e NODE_OPTIONS=--max-old-space-size=1536 \
-    -e "DATABASE_URL=$DBURL" -e "APP_URL=https://$DOMAIN" "${extra[@]}" \
+    -e DATABASE_URL -e "APP_URL=https://$DOMAIN" "${extra[@]}" "${BUILDER_ARGS[@]}" \
     "$BASE_IMAGE" "$@"
 }
 
@@ -875,9 +959,8 @@ cmd_build() {
   say "  The old app ($OLD_NAME) keeps serving $DOMAIN. Nothing in nginx changes in this step."
   say "  Old bookings and customers won't appear in the new app: it starts with its own empty database."
   print_env_preview
-  if [[ "$SUPPLIER_KIND" == mock || "$PAYMENT_KIND" == mock ]]; then
-    warn "part of the new app would run on sample data or test payments (above). Customers would see that after cutover."
-  fi
+  mode_warning
+  check_real_ip || true
   confirm "Build and start the new app beside the old one with these settings?" || die "stopped. Nothing was changed."
 
   head1 "2. Settings and secrets"
@@ -913,7 +996,9 @@ cmd_build() {
   fi
   [[ -f "$rel/package.json" && -f "$rel/prisma/schema.prisma" ]] || die "that code doesn't look like MaxTravel (no package.json or prisma/schema.prisma)."
   py pgschema "$rel/prisma/schema.prisma" "$rel/prisma/postgres/schema.prisma"
-  cat >"$rel/Dockerfile" <<'EOF'
+  # The Dockerfile stays outside the release folder, where package code could rewrite it.
+  local dockerfile="$TMPD/Dockerfile"
+  cat >"$dockerfile" <<'EOF'
 FROM maxtravel-v2-base:1
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 TZ=Asia/Kolkata
@@ -922,18 +1007,24 @@ USER node
 EXPOSE 3000
 CMD ["node", "node_modules/next/dist/bin/next", "start", "-H", "0.0.0.0", "-p", "3000"]
 EOF
-  printf '%s\n' .git .next/cache .env .env.* '*.log' Dockerfile .dockerignore .schema-change.sql >"$rel/.dockerignore"
+  printf '%s\n' .git .next/cache .env .env.* '*.log' Dockerfile .dockerignore >"$dockerfile.dockerignore"
+  cp "$dockerfile.dockerignore" "$rel/.dockerignore"  # for Docker versions that only look there
+  rm -f "$rel/Dockerfile"
   chown -R 1000:1000 "$rel"
 
   head1 "4. Base image and database"
-  if ! docker image inspect "$BASE_IMAGE" >/dev/null 2>&1; then
+  # Made again when it is two weeks old, so the new app gets Node's and Debian's security updates.
+  local base_made; base_made="$(date -d "$(docker image inspect -f '{{.Created}}' "$BASE_IMAGE" 2>/dev/null || echo 1970-01-01)" +%s 2>/dev/null || echo 0)"
+  if (( $(date +%s) - base_made > 14 * 86400 )); then
     local bargs=()
     [[ -n "${MT_BUILD_PROXY:-}" ]] && bargs+=(--add-host host.docker.internal:host-gateway --build-arg "http_proxy=$MT_BUILD_PROXY" --build-arg "https_proxy=$MT_BUILD_PROXY")
     printf '%s\n' "FROM node:22-bookworm-slim" \
       "RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*" \
-      | docker build -q --label "$OWNER_LABEL" "${bargs[@]}" -t "$BASE_IMAGE" - >/dev/null || die "couldn't build the base image (node 22 + openssl)."
-    ok "base image $BASE_IMAGE built"
-  else ok "base image $BASE_IMAGE already here"; fi
+      | docker build -q --pull --no-cache --label "$OWNER_LABEL" "${bargs[@]}" -t "$BASE_IMAGE" - >/dev/null \
+      && ok "base image $BASE_IMAGE built with the latest updates" \
+      || { [[ "$base_made" != 0 ]] && warn "couldn't refresh the base image, so the one from $(date -d "@$base_made" +%Y-%m-%d) is used; run build again later"; } \
+      || die "couldn't build the base image (node 22 + openssl)."
+  else ok "base image $BASE_IMAGE is recent"; fi
   [[ -f "$COMPOSE" ]] && cp -p "$COMPOSE" "$COMPOSE.prev"
   local image="maxtravel-v2-app:$STAMP"
   if [[ -z "${NET_SUBNET:-}" ]]; then
@@ -960,11 +1051,12 @@ EOF
     || { tail -25 "$blog" | sed 's/^/    /'; abort_build "installing packages failed (see above). The old app is untouched."; }
   ok "packages installed"
   builder "$rel" npx next build >>"$blog" 2>&1 || { tail -40 "$blog" | sed 's/^/    /'; abort_build "the build failed (see above). The old app is untouched."; }
-  BUILD_ID="$(cat "$rel/.next/BUILD_ID")"
+  BUILD_ID="$(builder "$rel" head -c 100 .next/BUILD_ID || true)"
+  [[ "$BUILD_ID" =~ ^[A-Za-z0-9_-]+$ ]] || abort_build "the build left no usable build number. The old app is untouched."
   ok "build done ($BUILD_ID)"
 
   head1 "6. Database tables"
-  local S=prisma/postgres/schema.prisma sqlf="$rel/.schema-change.sql"
+  local S=prisma/postgres/schema.prisma sqlf="$TMPD/schema-change.sql"
   builder "$rel" npx prisma migrate diff --from-schema-datasource "$S" --to-schema-datamodel "$S" --script >"$sqlf" 2>>"$blog" \
     || { abort_build "couldn't compare the database with the new tables (see above)."; }
   if ! grep -qE '^(CREATE|ALTER|DROP)' "$sqlf"; then ok "tables already up to date"
@@ -975,9 +1067,11 @@ EOF
       abort_build "these changes would drop data in the new app's own database, so I stopped. Old app untouched."
     fi
     say "  $(grep -cE '^(CREATE|ALTER)' "$sqlf") statements to create or extend tables in the new app's own database"
-    { echo "BEGIN;"; cat "$sqlf"; echo "COMMIT;"; } >"$sqlf.tx"; mv "$sqlf.tx" "$sqlf"; chown 1000:1000 "$sqlf"
-    builder "$rel" npx prisma db execute --schema "$S" --file .schema-change.sql >>"$blog" 2>&1 \
+    { echo "BEGIN;"; cat "$sqlf"; echo "COMMIT;"; } >"$sqlf.tx"; mv "$sqlf.tx" "$sqlf"; chmod 644 "$sqlf"
+    BUILDER_ARGS=(-v "$sqlf:/run/schema-change.sql:ro")
+    builder "$rel" npx prisma db execute --schema "$S" --file /run/schema-change.sql >>"$blog" 2>&1 \
       || { abort_build "creating the tables failed (it was rolled back as a whole)."; }
+    BUILDER_ARGS=()
     local left; left="$(builder "$rel" npx prisma migrate diff --from-schema-datasource "$S" --to-schema-datamodel "$S" --script 2>/dev/null | grep -cE '^(CREATE|ALTER|DROP)' || true)"
     [[ "$left" == 0 ]] || { abort_build "the database still differs from the new tables ($left statements)."; }
     ok "tables created"
@@ -987,8 +1081,8 @@ EOF
   if [[ "$users" == 0 ]]; then
     local pw; pw="$(openssl rand -base64 33 | tr -d '\n/+=' | cut -c1-28)"
     printf '%s' "$pw" >"$TMPD/pw"; chmod 644 "$TMPD/pw"
-    docker run --rm --label "$OWNER_LABEL" --network "${PROJECT}_default" --user 1000:1000 -v "$rel:/app" -v "$TMPD/pw:/run/pw:ro" -w /app \
-      -e "DATABASE_URL=$DBURL" -e "ADMIN_EMAIL=$ADMIN_EMAIL" "$BASE_IMAGE" node -e '
+    DATABASE_URL="$DBURL" docker run --rm --label "$OWNER_LABEL" --network "${PROJECT}_default" --user 1000:1000 -v "$rel:/app" -v "$TMPD/pw:/run/pw:ro" -w /app \
+      -e DATABASE_URL -e "ADMIN_EMAIL=$ADMIN_EMAIL" "$BASE_IMAGE" node -e '
         const {PrismaClient}=require("@prisma/client");const b=require("bcryptjs");const fs=require("fs");const d=new PrismaClient();
         b.hash(fs.readFileSync("/run/pw","utf8"),12).then(h=>d.user.create({data:{email:process.env.ADMIN_EMAIL,name:"Admin",role:"ADMIN",passwordHash:h}})).then(()=>d.$disconnect())' \
       || { rm -f "$TMPD/pw"; abort_build "creating the admin login failed."; }
@@ -1008,7 +1102,8 @@ EOF
   builder "$rel" npm prune --omit=dev --no-audit --no-fund --loglevel=error >/dev/null || warn "couldn't trim build-only packages; the image is just larger"
   [[ -d "$rel/node_modules/.prisma/client" ]] || { abort_build "the database client went missing after trimming packages."; }
   ABORT_IMAGE="$image"
-  docker build -q --label "$OWNER_LABEL" -t "$image" "$rel" >/dev/null || { abort_build "building the app image failed."; }
+  local kit=0; docker buildx version >/dev/null 2>&1 && kit=1
+  DOCKER_BUILDKIT=$kit docker build -q --label "$OWNER_LABEL" -f "$dockerfile" -t "$image" "$rel" >/dev/null || { abort_build "building the app image failed."; }
   ok "image $image ($(docker image inspect -f '{{.Size}}' "$image" | awk '{printf "%.0f MB", $1/1048576}'))"
 
   head1 "8. Trial run and health check"
@@ -1020,6 +1115,14 @@ EOF
     docker rm -f "${PROJECT}-candidate" >/dev/null
     abort_build "the new version failed the checks above, so it wasn't started. $([[ "${LIVE:-}" == new ]] && echo "$DOMAIN stays on the version it was on." || echo "The old app still serves $DOMAIN.")"
   fi
+  local checkout; checkout="$(checkout_state "$cport")"
+  if [[ "$checkout" == closed ]]; then
+    bad "checkout is closed in the new version: $(docker logs "${PROJECT}-candidate" 2>&1 | grep -F 'Checkout is closed.' | tail -1 | sed 's/^.*Checkout is closed\. //' || true)"
+    if [[ "${LIVE:-}" == new ]] && ! confirm "Put it on $DOMAIN anyway? Customers could search but not book until this is fixed."; then
+      docker rm -f "${PROJECT}-candidate" >/dev/null
+      abort_build "$DOMAIN stays on the version it was on."
+    fi
+  else ok "checkout: ${checkout:-unknown}"; fi
   docker rm -f "${PROJECT}-candidate" >/dev/null
 
   head1 "9. Start"
@@ -1086,6 +1189,12 @@ cmd_stage() {
   head1 "Test address $STAGE_HOST"
   say "  Adds one new nginx file, $STAGE_CONF, sending $STAGE_HOST to the new app."
   say "  $TARGET_CONF ($DOMAIN) and every other site are left as they are."
+  case "$(checkout_state "$NEW_PORT")" in
+    open) warn "this copy takes real payments and makes real bookings, also at the test address." ;;
+    closed) warn "checkout is closed in this copy: its TripJack and payment settings don't match (one real, one test)." ;;
+    test) say "  Payments and bookings there are test ones." ;;
+    *) warn "this copy is too old to say whether its payments are real. Run build again first if you aren't sure." ;;
+  esac
   confirm "Add the test address?" || die "stopped. Nothing was changed."
   mkdir -p "$STAGE_ACME"; chmod 755 "$STAGE_ACME"
   local prev="$TMPD/stage.prev"; [[ -f "$STAGE_CONF" ]] && cp -p "$STAGE_CONF" "$prev"
@@ -1197,6 +1306,19 @@ cmd_cutover() {
   local n; n="$(count_lines "$real" "$OLD_PORT")"
   [[ "$n" -ge 1 ]] || die "$real has no proxy_pass to port $OLD_PORT that I can change."
   env_preview
+  # The settings shown below must be the ones the running copy was built with.
+  mkdir -p "$TMPD/now"
+  py envmap "$TMPD/old.json" "$TMPD/now" "https://$DOMAIN" write "$TRIPJACK_URL" "$PAYGLOCAL_URL" "$SECRETS/extra.env" >/dev/null
+  docker inspect "${PROJECT}-app-1" >"$TMPD/app.json"
+  local changed; changed="$(py drift "$TMPD/app.json" "$TMPD/now/app-env.json")"
+  [[ -z "$changed" ]] || die "these settings changed since the new app was built: $changed. Run build again, then cutover. Nothing was changed."
+  local checkout; checkout="$(checkout_state "$NEW_PORT")"
+  case "$checkout" in
+    open|test) ;;
+    closed) die "the new app keeps checkout closed, because its TripJack and payment settings don't match (one real, one test). Fix the keys, run build again, then cutover. Nothing was changed." ;;
+    *) die "this copy of the new app can't say whether its payments are real. Run build again, then cutover. Nothing was changed." ;;
+  esac
+  check_real_ip || die "add that line first. Nothing was changed."
   local before="$TMPD/before.txt"; snapshot_others "$before"
 
   head1 "1. What changes"
@@ -1208,8 +1330,8 @@ cmd_cutover() {
   say ""
   say "    TripJack (flights, hotels, cabs, TripSafe): $SUPPLIER_DESC"
   say "    Payments: $PAYMENT_DESC"
-  if [[ "$SUPPLIER_KIND" == mock || "$PAYMENT_KIND" == mock ]]; then
-    warn "customers would see sample flights or test payments (above)."
+  if [[ "$checkout" != open ]]; then
+    warn "customers would see sample flights, test bookings or test payments (above)."
     confirm "Go live anyway with sample data or test payments?" || die "stopped. Nothing was changed."
   fi
   confirm "Switch $DOMAIN to the new app (backups first)?" || die "stopped. Nothing was changed."
@@ -1465,10 +1587,10 @@ cmd_admin_password() {
     let pw="";process.stdin.on("data",c=>pw+=c).on("end",async()=>{
       if(pw.length<12){console.error("no password");process.exit(1)}
       const e=process.env.MT_EMAIL;const data={passwordHash:await b.hash(pw,12),active:true};
-      if(process.env.MT_RESET_2FA==="1"){data.totpSecret=null;data.totpEnabledAt=null}
+      if(process.env.MT_RESET_2FA==="1"){data.totpSecret=null;data.totpEnabledAt=null;data.totpLastStep=0}
       // Signs out every device that used the old password (older versions of the app don't have the counter).
       const u=await d.user.update({where:{email:e},data:{...data,credentialsVersion:{increment:1}}}).catch(()=>d.user.update({where:{email:e},data}));
-      await d.authThrottle.deleteMany({where:{OR:[{key:"email:"+e},{key:{startsWith:"ip:"}}]}}).catch(()=>{});
+      await d.authThrottle.deleteMany({where:{OR:[{key:"email:"+e},{key:{startsWith:"pair:"+e+"|"}},{key:{startsWith:"known:"}},{key:{startsWith:"ip:"}}]}}).catch(()=>{});
       await d.passwordReset.deleteMany({where:{userId:u.id}}).catch(()=>{});
       const back=await d.user.findUnique({where:{email:e}});
       console.log(back&&back.active&&await b.compare(pw,back.passwordHash||"")?"VERIFIED":"MISMATCH");
@@ -1494,13 +1616,18 @@ cmd_admin_check() {
   ok "new app is running ($cid)"
   admin_where
   local twofa; twofa="$(docker exec "$cid" printenv ADMIN_2FA 2>/dev/null || true)"
-  if [[ "${twofa,,}" == off ]]; then say "  Phone code step: off (ADMIN_2FA=off)"; else say "  Phone code step: on. After the password, you'll be asked to scan a QR code (first time) or enter a 6-digit code."; fi
+  if [[ "${twofa,,}" == off ]]; then say "  Phone code step: off (ADMIN_2FA=off)"
+  else
+    say "  Phone code step: on. After the password, you'll be asked to scan a QR code (first time) or enter a 6-digit code."
+    say "  The first time also needs a setup code. It is emailed to the admin address, and this shows it too:"
+    say "    sudo docker logs $cid 2>&1 | grep admin-setup | tail -1"
+  fi
   out="$(docker exec "$cid" node -e '
     const {PrismaClient}=require("@prisma/client");const d=new PrismaClient();(async()=>{
       const a=await d.user.findMany({where:{role:"ADMIN"},select:{email:true,active:true,passwordHash:true,totpEnabledAt:true}});
       const now=Date.now();
       for(const u of a){
-        const t=await d.authThrottle.findUnique({where:{key:"email:"+u.email}}).catch(()=>null);
+        const t=await d.authThrottle.findFirst({where:{OR:[{key:"email:"+u.email},{key:{startsWith:"pair:"+u.email+"|"}}],lockedUntil:{gt:new Date()}},orderBy:{lockedUntil:"desc"}}).catch(()=>null);
         const lock=t&&t.lockedUntil&&t.lockedUntil.getTime()>now?Math.ceil((t.lockedUntil.getTime()-now)/60000):0;
         console.log("  - "+u.email+": "+(u.active?"active":"SWITCHED OFF")+", "+(u.passwordHash?"has a password":"NO PASSWORD")+", phone code "+(u.totpEnabledAt?"set up":"not set up yet")+(lock?", LOCKED for "+lock+" more min (too many wrong tries)":""));
       }

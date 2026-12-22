@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { audit } from "../audit";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 
 export type FormState = { ok?: boolean; message?: string; errors?: Record<string, string> } | null;
@@ -66,7 +67,7 @@ function parse(fd: FormData) {
 export async function savePromoAction(_p: FormState, fd: FormData): Promise<FormState> {
   let id = String(fd.get("id") ?? "");
   try {
-    await assertAdmin();
+    const admin = await assertAdmin();
     const r = parse(fd);
     if (!r.success) {
       const errors: Record<string, string> = {};
@@ -94,8 +95,12 @@ export async function savePromoAction(_p: FormState, fd: FormData): Promise<Form
       showOnSite: v.showOnSite,
       active: v.active,
     };
-    if (id) await db.promoCode.update({ where: { id }, data });
-    else id = (await db.promoCode.create({ data })).id;
+    await db.$transaction(async (tx) => {
+      const old = id ? await tx.promoCode.findUniqueOrThrow({ where: { id } }) : null;
+      if (id) await tx.promoCode.update({ where: { id }, data });
+      else id = (await tx.promoCode.create({ data })).id;
+      await audit(tx, admin, old ? "promo-edit" : "promo-add", `Promo ${v.code}`, old, data);
+    });
     refreshAdmin("/admin/promos");
   } catch (e) {
     return { ok: false, message: errMsg(e) };
@@ -105,9 +110,14 @@ export async function savePromoAction(_p: FormState, fd: FormData): Promise<Form
 
 export async function togglePromoAction(_p: R, fd: FormData): Promise<R> {
   try {
-    await assertAdmin();
+    const admin = await assertAdmin();
     const id = String(fd.get("id"));
-    const p = await db.promoCode.update({ where: { id }, data: { active: fd.get("active") === "1" } });
+    const active = fd.get("active") === "1";
+    const p = await db.$transaction(async (tx) => {
+      const row = await tx.promoCode.update({ where: { id }, data: { active } });
+      await audit(tx, admin, "promo-switch", `Promo ${row.code}`, null, { active });
+      return row;
+    });
     refreshAdmin("/admin/promos");
     return { ok: true, message: `${p.code} is now ${p.active ? "active" : "paused"}.` };
   } catch (e) {
@@ -117,9 +127,13 @@ export async function togglePromoAction(_p: R, fd: FormData): Promise<R> {
 
 export async function deletePromoAction(_p: R, fd: FormData): Promise<R> {
   try {
-    await assertAdmin();
+    const admin = await assertAdmin();
     const id = String(fd.get("id"));
-    const p = await db.promoCode.delete({ where: { id } });
+    const p = await db.$transaction(async (tx) => {
+      const row = await tx.promoCode.delete({ where: { id } });
+      await audit(tx, admin, "promo-delete", `Promo ${row.code}`, row, null);
+      return row;
+    });
     refreshAdmin("/admin/promos");
     if (!fd.get("back")) return { ok: true, message: `${p.code} deleted.` };
   } catch (e) {

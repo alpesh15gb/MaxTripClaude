@@ -16,8 +16,9 @@ export const metadata = { title: "Journey" };
 export default async function JourneyPage({ params }: { params: Promise<{ id: string }> }) {
   await requireAdmin();
   const { id } = await params;
-  const s = await db.funnelSession.findUnique({ where: { id }, include: { events: { orderBy: { createdAt: "asc" } } } });
+  const s = await db.funnelSession.findUnique({ where: { id }, include: { events: { orderBy: { createdAt: "desc" }, take: 200 } } });
   if (!s) notFound();
+  s.events.reverse(); // the newest 200, oldest first
   const [booking, settings, user] = await Promise.all([
     s.bookingId ? db.booking.findUnique({ where: { id: s.bookingId }, select: { id: true, ref: true, status: true, total: true } }) : null,
     getSettings(),

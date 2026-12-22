@@ -32,7 +32,7 @@ Tests: `npm test` (pricing rules, promo codes, PayGlocal request signing, bookin
 | Corporate approver | manager@acme.test | Corp@123 |
 | Corporate employee | employee@acme.test | Corp@123 |
 
-These passwords are public, so they only exist in local development. On a production server the seed refuses to run unless `ALLOW_SEED=true` is set, and then gives the demo logins a random password (or `SEED_PASSWORD`). If a site was seeded before this rule existed, change or remove these accounts.
+These passwords are public, so they are only used with the local SQLite file (or when you set `SEED_DEMO_PASSWORDS=1`). With any other database, or in production, the seed refuses to run unless `ALLOW_SEED=true` and `SEED_PASSWORD` (12 characters or more) are set. The demo logins then get that password, and it is never printed. The seed also stops when the database holds accounts that aren't demo data. If a site was seeded before this rule existed, change or remove these accounts.
 
 In sandbox mode the payment step opens MaxTravel's own test page (`/pay/sandbox/...`) where you can pay or simulate a failure. No money moves.
 

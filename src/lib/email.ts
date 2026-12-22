@@ -1,6 +1,6 @@
 import "server-only";
 import { forCustomer } from "@/lib/site/customer-text";
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 import { db } from "@/lib/db";
 import { fmtDate, money } from "@/lib/format";
 import { BRAND } from "@/lib/brand";
@@ -11,11 +11,27 @@ import { getSettings } from "@/lib/pricing";
 // Without SMTP_URL nothing is sent and the UI never claims that an email went out.
 export const emailEnabled = () => !!process.env.SMTP_URL;
 
-let transport: nodemailer.Transporter | null = null;
+let transport: Transporter | null = null;
 function mailer() {
   if (!emailEnabled()) return null;
-  transport ??= nodemailer.createTransport(process.env.SMTP_URL!);
+  transport ??= nodemailer.createTransport(withTls(process.env.SMTP_URL!));
   return transport;
+}
+
+/**
+ * smtp:// starts unencrypted and only switches to TLS if the server offers it, which someone on the way can
+ * hide. So TLS is required, except for a mail server on this machine. A relay inside a private network
+ * that has no TLS needs "?requireTLS=false" on the address, on purpose.
+ */
+export function withTls(raw: string) {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return raw;
+  }
+  if (u.protocol !== "smtp:" || /^(localhost|127(\.\d+){3}|\[::1\])$/.test(u.hostname) || u.searchParams.has("requireTLS")) return raw;
+  return `${raw}${raw.includes("?") ? "&" : "?"}requireTLS=true`;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
