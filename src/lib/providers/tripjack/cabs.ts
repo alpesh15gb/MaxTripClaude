@@ -3,8 +3,10 @@
 // (debits the MaxTravel TripJack wallet) -> /cabs/v1/booking/details. Cancellation goes through
 // /cabs/v1/amendment. Base URL and key come from env; nothing is hard-coded.
 import { SupplierError } from "../types";
+import { TtlMap } from "@/lib/ttl-map";
 import { BRAND } from "@/lib/brand";
 import { tripjackKey, tripjackPayUserId } from "./account";
+import { parseAnswer } from "./client";
 import type { BookResult, CabOption, CabPolicyRule, CabProvider, CabSearch, PlaceSuggestion } from "../types";
 
 const BASE = () => (process.env.TRIPJACK_CABS_BASE_URL || "https://apitest-cabs.tripjack.com").replace(/\/$/, "");
@@ -26,11 +28,11 @@ export async function tjCabs<T>(method: "GET" | "POST", path: string, body?: unk
       signal: ctrl.signal,
       cache: "no-store",
     });
-    const json = (await res.json().catch(() => ({}))) as Envelope<T>;
+    const json = parseAnswer(await res.text(), res) as Envelope<T>;
     if (!res.ok || json.success === false) {
       const err = typeof json.error === "object" ? json.error : undefined;
       const msg = err?.message || json.message || (typeof json.error === "string" ? json.error : "") || `Cab booking error ${res.status}`;
-      throw new SupplierError(msg, err?.code || json.errorCode || `HTTP_${res.status}`, json);
+      throw new SupplierError(msg, err?.code || json.errorCode || `HTTP_${res.status}`, json, res.status);
     }
     return json.data as T;
   } catch (e) {
@@ -52,41 +54,50 @@ export interface TjLocation {
   address: { city?: string; country?: string; postalCode?: string; subLocality?: string };
 }
 
-const locCache = new Map<string, { at: number; loc: TjLocation }>();
+// What a place id stands for is always the supplier's own answer. Nothing a visitor typed is kept here,
+// so one visitor can't change the address another one sees or books.
+type Spot = Omit<TjLocation, "displayAddress">;
+const SPOTS = new TtlMap<Spot>(6 * 3600_000, 5000);
+const LABELS = new TtlMap<string>(24 * 3600_000, 20_000);
+const tidy = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 300);
 
 async function places(input: string): Promise<PlaceSuggestion[]> {
   if (input.trim().length < 2) return [];
-  const d = await tjCabs<{ places?: { id: string; displayLabel?: string; name?: string; value?: string; order?: number }[] }>("POST", "/cabs/v1/google-places", { input: input.trim() });
-  return (d?.places ?? [])
+  const d = await tjCabs<{ places?: { id: string; displayLabel?: string; name?: string; value?: string; order?: number }[] }>("POST", "/cabs/v1/google-places", { input: tidy(input) });
+  const list = (d?.places ?? [])
     .slice()
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .map((p) => ({ id: p.value || p.id, label: p.displayLabel || p.name || "" }))
     .filter((p) => p.id && p.label);
+  for (const p of list) LABELS.set(p.id, p.label);
+  return list;
 }
 
-async function resolve(label: string, placeId?: string): Promise<TjLocation> {
-  const cacheKey = placeId || `q:${label.toLowerCase()}`;
-  const hit = locCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.loc;
+async function resolve(typed: string, placeId?: string): Promise<TjLocation> {
+  const label = tidy(typed);
   let id = placeId;
-  let display = label;
-  if (!id) {
-    const first = (await places(label))[0];
-    if (!first) throw new SupplierError(`We couldn't find "${label}". Pick a place from the suggestions.`, "PLACE_NOT_FOUND");
-    id = first.id;
-    display = first.label;
+  let display = id ? LABELS.get(id) : undefined;
+  if (!id || !display) {
+    // The id and the name come from the browser separately. When we don't remember the pair, the name is
+    // looked up, and a name that doesn't belong to the id wins over the id: it is what the customer reads.
+    const found = await places(label);
+    const hit = found.find((p) => p.id === id) ?? found[0];
+    if (!hit) throw new SupplierError(`We couldn't find "${label.slice(0, 80)}". Pick a place from the suggestions.`, "PLACE_NOT_FOUND");
+    id = hit.id;
+    display = hit.label;
   }
+  const known = SPOTS.get(id);
+  if (known) return { ...known, displayAddress: display };
   const d = await tjCabs<{ location?: { lat: number; lng: number }; address?: { city?: string; country?: string; postalCode?: string } }>("POST", "/cabs/v1/get-lat-long", { placeId: id });
-  if (!d?.location) throw new SupplierError(`We couldn't locate "${label}".`, "PLACE_NOT_FOUND");
-  const loc: TjLocation = {
+  if (!d?.location) throw new SupplierError(`We couldn't locate "${label.slice(0, 80)}".`, "PLACE_NOT_FOUND");
+  const spot: Spot = {
     type: "location",
-    displayAddress: display,
     lat: String(d.location.lat),
     long: String(d.location.lng),
     address: { city: d.address?.city, country: d.address?.country, postalCode: d.address?.postalCode },
   };
-  locCache.set(cacheKey, { at: Date.now(), loc });
-  return loc;
+  SPOTS.set(id, spot);
+  return { ...spot, displayAddress: display };
 }
 
 /* ---------------- Quotes ---------------- */
@@ -291,7 +302,8 @@ export const tripjackCabs: CabProvider = {
     const body = await quoteRequest(q);
     const d = await tjCabs<TjQuoteData>("POST", "/cabs/v2/quotes", body);
     const pax = q.pax ?? 1;
-    return mapQuotes(d).filter((c) => c.seats >= pax);
+    const names = { pickup: body.origin.displayAddress, drop: q.to && q.tripType !== "HOURLY" ? body.destination.displayAddress : undefined };
+    return mapQuotes(d).filter((c) => c.seats >= pax).map((c) => ({ ...c, ...names }));
   },
   async book(req): Promise<BookResult> {
     const cab = (req.extra?.cab ?? null) as CabOption | null;

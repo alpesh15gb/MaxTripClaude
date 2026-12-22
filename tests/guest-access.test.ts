@@ -24,10 +24,10 @@ describe("Find a booking", () => {
 
   it("stops repeated guessing from one client", () => {
     const t = 1_000_000;
-    for (let i = 0; i < 8; i++) expect(allowLookup("1.2.3.4", t + i)).toBe(true);
-    expect(allowLookup("1.2.3.4", t + 10)).toBe(false);
-    expect(allowLookup("5.6.7.8", t + 10)).toBe(true);
-    expect(allowLookup("1.2.3.4", t + 11 * 60_000)).toBe(true);
+    for (let i = 0; i < 8; i++) expect(allowLookup("1.2.3.4", "", t + i)).toBe(true);
+    expect(allowLookup("1.2.3.4", "", t + 10)).toBe(false);
+    expect(allowLookup("5.6.7.8", "", t + 10)).toBe(true);
+    expect(allowLookup("1.2.3.4", "", t + 11 * 60_000)).toBe(true);
   });
 
   it("finds a paid booking only with the right contact, never a draft", async () => {

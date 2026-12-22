@@ -3,8 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FlaskConical, Lock, ShieldCheck, BadgeCheck } from "lucide-react";
 import { db } from "@/lib/db";
-import { paymentMode } from "@/lib/payments";
-import { canAccessBooking } from "@/app/actions/booking";
+import { paymentMode, supplierIsLive } from "@/lib/payments";
+import { canEditBooking } from "@/app/actions/booking";
 import { LogoMark } from "@/components/logo";
 import { PRODUCT_ICON } from "@/components/booking/itinerary-summary";
 import { money, money2 } from "@/lib/format";
@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Secure payment (sandbox)", robots: {
 export default async function SandboxPayPage({ params }: { params: Promise<{ txn: string }> }) {
   const { txn } = await params;
   const pay = await db.payment.findUnique({ where: { merchantTxnId: txn }, include: { booking: true } });
-  if (!pay || pay.provider !== "MOCK" || paymentMode() !== "MOCK" || !(await canAccessBooking(pay.booking))) notFound();
+  if (!pay || pay.provider !== "MOCK" || paymentMode() !== "MOCK" || supplierIsLive() || !(await canEditBooking(pay.booking))) notFound();
   const b = pay.booking;
   const Icon = PRODUCT_ICON[b.product as keyof typeof PRODUCT_ICON] ?? ShieldCheck;
 

@@ -1,6 +1,8 @@
 import { forCustomer } from "@/lib/site/customer-text";
 import Link from "next/link";
 import { Alert } from "@/components/ui";
+import type { User } from "@prisma/client";
+import { bookingScope, isManager } from "@/lib/corporate/data";
 import { db } from "@/lib/db";
 import { money } from "@/lib/format";
 
@@ -10,15 +12,16 @@ const ERRORS: Record<string, string> = {
   forbidden: "You can only decide on requests from people who report to you. Ask your travel admin for help.",
   self: "You can't approve a trip you booked or are travelling on. Another travel admin or approver has to.",
   changed: "The price of this trip changed, so it wasn't booked. The traveller has to check the new total and send it again.",
+  edited: "This trip changed after you opened the page. Please check its details and total below, then decide again.",
   decided: "This request has already been decided by someone else.",
   server: "Something went wrong on our side. Please try again in a moment.",
 };
 
 /** Banner shown after an approve/reject, read back from the booking itself so it always reflects what really happened. */
-export async function ApprovalResult({ companyId, decided, error }: { companyId: string; decided?: string; error?: string }) {
+export async function ApprovalResult({ user, decided, error }: { user: Pick<User, "id" | "role" | "companyId">; decided?: string; error?: string }) {
   if (error) return <Alert tone="error" className="mb-5">{ERRORS[error] ?? ERRORS.server}</Alert>;
   if (!decided) return null;
-  const b = await db.booking.findFirst({ where: { id: decided, companyId }, include: { company: true, traveller: true } });
+  const b = await db.booking.findFirst({ where: { AND: [{ id: decided }, isManager(user.role) ? { companyId: user.companyId! } : bookingScope(user)] }, include: { company: true, traveller: true } });
   if (!b) return null;
   const who = b.traveller?.name ?? b.contactName ?? "the traveller";
   const link = (

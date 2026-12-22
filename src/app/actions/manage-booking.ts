@@ -2,7 +2,8 @@
 import { forCustomer } from "@/lib/site/customer-text";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { canAccessBooking } from "@/app/actions/booking";
+import { canEditBooking } from "@/app/actions/booking";
+import { allow } from "@/lib/rate-limit";
 import { CancelError, selfCancelBlocker, cancelBooking, quoteCancellation } from "@/lib/booking/cancellation";
 import { customerCancelPreview, type CustomerCancelPreview } from "@/lib/booking/customer-price";
 import { alertDesk } from "@/lib/alerts";
@@ -11,11 +12,12 @@ import { fmtDate } from "@/lib/format";
 import { SupplierError } from "@/lib/providers/types";
 
 // What a customer can do with their own booking: see what cancelling costs, cancel, or ask for a
-// date change. Each action checks that this visitor may see the booking.
+// date change. Each action checks that this visitor may change the booking: for a company's booking that
+// takes a sign-in, finding it by reference isn't enough.
 
 async function ownBooking(id: string) {
   const b = await db.booking.findUnique({ where: { id }, include: { payments: true } });
-  if (!b || !(await canAccessBooking(b))) return null;
+  if (!b || !(await canEditBooking(b))) return null;
   return b;
 }
 
@@ -32,6 +34,7 @@ export async function quoteMyCancellationAction(bookingId: string): Promise<Quot
   if (!b) return { ok: false, error: "We couldn't find this booking." };
   const block = selfCancelBlocker(b);
   if (block) return { ok: false, error: block };
+  if (!allow(`cancel-quote:${b.id}`, 10, 10 * 60_000)) return { ok: false, error: "Please wait a few minutes before checking again, or call us." };
   try {
     return { ok: true, preview: customerCancelPreview(await quoteCancellation(b.id)) };
   } catch (e) {
@@ -39,7 +42,7 @@ export async function quoteMyCancellationAction(bookingId: string): Promise<Quot
   }
 }
 
-export type CancelState = { ok: true; pending: boolean } | { ok: false; error: string };
+export type CancelState = { ok: true; pending: boolean } | { ok: false; error: string; changed?: boolean };
 
 export async function cancelMyBookingAction(bookingId: string, reason: string): Promise<CancelState> {
   const b = await ownBooking(bookingId);
@@ -47,13 +50,16 @@ export async function cancelMyBookingAction(bookingId: string, reason: string): 
   const block = selfCancelBlocker(b);
   if (block) return { ok: false, error: block };
   try {
-    const after = await cancelBooking(b.id, { by: "CUSTOMER", reason: `Cancelled by customer${reason.trim() ? `: ${reason.trim().slice(0, 200)}` : ""}` });
+    const after = await cancelBooking(b.id, { by: "CUSTOMER", reason: `Cancelled by customer${reason.trim() ? `: ${plain(reason, 200)}` : ""}` });
     revalidatePath(`/booking/${b.id}`);
     return { ok: true, pending: after.status === "CANCELLING" };
   } catch (e) {
-    return { ok: false, error: friendly(e) };
+    return { ok: false, error: friendly(e), changed: e instanceof CancelError && e.code === "QUOTE_CHANGED" };
   }
 }
+
+/** Free text from the browser on one line. */
+const plain = (s: unknown, max: number) => String(s ?? "").replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim().slice(0, max);
 
 export type ChangeState = { ok: true } | { ok: false; error: string } | undefined;
 
@@ -65,15 +71,19 @@ export async function requestDateChangeAction(bookingId: string, _prev: ChangeSt
   if (b.status !== "CONFIRMED" || (b.product !== "FLIGHT" && b.product !== "HOTEL")) return { ok: false, error: "Date changes can be asked for on confirmed flights and hotels." };
   const date = String(fd.get("date") ?? "");
   const returnDate = String(fd.get("returnDate") ?? "");
-  const note = String(fd.get("note") ?? "").trim().slice(0, 500);
+  const note = plain(fd.get("note"), 500);
   if (!DAY.test(date)) return { ok: false, error: "Choose the new date." };
   if (returnDate && !DAY.test(returnDate)) return { ok: false, error: "Choose a valid return date." };
   if (new Date(`${date}T00:00:00+05:30`).getTime() < Date.now() - 24 * 3600_000) return { ok: false, error: "Choose a date from today onwards." };
   if (returnDate && returnDate < date) return { ok: false, error: b.product === "HOTEL" ? "Check-out must be after check-in." : "The return date must be after the new travel date." };
-  const open = await db.changeRequest.count({ where: { bookingId: b.id, status: "OPEN" } });
-  if (open >= 2) return { ok: false, error: "We already have your change request and will call you shortly." };
-
-  await db.changeRequest.create({ data: { bookingId: b.id, kind: "DATE_CHANGE", details: JSON.stringify({ date, returnDate: returnDate || null, note }) } });
+  const added = await db.$transaction(async (tx) => {
+    // Writing the booking first makes requests sent at the same moment wait for each other.
+    await tx.booking.update({ where: { id: b.id }, data: { updatedAt: new Date() } });
+    if ((await tx.changeRequest.count({ where: { bookingId: b.id, status: "OPEN" } })) >= 2) return false;
+    await tx.changeRequest.create({ data: { bookingId: b.id, kind: "DATE_CHANGE", details: JSON.stringify({ date, returnDate: returnDate || null, note }) } });
+    return true;
+  });
+  if (!added) return { ok: false, error: "We already have your change request and will call you shortly." };
   const label = b.product === "HOTEL" ? `${fmtDate(date)}${returnDate ? ` to ${fmtDate(returnDate)}` : ""}` : `${fmtDate(date)}${returnDate ? `, return ${fmtDate(returnDate)}` : ""}`;
   await alertDesk(`change:${b.id}:${date}`, `Date change asked: ${b.ref}`, [`${b.title}`, `New dates: ${label}`, ...(note ? [`Note: ${note}`] : []), `Contact: ${b.contactName ?? ""} ${b.contactPhone ?? ""} ${b.contactEmail ?? ""}`], { everyMinutes: 60 }).catch(() => {});
   await sendBookingNote(b.id, "Date change request received", "We've got your date change request", [

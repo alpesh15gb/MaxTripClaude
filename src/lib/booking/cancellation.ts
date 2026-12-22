@@ -4,8 +4,8 @@
 import "server-only";
 import type { Booking, Payment, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { cabs, flights, hotels } from "@/lib/providers";
-import { isUncertain, type Amendable, type CancelQuote } from "@/lib/providers/types";
+import { amendableFor } from "@/lib/providers";
+import { isUncertain, type CancelQuote } from "@/lib/providers/types";
 import { getSettings } from "@/lib/pricing";
 import { money, safeJson } from "@/lib/format";
 import { alertDesk } from "@/lib/alerts";
@@ -63,10 +63,6 @@ type WithPayments = Booking & { payments: Payment[] };
 const QUOTE_TTL_MS = 30 * 60_000;
 const round = (n: number) => Math.round(n);
 
-function providerFor(product: string): Amendable | null {
-  return product === "FLIGHT" ? flights() : product === "HOTEL" ? hotels() : product === "CAB" ? cabs() : null;
-}
-
 export function cancellationOf(b: { cancellation: string | null }): CancellationRecord | null {
   return safeJson<CancellationRecord | null>(b.cancellation, null);
 }
@@ -96,7 +92,7 @@ export function customerRefund(
   // Insurance that was bought (or is being issued) stays with the traveller; insurance never bought is
   // refunded with the rest; insurance that failed was refunded already and isn't in what is held.
   const cover = safeJson<FlightCover | null>(b.insurance, null);
-  const insuranceKept = cover && (cover.status === "ISSUED" || cover.status === "PENDING") ? b.insuranceTotal : 0;
+  const insuranceKept = cover && ["ISSUED", "PENDING", "ISSUING"].includes(cover.status) ? b.insuranceTotal : 0;
   const insuranceRefunded = cover?.status === "FAILED" ? (cover.refunded ?? b.insuranceTotal) : 0;
   const bookingFee = round(b.convenienceFee + b.gstOnFee);
   const owed = b.total - bookingFee - insuranceKept - insuranceRefunded - supplierCharges - ourFee;
@@ -116,22 +112,35 @@ async function load(bookingId: string): Promise<WithPayments> {
 }
 
 /** Can this booking be cancelled online right now? Returns the reason when it can't. */
-export function cancelBlocker(b: Pick<Booking, "status" | "product" | "travelDate">): string | null {
+export function cancelBlocker(b: Pick<Booking, "status" | "product" | "travelDate"> & Partial<Pick<Booking, "insurance" | "updatedAt">>): string | null {
   if (b.status === "CANCELLING") return "The cancellation is already with the supplier.";
   if (b.status === "CANCELLED") return "This booking is already cancelled.";
   if (b.status !== "CONFIRMED") return "Only confirmed bookings can be cancelled online.";
   if (b.product === "INSURANCE") return "Insurance policies are cancelled by our desk. Please write to us.";
   if (b.travelDate && b.product === "FLIGHT" && b.travelDate.getTime() + 24 * 3600_000 < Date.now()) return "This trip has already happened.";
+  // The policy is bought in the minute after the ticket. Refunding it at the same time could pay it back twice.
+  const cover = safeJson<FlightCover | null>(b.insurance ?? null, null);
+  if (cover && ["SELECTED", "ISSUING"].includes(cover.status) && b.updatedAt && Date.now() - b.updatedAt.getTime() < 10 * 60_000) {
+    return "The travel insurance for this trip is still being issued. Please try again in a few minutes.";
+  }
   return null;
 }
 
+/** When a stay or a ride starts, from the saved trip (Indian time; a stay starts at noon on the check-in day). */
+function startsAt(b: { product: string; itinerary?: string }) {
+  const q = safeJson<{ search?: { checkIn?: string; date?: string; time?: string } } | null>(b.itinerary ?? null, null)?.search;
+  const at = b.product === "HOTEL" && q?.checkIn ? `${q.checkIn}T12:00:00+05:30` : b.product === "CAB" && q?.date ? `${q.date}T${q.time ?? "00:00"}:00+05:30` : "";
+  return at ? Date.parse(at) : NaN;
+}
+
 /** Why a customer can't cancel online (null when they can): the general rules plus the online cut-off. */
-export function selfCancelBlocker(b: Pick<Booking, "status" | "product" | "travelDate">): string | null {
+export function selfCancelBlocker(b: Pick<Booking, "status" | "product" | "travelDate"> & Partial<Pick<Booking, "insurance" | "updatedAt" | "itinerary">>): string | null {
   const block = cancelBlocker(b);
   if (block) return block;
   if (b.product === "FLIGHT" && b.travelDate && b.travelDate.getTime() - Date.now() < 4 * 3600_000) {
     return "Flights can be cancelled online until 4 hours before departure. Please call us now and we'll help.";
   }
+  if (startsAt(b) <= Date.now()) return `This ${b.product === "HOTEL" ? "stay" : "ride"} has already started, so it can't be cancelled online. Please contact our desk and we'll help.`;
   return null;
 }
 
@@ -140,7 +149,7 @@ export async function quoteCancellation(bookingId: string): Promise<CancelPrevie
   const b = await load(bookingId);
   const block = cancelBlocker(b);
   if (block) throw new CancelError(block, "LOCKED");
-  const p = providerFor(b.product);
+  const p = amendableFor(b);
   const supplierPaid = round(b.supplierFare + b.addonsTotal);
   let q: CancelQuote;
   if (p?.cancelQuote) {
@@ -180,10 +189,15 @@ export async function cancelBooking(bookingId: string, opts: { reason?: string; 
   if (block) throw new CancelError(block, "LOCKED");
 
   const prev = cancellationOf(b);
-  const fresh = prev?.state === "QUOTED" && prev.quote && Date.now() - Date.parse(prev.quote.at) < QUOTE_TTL_MS;
-  const quote = fresh ? prev!.quote! : await quoteCancellation(b.id);
+  const shown = prev?.state === "QUOTED" ? prev.quote : undefined;
+  // A hotel's charge steps up at a set time, so it is always worked out at the moment of cancelling.
+  const fresh = shown && b.product !== "HOTEL" && Date.now() - Date.parse(shown.at) < QUOTE_TTL_MS;
+  const quote = fresh ? shown : await quoteCancellation(b.id);
+  if (shown && opts.refundOverride === undefined && shown.refund - quote.refund >= 1) {
+    throw new CancelError(`The cancellation charges have gone up since you last looked. The refund would now be ${money(quote.refund)} instead of ${money(shown.refund)}. Nothing was cancelled. Please check the new amount and confirm again.`, "QUOTE_CHANGED");
+  }
 
-  const p = providerFor(b.product);
+  const p = amendableFor(b);
   if (!p?.cancel) throw new CancelError("This booking can't be cancelled online. Please cancel it on the supplier's portal.", "UNSUPPORTED");
 
   // Claim it before the supplier is asked, so two clicks can't cancel (and refund) it twice.
@@ -285,7 +299,7 @@ export async function progressCancellations() {
       }
       continue;
     }
-    const p = providerFor(b.product);
+    const p = amendableFor(b);
     try {
       const s = p?.cancelStatus ? await p.cancelStatus(b.supplierRef ?? "", rec.amendmentId) : { state: "PENDING" as const };
       if (s.state === "DONE") {

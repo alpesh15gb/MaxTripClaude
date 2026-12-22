@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { mockFlights } from "@/lib/providers/mock/flights";
+import { searchedFlights } from "./search-helper";
 import { mockGateway, signSandboxToken } from "@/lib/payments/mock";
 import { createFlightDraft, handlePaymentResult, recheckPendingBookings, saveDetails, startCheckout } from "@/lib/booking/service";
 import { cancelBooking, customerRefund, progressCancellations, quoteCancellation } from "@/lib/booking/cancellation";
@@ -17,7 +18,7 @@ const contact = { name: "Asha Rao", email: "asha@example.com", phone: "987654321
 
 async function paidFlight(n: number, refundable = true) {
   const s = search(n);
-  const r = await mockFlights.search(s);
+  const r = await searchedFlights(s);
   const fare = r.onward.flatMap((o) => o.fares).find((f) => f.refundable === refundable && (f.cancelFee ?? 0) > 0) ?? r.onward[0].fares[0];
   let b = await createFlightDraft({ channel: "B2C" }, s, [fare.id]);
   b = await saveDetails(b.id, { travellers: [traveller], contact });

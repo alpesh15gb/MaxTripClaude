@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Lock, ShieldCheck } from "lucide-react";
-import { appUrl, canAccessBooking } from "@/app/actions/booking";
+import { appUrl, canEditBooking } from "@/app/actions/booking";
 import { LogoMark } from "@/components/logo";
 import { checkoutOptions, razorpayTestMode } from "@/lib/payments/razorpay";
 import { money2 } from "@/lib/format";
@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Secure payment", robots: { index: fa
 export default async function RazorpayPayPage({ params }: { params: Promise<{ txn: string }> }) {
   const { txn } = await params;
   const opts = await checkoutOptions(txn);
-  if (!opts || !(await canAccessBooking(opts.pay.booking))) notFound();
+  if (!opts || !(await canEditBooking(opts.pay.booking))) notFound();
   const b = opts.pay.booking;
   if (opts.pay.status === "SUCCESS" || b.status === "CONFIRMED") redirect(`/booking/${b.id}`);
   // A payment that no longer fits the booking (or was closed) must not be paid: start again from checkout.

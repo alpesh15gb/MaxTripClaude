@@ -6,6 +6,7 @@ import { gatewayFor, type CallbackResult } from "@/lib/payments";
 import { mockGateway, signSandboxToken } from "@/lib/payments/mock";
 import { hmac } from "@/lib/payments/razorpay";
 import { mockFlights } from "@/lib/providers/mock/flights";
+import { searchedFlights } from "./search-helper";
 import { applyPromo, createFlightDraft, handlePaymentResult, recheckPendingBookings, saveDetails, startCheckout, type Actor } from "@/lib/booking/service";
 import { cancelBooking } from "@/lib/booking/cancellation";
 
@@ -15,7 +16,7 @@ const traveller = { type: "ADULT" as const, title: "Mr", firstName: "Ravi", last
 const s = { from: "DEL", to: "BOM", date: toDay(addDays(new Date(), 22)), pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" as const };
 
 async function draft(actor: Actor = { channel: "B2C" }) {
-  const id = (await mockFlights.search(s)).onward[0].fares[0].id;
+  const id = (await searchedFlights(s)).onward[0].fares[0].id;
   const b = await createFlightDraft(actor, s, [id]);
   return saveDetails(b.id, { travellers: [traveller], contact });
 }

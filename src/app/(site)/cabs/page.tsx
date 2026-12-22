@@ -1,4 +1,4 @@
-import { forCustomer } from "@/lib/site/customer-text";
+import { searchError } from "@/lib/search/friendly";
 import { currentVisitor, takeLiveSearch } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import { Car, Check, Clock, Fuel, Luggage, MapPin, Plane, Route, Star, Timer, Users, X, BadgeCheck, CalendarDays } from "lucide-react";
@@ -34,7 +34,7 @@ export default async function CabsPage({ searchParams }: { searchParams: SP }) {
     takeLiveSearch(await currentVisitor());
     list = await cabs().search(q);
   } catch (e) {
-    error = forCustomer((e as Error).message);
+    error = searchError(e, "We couldn't get cab fares just now. Please try again in a moment.");
   }
   const actor = await currentActor();
   const prices = await priceList(
@@ -44,7 +44,7 @@ export default async function CabsPage({ searchParams }: { searchParams: SP }) {
   );
   const items = list.map((c, i) => ({ c, price: prices[i] })).sort((a, b) => a.price - b.price);
   const route = `${place(q.from)}${q.to ? ` → ${place(q.to)}` : ""}`;
-  await track({ product: "CAB", stage: "RESULTS", search: q, searchLabel: `${TRIP_LABEL[q.tripType]} · ${route} · ${fmtDate(q.date)} ${q.time}`, userId: actor.userId, detail: `${items.length} results` });
+  if (!error) await track({ product: "CAB", stage: "RESULTS", search: q, searchLabel: `${TRIP_LABEL[q.tripType]} · ${route} · ${fmtDate(q.date)} ${q.time}`, userId: actor.userId, detail: `${items.length} results` });
   const first = items[0]?.c;
   const searchJson = JSON.stringify(q);
 

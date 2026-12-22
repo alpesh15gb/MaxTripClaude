@@ -17,6 +17,8 @@ import type {
 import { isUncertain, SupplierError } from "../types";
 import { parseFareRules } from "./fare-rules";
 
+const CABIN_RANK: Record<Cabin, number> = { ECONOMY: 0, PREMIUM_ECONOMY: 1, BUSINESS: 2, FIRST: 3 };
+
 /* ---- Raw TripJack shapes (subset we use) ---- */
 interface TjSeg {
   id: string;
@@ -211,11 +213,14 @@ export const tripjackFlights: FlightProvider = {
     const segs = res.tripInfos.flatMap((t) => t.sI);
     const fq: FlightSearch = q ?? { from: segs[0].da.code, to: segs[segs.length - 1].aa.code, date: segs[0].dt.slice(0, 10), pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" };
     const option = mapTrip({ sI: segs, totalPriceList: res.tripInfos[0].totalPriceList }, fq, 0, "O");
+    // Every part of the trip counts for the cabin, not only the first: company rules go by the highest.
+    const cabins = res.tripInfos.map((t) => mapTrip(t, fq, 0, "O").fares[0]?.cabin).filter(Boolean);
+    const cabin = cabins.reduce((a, c) => (CABIN_RANK[c] > CABIN_RANK[a] ? c : a), option.fares[0].cabin);
     const fC = res.totalPriceInfo.totalFareDetail.fC;
     const alert = res.alerts?.find((a) => a.type === "FAREALERT");
     const ssr = (k: "BAGGAGE" | "MEAL"): AddonItem[] =>
       segs.flatMap((s) => (s.ssrInfo?.[k] ?? []).map((x) => ({ code: x.code, label: x.desc, amount: x.amount, segmentId: s.id })));
-    const fare: FareOption = { ...option.fares[0], total: fC.TF, base: fC.BF, taxes: fC.TAF };
+    const fare: FareOption = { ...option.fares[0], cabin, total: fC.TF, base: fC.BF, taxes: fC.TAF };
     const review: FlightReview = {
       supplierRef: res.bookingId,
       priceId: priceIds.join(","),

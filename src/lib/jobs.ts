@@ -5,6 +5,7 @@ import { money } from "@/lib/format";
 import { recheckPendingBookings } from "@/lib/booking/service";
 import { progressCancellations } from "@/lib/booking/cancellation";
 import { supplierMode } from "@/lib/providers";
+import { pruneFunnel } from "@/lib/funnel";
 
 // Background work while the server runs: paid bookings still waiting on the supplier, cancellations
 // still with the airline, the TripJack wallet, and old sign-in codes. Started from instrumentation.ts.
@@ -40,6 +41,8 @@ export async function runJobsOnce() {
   await Promise.allSettled([
     db.otpCode.deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - 24 * 3600_000) } } }),
     db.passwordReset.deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - 24 * 3600_000) } } }),
+    pruneFunnel(),
+    db.searchRoute.deleteMany({ where: { lastAt: { lt: new Date(now.getTime() - 60 * 86400_000) } } }),
     db.authThrottle.deleteMany({ where: { firstAt: { lt: new Date(now.getTime() - 24 * 3600_000) }, OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }] } }),
   ]);
   lastRun.at = now;

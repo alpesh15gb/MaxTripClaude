@@ -13,7 +13,7 @@ import { bookLive, quoteLive } from "./live";
 import { DEFAULT_RATE_CARD, PLAN_IDS, QuoteRefusal, tripsafePlans, type RateCard } from "./plans";
 
 export const RATE_CARD_KEY = "tripsafe.rateCard";
-const live = () => process.env.SUPPLIER_MODE === "tripjack" && !!process.env.TRIPJACK_API_KEY;
+const live = () => process.env.SUPPLIER_MODE === "tripjack";
 
 export async function loadRateCard(): Promise<RateCard> {
   const row = await db.setting.findUnique({ where: { key: RATE_CARD_KEY } });

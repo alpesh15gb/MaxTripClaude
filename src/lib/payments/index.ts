@@ -1,17 +1,13 @@
 import { payglocal } from "./payglocal";
 import { razorpay } from "./razorpay";
 import { mockGateway } from "./mock";
+import { paymentMode } from "./real-money";
 import type { PaymentGateway } from "./types";
 
-export type PaymentMode = "RAZORPAY" | "PAYGLOCAL" | "MOCK";
-export const paymentMode = (): PaymentMode => {
-  const m = process.env.PAYMENT_MODE;
-  if (m === "razorpay" && process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) return "RAZORPAY";
-  if (m === "payglocal" && process.env.PAYGLOCAL_MERCHANT_ID) return "PAYGLOCAL";
-  return "MOCK";
-};
+export { modeProblem, paymentMode, supplierIsLive, testPayment, type PaymentMode } from "./real-money";
 export const gateway = (): PaymentGateway => {
   const m = paymentMode();
+  if (m === "UNAVAILABLE") throw new Error("Payments are not set up: check PAYMENT_MODE and the gateway keys");
   return m === "RAZORPAY" ? razorpay : m === "PAYGLOCAL" ? payglocal : mockGateway;
 };
 /** The gateway a stored payment was taken with, so refunds and checks go to the right place. */

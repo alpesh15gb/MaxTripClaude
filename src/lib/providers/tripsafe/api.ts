@@ -3,6 +3,7 @@
 // Shapes follow MaxTravel's earlier app, which ran against TripJack's test server.
 import { SupplierError } from "../types";
 import { tripjackBase, tripjackKey } from "../tripjack/account";
+import { parseAnswer } from "../tripjack/client";
 
 export interface TsBenefit { name: string; type?: string; visibility?: string; sumInsured?: string; description?: string }
 export interface TsPlan {
@@ -41,11 +42,14 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Pr
   } catch {
     throw new SupplierError("The insurance service did not respond. Please try again.", "TIMEOUT");
   }
-  const json = (await res.json().catch(() => null)) as { success?: boolean; data?: T; error?: { code?: string; message?: string } } | null;
-  if (!res.ok || json?.success !== true || json.data === undefined) {
-    const code = typeof json?.error?.code === "string" ? json.error.code : `HTTP_${res.status}`;
+  const text = await res.text().catch(() => {
+    throw new SupplierError("The insurance service did not finish its answer. Please try again.", "NETWORK");
+  });
+  const json = parseAnswer(text, res) as { success?: boolean; data?: T; error?: { code?: string; message?: string } };
+  if (!res.ok || json.success !== true || json.data === undefined) {
+    const code = typeof json.error?.code === "string" ? json.error.code : `HTTP_${res.status}`;
     console.warn("[tripsafe] request failed", { path: path.replace(/\/[A-Za-z0-9_-]{8,}$/, "/:id"), status: res.status, code });
-    throw new SupplierError(code === "INS_8353" ? "No insurance plan is available for this trip." : "The insurance service could not complete this request.", code);
+    throw new SupplierError(code === "INS_8353" ? "No insurance plan is available for this trip." : "The insurance service could not complete this request.", code, undefined, res.status);
   }
   return json.data;
 }

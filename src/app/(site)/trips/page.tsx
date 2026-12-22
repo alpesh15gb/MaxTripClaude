@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ChevronRight, Luggage, Plus } from "lucide-react";
 import { ProductIcon } from "@/components/site/product-icon";
 import { Badge, EmptyState, LinkButton } from "@/components/ui";
+import { forgetBookingsAction } from "@/app/actions/booking";
 import { currentUser } from "@/lib/auth";
 import { grantedBookingIds } from "@/lib/booking/guest-access";
 import { visitorId } from "@/lib/funnel";
@@ -84,6 +85,14 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
             </p>
           </div>
           <FindBookingForm compact />
+          {all.length > 0 && (
+            <form action={forgetBookingsAction} className="mt-3 border-t border-ink-100 pt-3 text-sm text-ink-500">
+              On a shared computer?{" "}
+              <button type="submit" className="font-bold text-brand-700 hover:underline">
+                Forget bookings on this device
+              </button>
+            </form>
+          )}
         </section>
       )}
 

@@ -1,6 +1,7 @@
 // What a customer may see of a booking's price. The supplier's fare and our margin stay on the server:
 // GST on the margin is part of the fare line, because fee, GST and rate together would give the margin away.
 import type { Booking } from "@prisma/client";
+import { forCustomer } from "@/lib/site/customer-text";
 import type { CancelPreview } from "./cancellation";
 import type { CheckoutItinerary, Itinerary } from "./types";
 
@@ -48,5 +49,5 @@ export const customerCancelPreview = (p: CancelPreview): CustomerCancelPreview =
   insuranceKept: p.insuranceKept,
   refund: p.refund,
   estimate: p.estimate,
-  message: p.message,
+  message: p.message ? forCustomer(p.message) : undefined,
 });

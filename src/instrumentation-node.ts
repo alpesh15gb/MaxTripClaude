@@ -11,6 +11,10 @@ export async function startNodeTasks() {
   // Keys saved in admin Settings go over the environment before anything reads it.
   const { startKeyOverlay } = await import("./lib/api-keys/runtime");
   await startKeyOverlay();
+  const { modeProblem, paymentMode } = await import("./lib/payments/real-money");
+  const problem = modeProblem(paymentMode());
+  if (problem) console.error(`[start-up] Checkout is closed. ${problem}`);
+  if (process.env.SUPPLIER_MODE === "tripjack" && !process.env.TRIPJACK_API_KEY) console.error("[start-up] SUPPLIER_MODE is tripjack but TRIPJACK_API_KEY is missing, so searches and bookings will fail.");
   const { startJobs } = await import("./lib/jobs");
   startJobs();
   if (process.env.SUPPLIER_MODE !== "tripjack" || !process.env.TRIPJACK_API_KEY || process.env.SEARCH_WARMUP === "off") return;

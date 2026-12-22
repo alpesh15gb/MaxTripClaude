@@ -25,10 +25,21 @@ export function resumePath(s: Pick<FunnelSession, "product" | "search" | "search
   return LANDING[s.product] ?? "/";
 }
 
+/** Shoppers type these themselves and staff send them on, so only plain words get through: no links, no line breaks. */
+const plainName = (s: string | null | undefined) => {
+  const first = (s ?? "").trim().split(/\s+/)[0] ?? "";
+  return /^[\p{L}\p{M}'’-]{1,30}$/u.test(first) ? first : "";
+};
+function plainLabel(s: string | null | undefined) {
+  const t = (s ?? "").replace(/[\p{C}\s]+/gu, " ").trim();
+  if (!t || /:\/\/|www\.|\b[a-z0-9-]+\.(?:[a-z]{2,})(?:\/|\b)/i.test(t)) return "";
+  return t.slice(0, 160);
+}
+
 /** Friendly WhatsApp / email text. Only generated for copying — nothing is sent. */
 export function recoveryMessage(s: Pick<FunnelSession, "product" | "search" | "searchLabel" | "itemLabel" | "itemPrice" | "name">, supportPhone: string) {
-  const first = s.name?.split(" ")[0];
-  const what = s.itemLabel ?? s.searchLabel ?? "your trip";
+  const first = plainName(s.name);
+  const what = plainLabel(s.itemLabel) || plainLabel(s.searchLabel) || "your trip";
   const noun = { FLIGHT: "flight", HOTEL: "stay", CAB: "cab", INSURANCE: "travel insurance" }[s.product] ?? "trip";
   const link = appUrl() + resumePath(s);
   return [

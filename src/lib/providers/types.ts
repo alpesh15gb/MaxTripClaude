@@ -261,6 +261,9 @@ export interface CabPolicyRule {
   description: string;
 }
 export interface CabOption {
+  /** The supplier's own names for the pickup and drop this was priced for. */
+  pickup?: string;
+  drop?: string;
   /** Stable across searches (vehicle type, category and vendor), so a re-quote can find it again. */
   id: string;
   category: "HATCHBACK" | "SEDAN" | "SUV" | "PREMIUM" | "TEMPO";
@@ -428,6 +431,8 @@ export interface HotelProvider extends Amendable {
   search(q: HotelSearch): Promise<HotelSummary[]>;
   detail(id: string, q: HotelSearch): Promise<HotelDetail | null>;
   review(hotelId: string, optionId: string, q: HotelSearch): Promise<HotelReview>;
+  /** True when this hotel is one of those listed for the city. */
+  inCity(hotelId: string, city: string): Promise<boolean>;
   book(r: BookRequest): Promise<BookResult>;
 }
 export interface PlaceSuggestion {
@@ -448,17 +453,18 @@ export interface InsuranceProvider {
 }
 
 export class SupplierError extends Error {
-  constructor(message: string, public code = "SUPPLIER_ERROR", public details?: unknown) {
+  /** httpStatus: the supplier's HTTP answer, when there was one. */
+  constructor(message: string, public code = "SUPPLIER_ERROR", public details?: unknown, public httpStatus?: number) {
     super(message);
   }
 }
 
 /**
  * True when a supplier call failed in a way that says nothing about the booking itself (a timeout,
- * a dropped connection or a server error). The booking may well have gone through, so the caller
+ * a dropped connection, an unreadable answer or any server error, whatever code it carries). The booking may well have gone through, so the caller
  * should ask the supplier for its status instead of treating it as failed.
  */
 export function isUncertain(e: unknown) {
   if (!(e instanceof SupplierError)) return false;
-  return e.code === "TIMEOUT" || e.code === "NETWORK" || /^HTTP_5\d\d$/.test(e.code);
+  return ["TIMEOUT", "NETWORK", "UNREADABLE"].includes(e.code) || (e.httpStatus ?? 0) >= 500 || /^HTTP_5\d\d$/.test(e.code);
 }

@@ -25,9 +25,12 @@ import { csvCell } from "@/lib/corporate/data";
 import { db } from "@/lib/db";
 import { addDays, toDay } from "@/lib/format";
 import { mockFlights } from "@/lib/providers/mock/flights";
+import { searchedFlights } from "./search-helper";
 import { authSecret, deriveKey } from "@/lib/secret";
 import { safeNext } from "@/lib/site/safe-next";
 
+const BROWSER_1 = "11111111-1111-4111-8111-111111111111";
+const BROWSER_2 = "22222222-2222-4222-8222-222222222222";
 const contact = { name: "Ravi Kumar", email: "ravi@example.com", phone: "9876543210" };
 const traveller = { type: "ADULT" as const, title: "Mr", firstName: "Ravi", lastName: "Kumar", gender: "M" };
 const s = { from: "DEL", to: "BOM", date: toDay(addDays(new Date(), 20)), pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" as const };
@@ -52,11 +55,11 @@ const fd = (o: Record<string, string>) => {
   return f;
 };
 const draft = async (actor: Parameters<typeof createFlightDraft>[0]) => {
-  const id = (await mockFlights.search(s)).onward[0].fares[0].id;
+  const id = (await searchedFlights(s)).onward[0].fares[0].id;
   const b = await createFlightDraft(actor, s, [id]);
   return saveDetails(b.id, { travellers: [traveller], contact });
 };
-const corpDraft = (u: U) => draft({ channel: "CORPORATE", companyId: company, userId: u.id, travellerUserId: u.id, sessionId: "browser-1" });
+const corpDraft = (u: U) => draft({ channel: "CORPORATE", companyId: company, userId: u.id, travellerUserId: u.id, sessionId: BROWSER_1 });
 const fresh = (id: string) => db.booking.findUniqueOrThrow({ where: { id } });
 
 beforeAll(async () => {
@@ -135,7 +138,7 @@ describe("pending and suspended companies", () => {
   it.each(["PENDING", "SUSPENDED"])("%s: no portal, no company bookings, no company money", async (status) => {
     const b = await corpDraft(emp);
     await createSession(emp);
-    jar.set("mt_vid", "browser-1");
+    jar.set("mt_vid", BROWSER_1);
     expect(await canEditBooking(b)).toBe(true);
     await db.company.update({ where: { id: company }, data: { status } });
     expect(await redirectOf(requireCorporate())).toBe("/corporate/account-status");
@@ -157,7 +160,7 @@ describe("pending and suspended companies", () => {
 describe("company bookings", () => {
   it("aren't open to the browser that made them once signed out, nor to other companies", async () => {
     const b = await corpDraft(emp);
-    jar.set("mt_vid", "browser-1");
+    jar.set("mt_vid", BROWSER_1);
     expect(await canAccessBooking(b)).toBe(false);
     await createSession(outsider);
     expect(await canAccessBooking(b)).toBe(false);
@@ -184,13 +187,13 @@ describe("company bookings", () => {
 
 describe("sandbox payments", () => {
   it("give a result token only to whoever may pay for the booking", async () => {
-    const b = await draft({ channel: "B2C", sessionId: "browser-2" });
+    const b = await draft({ channel: "B2C", sessionId: BROWSER_2 });
     await startCheckout(b.id, "http://x");
     const pay = await db.payment.findFirstOrThrow({ where: { bookingId: b.id } });
     expect(pay.merchantTxnId).toMatch(/^MTX[0-9A-Z]{8,9}[0-9A-F]{16}$/);
-    jar.set("mt_vid", "someone-else");
+    jar.set("mt_vid", "33333333-3333-4333-8333-333333333333");
     expect(await sandboxPayAction(pay.merchantTxnId, "success", "CARD")).toEqual({ error: "We couldn't find this payment." });
-    jar.set("mt_vid", "browser-2");
+    jar.set("mt_vid", BROWSER_2);
     expect((await sandboxPayAction(pay.merchantTxnId, "success", "CARD")).token).toBeTruthy();
   });
 });
@@ -217,7 +220,7 @@ describe("sign-in and sign-up limits", () => {
 
 describe("small things", () => {
   it("only redirects within the site", async () => {
-    for (const bad of ["//evil.test", "/\\evil.test", "/\t/evil.test", "/\n/evil.test", "https://evil.test", "javascript:alert(1)", "", null]) expect(safeNext(bad)).toBeNull();
+    for (const bad of ["//evil.test", "/\\evil.test", "/\t/evil.test", "/\n/evil.test", "/.//evil.test", "/admin/..//evil.test", "https://evil.test", "javascript:alert(1)", "", null]) expect(safeNext(bad)).toBeNull();
     for (const good of ["/", "/trips", "/checkout/abc?x=1#y"]) expect(safeNext(good)).toBe(good);
     expect(await redirectOf(logoutAction(fd({ next: "//evil.test" })))).toBe("/");
     expect(await redirectOf(logoutAction(fd({ next: "/corporate/login" })))).toBe("/corporate/login");

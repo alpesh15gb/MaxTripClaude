@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { RejectedCallback, type GatewayStatus, type InitiateInput, type InitiateResult, type PaymentGateway } from "./types";
 
 const cfg = () => ({
-  base: process.env.PAYGLOCAL_BASE_URL || "https://api.uat.payglocal.in",
+  // Never assumed: a missing address once meant PayGlocal's test server.
+  base: (process.env.PAYGLOCAL_BASE_URL || "").trim().replace(/\/+$/, ""),
   mid: process.env.PAYGLOCAL_MERCHANT_ID || "",
   privateKid: process.env.PAYGLOCAL_PRIVATE_KID || "",
   publicKid: process.env.PAYGLOCAL_PUBLIC_KID || "",
@@ -53,6 +54,7 @@ const limits = () => ({ cache: "no-store" as const, redirect: "error" as const, 
 
 async function call<T>(path: string, payload: unknown): Promise<T> {
   const c = cfg();
+  if (!c.base) throw new Error("PAYGLOCAL_BASE_URL is not set");
   const { jwe, jws } = await signedRequest(payload);
   const res = await fetch(`${c.base}${path}`, {
     method: "POST",

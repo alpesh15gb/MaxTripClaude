@@ -1,6 +1,8 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
+import { allowAddress } from "@/lib/rate-limit";
+import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor-cookie";
 
 // Tracks where each shopper is in the booking funnel so the admin can see where people drop off.
 export const STAGES = ["SEARCH", "RESULTS", "SELECT", "TRAVELLERS", "PAYMENT", "COMPLETED"] as const;
@@ -14,11 +16,14 @@ export const STAGE_LABEL: Record<Stage, string> = {
   COMPLETED: "Booked",
 };
 const rank = (s: string) => STAGES.indexOf(s as Stage);
-export const VISITOR_COOKIE = "mt_vid";
 
+/** This browser's visitor id. Anything we wouldn't have made ourselves counts as none. */
 export async function visitorId() {
-  return (await cookies()).get(VISITOR_COOKIE)?.value ?? null;
+  const v = (await cookies()).get(VISITOR_COOKIE)?.value;
+  return isVisitorId(v) ? v : null;
 }
+
+const cut = (s: string | null | undefined, max: number) => s?.slice(0, max);
 
 interface TrackInput {
   product: string;
@@ -36,13 +41,17 @@ interface TrackInput {
 }
 
 /** Record a funnel step. Never throws: tracking must not break booking. */
-export async function track(t: TrackInput) {
+export async function track(input: TrackInput) {
   try {
     const vid = await visitorId();
     if (!vid) return null;
+    // Every view writes a row, so one address can only add so many.
+    if (!(await allowAddress("track", 120, 10 * 60_000))) return null;
+    const t: TrackInput = { ...input, searchLabel: cut(input.searchLabel, 200), itemLabel: cut(input.itemLabel, 300), detail: cut(input.detail, 300), name: cut(input.name, 100), email: cut(input.email, 120), phone: cut(input.phone, 25) };
     const ua = (await headers()).get("user-agent") ?? "";
     const device = /mobile|android|iphone/i.test(ua) ? "Mobile" : "Desktop";
-    const searchJson = t.search ? JSON.stringify(t.search) : undefined;
+    const json = t.search ? JSON.stringify(t.search) : undefined;
+    const searchJson = json && json.length <= 4000 ? json : undefined;
     const prefix = `${vid}:${t.product}:`;
     let s = await db.funnelSession.findFirst({ where: { sid: { startsWith: prefix }, completed: false }, orderBy: { updatedAt: "desc" } });
 
@@ -95,6 +104,15 @@ export async function track(t: TrackInput) {
     console.error("funnel track failed", e);
     return null;
   }
+}
+
+/** Old browsing history has no use and holds contact details: rows untouched for half a year go. */
+export async function pruneFunnel(days = 180) {
+  const old = { lt: new Date(Date.now() - days * 86400_000) };
+  const ids = (await db.funnelSession.findMany({ where: { updatedAt: old }, select: { id: true }, take: 500 })).map((s) => s.id);
+  if (!ids.length) return 0;
+  await db.$transaction([db.funnelEvent.deleteMany({ where: { sessionId: { in: ids } } }), db.funnelSession.deleteMany({ where: { id: { in: ids } } })]);
+  return ids.length;
 }
 
 /** Mark a booking's journey as completed (called after payment, possibly from a webhook with no cookies). */

@@ -5,7 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import { checkoutItinerary, customerPrice } from "@/lib/booking/customer-price";
 import { getBooking, policyFare, visiblePromos } from "@/lib/booking/service";
-import { canAccessBooking, canEditBooking } from "@/app/actions/booking";
+import { canAccessBooking, canEditBooking, maySeePassports } from "@/app/actions/booking";
 import { returnedPayment } from "@/lib/booking/refunds";
 import { currentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -73,7 +73,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
       : b.traveller
         ? [{ id: b.traveller.id, name: b.traveller.name }]
         : [];
-    const violations = policyViolations(c.policy, it, policyFare(b), b.travelDate);
+    const violations = policyViolations(c.policy, it, policyFare(b), b.travelDate, { insured: !!b.insurance });
     const billingMode = (c.billingMode as CorporateInfo["billingMode"]) ?? "WALLET";
     const billingNote =
       billingMode === "WALLET"
@@ -117,6 +117,11 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
         selected: savedCover && quote.offers.some((o) => o.id === savedCover.plan.id) ? savedCover.plan.id : null,
       }
     : null;
+
+  // Someone who found this booking by its reference types passport and birth details again.
+  const full = await maySeePassports(b);
+  const saved = safeJson<Traveller[]>(b.travellers, []);
+  const travellersShown = full ? saved : saved.map((t) => ({ ...t, dob: undefined, passportNo: undefined, passportExpiry: undefined }));
 
   const returned = returnedPayment(b.payments);
 
@@ -162,7 +167,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
             it={checkoutItinerary(it)}
             prices={{ ...customerPrice(b), promoCode: b.promoCode }}
             slots={slotsFor(it)}
-            initialTravellers={safeJson<Traveller[]>(b.travellers, [])}
+            initialTravellers={travellersShown}
             initialAddons={safeJson<SelectedAddon[]>(b.addons, [])}
             initialContact={initialContact}
             initialGst={initialGst}

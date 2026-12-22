@@ -2,7 +2,8 @@
 import { db } from "@/lib/db";
 import { adminTwoStepOn } from "@/lib/auth";
 import { checkKeys, KEY_DEFS, type KeyInput } from "@/lib/api-keys/defs";
-import { saveKeys } from "@/lib/api-keys/runtime";
+import { openKey, saveKeys, settingsWith } from "@/lib/api-keys/runtime";
+import { modeProblem, paymentModeOf } from "@/lib/payments/real-money";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 import type { FormState } from "./settings";
 
@@ -27,7 +28,6 @@ export async function saveApiKeysAction(_p: FormState, fd: FormData): Promise<Fo
     if (!r.ok) return { ok: false, errors: r.errors };
     // Only write what actually changed, so the log shows real changes.
     const existing = new Map((await db.setting.findMany({ where: { key: { startsWith: "apikey." } } })).map((s) => [s.key.slice(7), s.value]));
-    const { openKey } = await import("@/lib/api-keys/runtime");
     const changes: Record<string, string | null> = {};
     for (const [name, v] of Object.entries(r.changes)) {
       const had = existing.get(name);
@@ -40,11 +40,16 @@ export async function saveApiKeysAction(_p: FormState, fd: FormData): Promise<Fo
       if (v === null ? had !== undefined : current !== v) changes[name] = v;
     }
     if (!Object.keys(changes).length) return { ok: true, message: "Nothing changed." };
-    await saveKeys(changes);
+    // Test payments beside real TripJack bookings would give trips away, and the other way round would
+    // sell trips that don't exist. That pair is never saved.
+    const after = settingsWith(changes);
+    const mode = paymentModeOf(after);
+    const problem = modeProblem(mode, after);
+    if (problem && mode !== "UNAVAILABLE") return { ok: false, message: `Not saved. ${problem} Change both sides together: live Razorpay keys with TripJack's live servers, or test payments with TripJack's test servers.` };
     const detail = Object.entries(changes).map(([n, v]) => `${n} ${v === null ? "cleared (extra.env applies)" : "set"}`).join(", ");
-    await db.adminAudit.create({ data: { actorId: actor.id, actorEmail: actor.email, action: "api-keys", detail } });
+    await saveKeys(changes, { actorId: actor.id, actorEmail: actor.email, action: "api-keys", detail });
     refreshAdmin("/admin/settings");
-    return { ok: true, message: "API keys saved and in use now. Use Test connection to check them." };
+    return { ok: true, message: problem ? `Saved. ${problem}` : "API keys saved and in use now. Use Test connection to check them." };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }

@@ -3,6 +3,7 @@ import type { Booking, Payment } from "@prisma/client";
 import { db } from "@/lib/db";
 import { fulfill, fullyPaid, markIssued, recheckSupplier, refundAndClose } from "@/lib/booking/service";
 import { cancelBooking, cancellationOf, quoteCancellation } from "@/lib/booking/cancellation";
+import { takePromo } from "@/lib/booking/promos";
 import { refundMoney } from "@/lib/booking/refunds";
 import { money, round2 } from "@/lib/format";
 import { fmtDateTime } from "@/lib/format";
@@ -11,6 +12,7 @@ import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 import { REFUND_MARK } from "../constants";
 
 type R = { ok: boolean; message?: string } | null;
+class PromoGone extends Error {}
 
 export async function quoteCancellationAction(_p: R, fd: FormData): Promise<R> {
   try {
@@ -71,10 +73,21 @@ export async function retrySupplierAction(_p: R, fd: FormData): Promise<R> {
     if (!b) return { ok: false, message: "Booking not found." };
     if (b.status !== "FAILED") return { ok: false, message: "Only failed bookings can be retried." };
     if (!b.payments.some((p) => p.status === "SUCCESS")) return { ok: false, message: "The payment has already been refunded, so the booking can't be retried. Ask the customer to book again." };
+    if (b.payments.some((p) => p.status === "SUCCESS" && p.refundingAt)) return { ok: false, message: "A refund for this booking is under way or got no clear answer, so it can't be booked again. Check the payment on the gateway dashboard first." };
     if (!fullyPaid(b)) return { ok: false, message: "Part of the payment has been refunded, so what is held doesn't cover this booking. Refund the rest and ask the customer to book again." };
     // Claim it first, so two clicks (or two people) can't book it twice.
-    const claimed = await db.booking.updateMany({ where: { id, status: "FAILED" }, data: { status: "PENDING_PAYMENT" } });
-    if (!claimed.count) return { ok: false, message: "Someone is already retrying this booking." };
+    // The promo code's use was given back when it failed, so it has to be free to take again.
+    const claimed = await db.$transaction(async (tx) => {
+      const w = await tx.booking.updateMany({ where: { id, status: "FAILED", payments: { none: { status: "SUCCESS", refundingAt: { not: null } } } }, data: { status: "PENDING_PAYMENT" } });
+      if (!w.count) return "Someone is already retrying this booking.";
+      const hold = b.promoCode ? await takePromo(tx, await tx.booking.findUniqueOrThrow({ where: { id } }), { paid: true }) : null;
+      if (hold && !hold.ok) throw new PromoGone(hold.reason);
+      return null;
+    }).catch((e) => {
+      if (e instanceof PromoGone) return `The promo code ${b.promoCode} can't be used for this booking any more (${e.message}) Refund it and ask the customer to book again.`;
+      throw e;
+    });
+    if (claimed) return { ok: false, message: claimed };
     const res = await fulfill(id);
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings");
     if (res.kind === "confirmed") return { ok: true, message: `${b.ref} is now confirmed with the supplier.` };
@@ -118,7 +131,7 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
       }),
       db.booking.update({
         where: { id },
-        data: { failureReason: `${b.failureReason ? b.failureReason + " · " : ""}${REFUND_MARK} ${admin.name} on ${fmtDateTime(new Date())}${note ? ` (${note})` : ""}` },
+        data: { refundVerifiedAt: new Date(), refundVerifiedBy: admin.id, failureReason: `${b.failureReason ? b.failureReason + " · " : ""}${REFUND_MARK} ${admin.name} on ${fmtDateTime(new Date())}${note ? ` (${note})` : ""}` },
       }),
     ]);
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");

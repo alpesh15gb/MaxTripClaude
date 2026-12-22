@@ -20,7 +20,8 @@ export interface FlightCover {
   net: number;
   /** What the shopper pays for it (premium plus any INSURANCE markup rule). */
   sell: number;
-  status: "SELECTED" | "ISSUED" | "PENDING" | "FAILED";
+  /** ISSUING: the insurer is being asked right now. */
+  status: "SELECTED" | "ISSUING" | "ISSUED" | "PENDING" | "FAILED";
   policies?: string;
   supplierRef?: string;
   reason?: string;

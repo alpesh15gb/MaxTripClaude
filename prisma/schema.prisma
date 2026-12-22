@@ -33,6 +33,15 @@ model User {
   totpEnabledAt DateTime?
   // Copied into each sign-in. Raised on a password reset or deactivation, which ends older sessions.
   credentialsVersion Int @default(0)
+  // Set once a code sent to `phone` was entered. Only a verified number can be used to sign in.
+  phoneVerifiedAt DateTime?
+  // The person hasn't opened the link sent to this address yet, so nothing shows the address is theirs.
+  emailPending  Boolean   @default(false)
+  // A password somebody else chose or saw: it only opens the "choose your own" step, until it expires.
+  mustChangePassword Boolean @default(false)
+  tempPasswordExpiresAt DateTime?
+  // The newest authenticator step used, so a code works once.
+  totpLastStep  Int       @default(0)
   createdAt     DateTime  @default(now())
   savedTravellers SavedTraveller[]
   bookings      Booking[] @relation("BookedBy")
@@ -113,6 +122,8 @@ model Booking {
   contactName      String?
   contactEmail     String?
   contactPhone     String?
+  // The email without tags and dots that lead to the same mailbox, for promo limits.
+  contactKey       String?
   supplier         String    @default("MOCK")
   supplierRef      String?
   supplierItemId   String?
@@ -142,16 +153,23 @@ model Booking {
   approvedById     String?
   approvedBy       User?     @relation("ApprovedBy", fields: [approvedById], references: [id])
   approvedAt       DateTime?
+  // Who sent the trip for approval. They can't approve it themselves.
+  submittedById    String?
   pnr              String?
   ticketNumbers    String?
   invoiceNo        String?
   failureReason    String?
+  // Staff confirmed that a refund that failed online went back by hand.
+  refundVerifiedAt DateTime?
+  refundVerifiedBy String?
   // Cancellation in progress or done: JSON {state, at, by, quote, amendmentId, supplierRefund, refund, ...}
   cancellation     String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   payments         Payment[]
   changeRequests   ChangeRequest[]
+
+  @@index([contactKey])
 }
 
 model Payment {
@@ -174,6 +192,8 @@ model Payment {
   // Set while a refund is being sent. Stays set when the gateway gave no clear answer, so the same money
   // is never sent twice; staff check the gateway and mark the refund as done.
   refundingAt   DateTime?
+  // The gateway was in test mode when this payment was started, so no real money moved. Null on old rows.
+  test          Boolean?
   // What the shopper was paying for (hash of total, travellers, extras, contact) when the payment started.
   fingerprint   String?
   // Set when captured money didn't fit the booking: how much arrived, and why it wasn't used.
@@ -220,6 +240,8 @@ model PromoRedemption {
   bookingId String   @unique
   userId    String?
   email     String?
+  phone     String?
+  sessionId String?
   // RESERVED (payment started, given back after a while) | USED (paid)
   state     String   @default("RESERVED")
   at        DateTime @default(now())
@@ -277,6 +299,9 @@ model FunnelSession {
   startedAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
   events      FunnelEvent[]
+
+  @@index([updatedAt])
+  @@index([startedAt])
 }
 
 model FunnelEvent {
@@ -286,6 +311,8 @@ model FunnelEvent {
   stage     String
   detail    String?
   createdAt DateTime      @default(now())
+
+  @@index([sessionId])
 }
 
 model Setting {
@@ -352,6 +379,7 @@ model Enquiry {
   updatedAt DateTime @updatedAt
 
   @@index([kind, status, createdAt])
+  @@index([email, createdAt])
 }
 
 // Failed sign-in attempts per email and per IP, so repeated wrong passwords lock the door for a while.
@@ -366,6 +394,8 @@ model AuthThrottle {
 model PasswordReset {
   tokenHash String    @id
   userId    String
+  // RESET (forgotten password) | SIGNUP (new account) | INVITE (added by their company) | TEMP (replacing a temporary password)
+  purpose   String    @default("RESET")
   expiresAt DateTime
   usedAt    DateTime?
   createdAt DateTime  @default(now())

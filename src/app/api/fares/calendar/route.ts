@@ -3,6 +3,7 @@ import { currentActor } from "@/app/actions/booking";
 import { AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
 import { CABIN_LABEL, supplierMode, type Cabin, type FlightSearch } from "@/lib/providers";
 import { fareCalendar, recordFareDay } from "@/lib/search/fare-calendar";
+import { currentVisitor, takeBackground } from "@/lib/search/limit";
 import { searchFlights, warmFlights } from "@/lib/search/flights";
 
 // Fare calendar for the date pickers and the results page. Reads saved fares; live mode may queue a few
@@ -21,8 +22,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Bad request" }, { status: 400 });
   }
   const actor = await currentActor();
-  const fill =
-    supplierMode() === "MOCK"
+  // Looking at saved fares is free; filling blank days isn't, so each visitor gets a small share of it.
+  const fill = !takeBackground(await currentVisitor())
+    ? undefined
+    : supplierMode() === "MOCK"
       ? async (q: FlightSearch) => {
           const { value } = await searchFlights(q);
           await recordFareDay(q, value);

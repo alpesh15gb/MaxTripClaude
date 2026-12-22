@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { addDays, toDay } from "@/lib/format";
 import { priceList } from "@/lib/pricing";
 import { mockFlights } from "@/lib/providers/mock/flights";
+import { searchedFlights } from "./search-helper";
 import { mockHotels } from "@/lib/providers/mock/hotels";
 
 // Customers see what they pay, never what the supplier charges us or what we add to it.
@@ -19,7 +20,7 @@ beforeAll(async () => {
 
 describe("the customer's price lines", () => {
   it("add up to the total and leave the margin's GST in the fare line", async () => {
-    const f = (await mockFlights.search(search)).onward[0].fares[0];
+    const f = (await searchedFlights(search)).onward[0].fares[0];
     const b = await createFlightDraft({ channel: "B2C" }, search, [f.id]);
     expect(b.markup).toBeGreaterThan(0);
     const p = customerPrice(b);
@@ -37,7 +38,7 @@ describe("the customer's price lines", () => {
     const h = (await mockHotels.search(q))[0];
     const room = (await mockHotels.detail(h.id, q))!.rooms[0];
     const hotel = await createHotelDraft({ channel: "B2C" }, q, h.id, room.id);
-    const flight = await createFlightDraft({ channel: "B2C" }, search, [(await mockFlights.search(search)).onward[0].fares[0].id]);
+    const flight = await createFlightDraft({ channel: "B2C" }, search, [(await searchedFlights(search)).onward[0].fares[0].id]);
     for (const b of [hotel, flight]) {
       const sent = JSON.stringify(checkoutItinerary(JSON.parse(b.itinerary) as Itinerary));
       expect(sent).not.toMatch(/"(total|perNight|taxes|fromPrice|totalFrom|premium|priceIds|quote|priceChanged)"/);

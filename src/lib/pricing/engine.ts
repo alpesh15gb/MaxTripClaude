@@ -65,11 +65,10 @@ export function evaluatePromo(
   input: { product: string; channel: "B2C" | "CORPORATE"; amount: number; userBookings: number; userUses: number; now?: Date },
 ): PromoCheck {
   const now = input.now ?? new Date();
-  if (!promo || !promo.active) return { ok: false, reason: "This code isn't valid." };
-  if (promo.validFrom > now) return { ok: false, reason: "This offer hasn't started yet." };
+  // The same words for a code that doesn't exist and one that isn't public yet, so guessing finds nothing.
+  if (!promo || !promo.active || promo.validFrom > now || (promo.channel !== "ALL" && promo.channel !== input.channel)) return { ok: false, reason: "This code isn't valid." };
   if (promo.validTo && promo.validTo < now) return { ok: false, reason: "This offer has expired." };
   if (!promo.products.split(",").includes(input.product)) return { ok: false, reason: `This code doesn't apply to ${input.product.toLowerCase()}s.` };
-  if (promo.channel !== "ALL" && promo.channel !== input.channel) return { ok: false, reason: "This code isn't available for this booking." };
   if (promo.usageLimit != null && promo.usedCount >= promo.usageLimit) return { ok: false, reason: "This offer is fully redeemed." };
   if (input.userUses >= promo.perUserLimit) return { ok: false, reason: "You've already used this code." };
   if (promo.firstBookingOnly && input.userBookings > 0) return { ok: false, reason: "This code is for your first booking only." };

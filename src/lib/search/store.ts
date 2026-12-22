@@ -10,6 +10,17 @@ import { setSecondLevel, type SecondLevel } from "@/lib/search-cache";
 const zip = promisify(gzip);
 const unzip = promisify(gunzip);
 let saves = 0;
+const MAX_CHARS = 1_000_000;
+const MAX_ROWS = 1500;
+
+/** Drops what has run out, then the oldest rows above the cap, so searches can't fill the disk. */
+export async function prune(maxRows = MAX_ROWS) {
+  await db.searchSnapshot.deleteMany({ where: { staleUntil: { lt: new Date() } } });
+  const extra = (await db.searchSnapshot.count()) - maxRows;
+  if (extra <= 0) return;
+  const old = await db.searchSnapshot.findMany({ orderBy: { at: "asc" }, take: Math.min(extra, 500), select: { key: true } });
+  await db.searchSnapshot.deleteMany({ where: { key: { in: old.map((r) => r.key) } } });
+}
 
 export const dbSecondLevel: SecondLevel = {
   async load(key) {
@@ -20,10 +31,10 @@ export const dbSecondLevel: SecondLevel = {
   },
   async save(key, v, at, staleUntil) {
     const value = (await zip(Buffer.from(JSON.stringify(v), "utf8"))).toString("base64");
-    if (value.length > 4_000_000) return; // a reply that big isn't worth keeping
+    if (value.length > MAX_CHARS || key.length > 500) return; // a reply that big isn't worth keeping
     const data = { value, at: new Date(at), staleUntil: new Date(staleUntil) };
     await db.searchSnapshot.upsert({ where: { key }, create: { key, ...data }, update: data });
-    if (++saves % 50 === 0) await db.searchSnapshot.deleteMany({ where: { staleUntil: { lt: new Date() } } });
+    if (++saves % 20 === 0) await prune();
   },
 };
 

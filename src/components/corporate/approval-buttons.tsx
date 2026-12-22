@@ -24,7 +24,7 @@ function Buttons({ choice, setChoice, stack }: { choice: string; setChoice: (c: 
 }
 
 /** Approve / reject controls for one pending booking. `stack` lays them out full-width for a side panel. */
-export function ApprovalButtons({ bookingId, returnTo, className, stack = false, compact = false }: { bookingId: string; returnTo: "/corporate" | "/corporate/approvals"; className?: string; stack?: boolean; compact?: boolean }) {
+export function ApprovalButtons({ bookingId, seen, returnTo, className, stack = false, compact = false }: { bookingId: string; /** Which version of the trip is on this page. */ seen: string; returnTo: "/corporate" | "/corporate/approvals"; className?: string; stack?: boolean; compact?: boolean }) {
   const [note, setNote] = useState(false);
   const [choice, setChoice] = useState("");
   const noteToggle = !note && !compact && (
@@ -35,6 +35,7 @@ export function ApprovalButtons({ bookingId, returnTo, className, stack = false,
   return (
     <form action={decideApprovalAction} className={cn("w-full", className)}>
       <input type="hidden" name="bookingId" value={bookingId} />
+      <input type="hidden" name="seen" value={seen} />
       <input type="hidden" name="returnTo" value={returnTo} />
       {note && (
         <textarea

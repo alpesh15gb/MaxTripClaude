@@ -1,4 +1,4 @@
-import { forCustomer } from "@/lib/site/customer-text";
+import { searchError } from "@/lib/search/friendly";
 import { currentVisitor } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -73,7 +73,7 @@ async function HotelResultsSection({ q, fresh }: { q: HotelSearch; fresh: boolea
     at = res.at;
     stale = res.source === "stale";
   } catch (e) {
-    error = forCustomer((e as Error).message) || "We couldn't load hotels right now.";
+    error = searchError(e, "We couldn't load hotels right now. Please try again in a moment.");
   }
   const actor = await currentActor();
   const totals = await priceList(
@@ -83,7 +83,7 @@ async function HotelResultsSection({ q, fresh }: { q: HotelSearch; fresh: boolea
   );
   const items: PricedHotel[] = list.map(({ fromPrice: _net, totalFrom: _netTotal, ...h }, i) => ({ h, total: totals[i], perNight: Math.round(totals[i] / nights / rooms) }));
   const guests = q.rooms.reduce((a, r) => a + r.adults + r.children, 0);
-  await track({
+  if (!error) await track({
     product: "HOTEL",
     stage: "RESULTS",
     search: q,

@@ -31,7 +31,7 @@ function fakeRazorpay(url: string, init: RequestInit): Response {
 beforeAll(async () => {
   await db.payment.deleteMany({ where: { merchantTxnId: "MTX-1" } });
   await db.booking.deleteMany({ where: { ref: "MTRZPTEST" } });
-  await db.booking.create({ data: { ref: "MTRZPTEST", product: "FLIGHT", title: "HYD → DEL", payments: { create: { provider: "RAZORPAY", merchantTxnId: "MTX-1", amount: 1250.5 } } } });
+  await db.booking.create({ data: { ref: "MTRZPTEST", product: "FLIGHT", title: "HYD → DEL", payments: { create: { provider: "RAZORPAY", merchantTxnId: "MTX-1", gid: "order_ABC123", amount: 1250.5 } } } });
 });
 
 beforeEach(() => {
@@ -91,6 +91,12 @@ describe("Razorpay", () => {
     expect(calls.some((c) => c.path.endsWith("/capture"))).toBe(false);
   });
 
+  it("ignores an unsigned return for an order this site didn't start", async () => {
+    calls.length = 0;
+    await expect(razorpay.verifyCallback(form({ order_id: "order_STRANGER" }))).rejects.toThrow(/Unknown/);
+    expect(calls).toHaveLength(0);
+  });
+
   it("treats an unsigned failure as failed, reading the order from Razorpay", async () => {
     payments = [{ id: "pay_2", order_id: "order_ABC123", amount: 125050, currency: "INR", status: "failed" }];
     const r = await razorpay.verifyCallback(form({ "error[code]": "BAD_REQUEST_ERROR", "error[metadata]": JSON.stringify({ payment_id: "pay_2", order_id: "order_ABC123" }) }));
@@ -100,7 +106,7 @@ describe("Razorpay", () => {
   it("never marks paid from an unsigned post that claims success", async () => {
     payments = [];
     const r = await razorpay.verifyCallback(form({ order_id: "order_ABC123", status: "captured" }));
-    expect(r.status).toBe("FAILED");
+    expect(r.status).toBe("PENDING");
   });
 
   it("verifies a webhook and settles from Razorpay's own records", async () => {

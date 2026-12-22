@@ -1,8 +1,10 @@
 import "server-only";
 import { SignJWT, jwtVerify } from "jose";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { deriveKey } from "@/lib/secret";
+import { allow, callerAddress } from "@/lib/rate-limit";
+import { VISITOR_COOKIE } from "@/lib/visitor-cookie";
 
 // Guests (and people on another phone) can open a booking with its reference plus the
 // email or mobile it was booked with, like "Manage booking" on airline and OTA sites.
@@ -10,27 +12,43 @@ import { deriveKey } from "@/lib/secret";
 
 const COOKIE = "mt_bk";
 const MAX_IDS = 20;
+/** A lookup opens the booking for a day; after that it is looked up again. */
+const LIFE_S = 24 * 60 * 60;
 const secret = () => deriveKey("guest-booking");
 
-export async function grantedBookingIds(): Promise<string[]> {
+/** Booking id -> when it was looked up (seconds). Each one runs out on its own time. */
+async function grants(): Promise<Record<string, number>> {
   const token = (await cookies()).get(COOKIE)?.value;
-  if (!token) return [];
+  if (!token) return {};
   try {
     const { payload } = await jwtVerify(token, secret());
-    return Array.isArray(payload.ids) ? (payload.ids as unknown[]).filter((x): x is string => typeof x === "string") : [];
+    const now = Date.now() / 1000;
+    const at = (payload.at ?? {}) as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(at).filter((e): e is [string, number] => typeof e[1] === "number" && now - e[1] < LIFE_S));
   } catch {
-    return [];
+    return {};
   }
 }
 
+export const grantedBookingIds = async () => Object.keys(await grants());
+
 export async function hasGuestAccess(bookingId: string) {
-  return (await grantedBookingIds()).includes(bookingId);
+  return bookingId in (await grants());
 }
 
 export async function grantGuestAccess(bookingId: string) {
-  const ids = [bookingId, ...(await grantedBookingIds()).filter((x) => x !== bookingId)].slice(0, MAX_IDS);
-  const token = await new SignJWT({ ids }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("30d").sign(secret());
-  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 30 });
+  const at = { ...(await grants()), [bookingId]: Math.floor(Date.now() / 1000) };
+  if (Object.keys(at).length > MAX_IDS) return false;
+  const token = await new SignJWT({ at }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime(`${LIFE_S}s`).sign(secret());
+  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: LIFE_S });
+  return true;
+}
+
+/** Closes everything that was opened on this device without an account. The next page gets a new visitor id. */
+export async function forgetGuestBookings() {
+  const jar = await cookies();
+  jar.delete(COOKIE);
+  jar.set(VISITOR_COOKIE, "", { path: "/", maxAge: 0, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" });
 }
 
 const digits = (s: string) => s.replace(/\D/g, "");
@@ -47,27 +65,17 @@ export function contactMatches(b: { contactEmail: string | null; contactPhone: s
 
 export const normaliseRef = (ref: string) => ref.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-// Brute-force guard: a handful of tries per client every 10 minutes.
+// Brute-force guard: a handful of tries per client every 10 minutes, and a limit per booking reference
+// however many addresses they come from.
 const WINDOW_MS = 10 * 60_000;
 const MAX_TRIES = 8;
-const g = globalThis as unknown as { __mtFindTries?: Map<string, number[]> };
-const tries = (g.__mtFindTries ??= new Map());
+const MAX_PER_REF = 20;
 
-export async function lookupClient() {
-  const h = await headers();
-  return (h.get("x-forwarded-for")?.split(",")[0] || h.get("x-real-ip") || "local").trim();
-}
+export const lookupClient = async () => (await callerAddress()) ?? "local";
 
-export function allowLookup(client: string, now = Date.now()) {
-  const list = (tries.get(client) ?? []).filter((t: number) => now - t < WINDOW_MS);
-  if (list.length >= MAX_TRIES) {
-    tries.set(client, list);
-    return false;
-  }
-  list.push(now);
-  tries.set(client, list);
-  if (tries.size > 5000) for (const k of [...tries.keys()].slice(0, 1000)) tries.delete(k);
-  return true;
+export function allowLookup(client: string, ref = "", now = Date.now()) {
+  const r = normaliseRef(ref).slice(0, 20);
+  return allow(`find:${client}`, MAX_TRIES, WINDOW_MS, now) && (!r || allow(`find-ref:${r}`, MAX_PER_REF, WINDOW_MS, now));
 }
 
 /** Finds a paid-or-later booking by reference and contact; null when either doesn't match. */

@@ -50,7 +50,8 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
   const b = await getBooking(id);
   if (!b || !(await canAccessBooking(b))) notFound();
   if (b.status === "DRAFT") redirect(`/checkout/${b.id}`);
-  const canPay = b.status === "PAYMENT_FAILED" && (await canEditBooking(b));
+  const canEdit = await canEditBooking(b);
+  const canPay = ["PAYMENT_FAILED", "PENDING_PAYMENT"].includes(b.status) && canEdit;
   const returned = returnedPayment(b.payments);
   const it = safeJson<Itinerary | null>(b.itinerary, null);
   if (!it) notFound();
@@ -180,7 +181,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
 
           <section className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
             <h2 className="font-bold text-ink-900">Manage booking</h2>
-            {selfServe && (
+            {selfServe && canEdit && (
               <ManageBooking
                 bookingId={b.id}
                 product={b.product}
@@ -190,7 +191,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
                 openChange={openChange ? `You asked for a date change on ${fmtDateTime(openChange.createdAt)}. We'll contact you with the cost.` : null}
               />
             )}
-            <p className="mt-4 text-sm text-ink-500">{selfServe ? "Anything else, like adding a bag or a name correction?" : "Need help with this booking?"} Call or write to our Secunderabad desk, open 9 AM to 9 PM every day.</p>
+            <p className="mt-4 text-sm text-ink-500">{selfServe && canEdit ? "Anything else, like adding a bag or a name correction?" : "Need help with this booking?"} Call or write to our Secunderabad desk, open 9 AM to 9 PM every day.</p>
             <div className="mt-4 grid gap-2">
               <a href={`tel:${settings["brand.supportPhone"].replace(/\s/g, "")}`} className="flex min-h-11 items-center gap-3 rounded-xl bg-ink-50 px-3 text-sm font-semibold text-ink-800 transition hover:bg-ink-100">
                 <Headset className="h-4 w-4 text-brand-600" /> {settings["brand.supportPhone"]}
@@ -343,7 +344,7 @@ function Hero({ b, firstName, violations, latest, supportPhone, canPay, returned
             title={ticketing ? ISSUING_TITLE[b.product] ?? "Your booking is being confirmed" : "We're confirming your payment"}
             sub={ticketing ? `${forCustomer(b.failureReason)}. We'll email you as soon as it's done, and this page updates by itself.` : "This page updates automatically. If you closed the payment window, you can continue where you left off."}
           />
-          {confirming && latest?.redirectUrl && (
+          {confirming && canPay && latest?.redirectUrl && (
             <div className="mt-6">
               <a href={latest.redirectUrl} className={buttonClass("white", "lg")}>
                 Continue payment · {money(b.total)}
@@ -376,7 +377,7 @@ function Hero({ b, firstName, violations, latest, supportPhone, canPay, returned
           icon={rejected ? <CircleX className="h-8 w-8" /> : <Ban className="h-8 w-8" />}
           eyebrow={rejected ? "Not approved" : "Cancelled"}
           title={rejected ? "Your manager didn't approve this trip" : "This booking was cancelled"}
-          sub={forCustomer(b.failureReason) ?? (rejected ? "No payment was taken." : "Any refund due goes back to the original payment method in 5–7 working days.")}
+          sub={rejected ? (forCustomer(b.failureReason) ?? "No payment was taken.") : "Any refund due goes back to the original payment method in 5–7 working days."}
         />
         {ref}
       </div>

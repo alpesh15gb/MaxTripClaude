@@ -31,6 +31,7 @@ import type { CallbackResult } from "@/lib/payments";
 import { mockGateway } from "@/lib/payments/mock";
 import { gstRateFrom } from "@/lib/pricing";
 import { mockFlights } from "@/lib/providers/mock/flights";
+import { searchedFlights } from "./search-helper";
 import { SupplierError, type FlightSearch } from "@/lib/providers/types";
 import { resetSearchLimits, takePlaceLookup } from "@/lib/search/limit";
 import { publicOrigin } from "@/lib/site/url";
@@ -39,7 +40,7 @@ const day = (n: number) => toDay(addDays(new Date(), n));
 const flight = (over: Partial<FlightSearch> = {}): FlightSearch => ({ from: "DEL", to: "BOM", date: day(24), pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY", ...over });
 const contact = { name: "Meera Shah", email: "meera@example.com", phone: "9876543210" };
 const traveller = { type: "ADULT" as const, title: "Ms", firstName: "Meera", lastName: "Shah", gender: "F" };
-const fareId = async (s: FlightSearch) => (await mockFlights.search(s)).onward[0].fares[0].id;
+const fareId = async (s: FlightSearch) => (await searchedFlights(s)).onward[0].fares[0].id;
 
 async function draft(actor: Actor = { channel: "B2C" }, email = contact.email, s = flight()) {
   const b = await createFlightDraft(actor, s, [await fareId(s)]);

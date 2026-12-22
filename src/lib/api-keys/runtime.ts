@@ -2,6 +2,7 @@ import "server-only";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { db } from "@/lib/db";
 import { authSecret } from "@/lib/secret";
+import { setPaymentsOff } from "@/lib/payments/real-money";
 import { KEY_DEFS, KEY_NAMES, mask, settingKey } from "./defs";
 
 // Keys saved in admin Settings are stored in the database, secrets encrypted (AES-256-GCM) with a key
@@ -38,6 +39,16 @@ function state(): State {
   return g.__mtKeys;
 }
 
+/** Without these a payment can't be taken, or would be taken with the wrong settings. */
+const PAYMENT_KEYS = ["PAYMENT_MODE", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"];
+
+/** The settings as they would be after saving `changes` (null = back to the server's own value). */
+export function settingsWith(changes: Record<string, string | null>) {
+  const env: Record<string, string | undefined> = { ...process.env };
+  for (const [n, v] of Object.entries(changes)) env[n] = v ?? state().base[n];
+  return env;
+}
+
 /** Reads the saved keys and lays them over the environment. Safe to call often. */
 export async function applyStoredKeys() {
   const s = state();
@@ -57,6 +68,11 @@ export async function applyStoredKeys() {
     if (v === undefined) delete process.env[n];
     else process.env[n] = v;
   }
+  const lost = unreadable.filter((n) => PAYMENT_KEYS.includes(n));
+  setPaymentsOff(lost.length ? `saved ${lost.join(", ")} can't be read` : undefined);
+  if (lost.length && lost.join() !== s.unreadable.filter((n) => PAYMENT_KEYS.includes(n)).join()) {
+    console.error(`[keys] ${lost.join(", ")} saved in admin Settings can't be read with this server's KEYS_ENCRYPTION_KEY or AUTH_SECRET. Payments are off until it is entered again.`);
+  }
   s.saved = saved;
   s.unreadable = unreadable;
   s.at = Date.now();
@@ -64,7 +80,11 @@ export async function applyStoredKeys() {
 
 /** Start-up: apply once, then every minute so a change is picked up even without a save here. */
 export async function startKeyOverlay() {
-  await applyStoredKeys().catch((e) => console.error("[keys] couldn't read saved API keys:", (e as Error).message));
+  await applyStoredKeys().catch((e) => {
+    // The saved keys may differ from the server's own, so nothing is sold until they have been read.
+    setPaymentsOff("saved API keys haven't been read yet");
+    console.error("[keys] couldn't read saved API keys; payments are off until they can be read:", (e as Error).message);
+  });
   const s = state();
   s.timer ??= setInterval(() => void applyStoredKeys().catch(() => {}), 60_000);
   s.timer.unref?.();
@@ -89,16 +109,17 @@ export async function keyStatus(): Promise<KeyStatus[]> {
   });
 }
 
-/** Writes the changes: secrets encrypted, null removes the saved value. */
-export async function saveKeys(changes: Record<string, string | null>) {
+/** Writes the changes together with their audit row: secrets encrypted, null removes the saved value. */
+export async function saveKeys(changes: Record<string, string | null>, audit?: { actorId: string; actorEmail: string; action: string; detail: string }) {
   const secret = new Set(KEY_DEFS.filter((d) => d.secret).map((d) => d.name));
-  await db.$transaction(
-    Object.entries(changes).map(([name, v]) => {
+  await db.$transaction([
+    ...Object.entries(changes).map(([name, v]) => {
       const key = settingKey(name);
       if (v === null) return db.setting.deleteMany({ where: { key } });
       const value = secret.has(name) ? sealKey(v) : v;
       return db.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
     }),
-  );
+    ...(audit ? [db.adminAudit.create({ data: audit })] : []),
+  ]);
   await applyStoredKeys();
 }

@@ -7,6 +7,7 @@ import { addMonths, approvalScope, bookingScope, compliance, isManager, spendByM
 import { fmtDate, money, timeAgo } from "@/lib/format";
 import { Card, CardHeader, EmptyState, Stat } from "@/components/ui";
 import { ColumnChart } from "@/components/corporate/charts";
+import { paymentFingerprint } from "@/lib/booking/service";
 import { ApprovalButtons } from "@/components/corporate/approval-buttons";
 import { ApprovalResult } from "@/components/corporate/approval-result";
 import { Avatar, StatusBadge } from "@/components/corporate/ui";
@@ -75,7 +76,7 @@ export default async function CorporateDashboard({ searchParams }: { searchParam
         </p>
       </div>
 
-      <ApprovalResult companyId={c.id} decided={sp.decided} error={sp.error} />
+      <ApprovalResult user={user} decided={sp.decided} error={sp.error} />
 
       {/* Quick book */}
       <section aria-label="Book travel" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -153,7 +154,7 @@ export default async function CorporateDashboard({ searchParams }: { searchParam
                             {v[0] && <p className="mt-1 text-xs font-medium text-amber-700">{v[0]}{v.length > 1 ? ` (+${v.length - 1} more)` : ""}</p>}
                           </div>
                         </div>
-                        <ApprovalButtons bookingId={b.id} returnTo="/corporate" className="sm:w-auto sm:shrink-0" compact />
+                        <ApprovalButtons bookingId={b.id} seen={paymentFingerprint(b)} returnTo="/corporate" className="sm:w-auto sm:shrink-0" compact />
                       </li>
                     );
                   })}

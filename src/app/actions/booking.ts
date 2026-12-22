@@ -22,8 +22,10 @@ import {
 } from "@/lib/booking/service";
 import { checkedSearch } from "@/lib/booking/search-schema";
 import { publicOrigin } from "@/lib/site/url";
-import type { CheckoutInput } from "@/lib/booking/types";
-import { allowLookup, findGuestBooking, grantGuestAccess, hasGuestAccess, lookupClient } from "@/lib/booking/guest-access";
+import { parseCheckout } from "@/lib/booking/checkout-schema";
+import { allowLookup, findGuestBooking, forgetGuestBookings, grantGuestAccess, hasGuestAccess, lookupClient } from "@/lib/booking/guest-access";
+import { allow, allowAddress } from "@/lib/rate-limit";
+import { currentVisitor, takeLiveSearch } from "@/lib/search/limit";
 import { SupplierError } from "@/lib/providers/types";
 import { saveTravellers } from "@/lib/saved-travellers";
 
@@ -66,12 +68,36 @@ export async function canAccessBooking(b: Owned) {
   const user = await currentUser();
   if (user?.role === "ADMIN") return true;
   if (b.companyId) return companyMember(user, b) || hasGuestAccess(b.id);
-  const sid = await visitorId();
-  if (b.sessionId && sid && b.sessionId === sid) return true;
+  // The browser that made a guest booking opens it. One made while signed in needs that account, so
+  // the next person at a shared computer doesn't get it.
+  if ((!b.userId || b.userId === user?.id) && (await sameBrowser(b))) return true;
   if (user && (b.userId === user.id || b.travellerUserId === user.id)) return true;
   // Found through "Find a booking" with its reference and contact email or mobile.
   return hasGuestAccess(b.id);
 }
+
+async function sameBrowser(b: Pick<Booking, "sessionId">) {
+  const sid = await visitorId();
+  return !!b.sessionId && !!sid && b.sessionId === sid;
+}
+
+/**
+ * Passport and birth details typed at checkout are shown again only to whoever entered them (same
+ * browser or account), not to someone who found the booking by its reference and contact.
+ */
+export async function maySeePassports(b: Owned) {
+  const user = await currentUser();
+  if (user?.role === "ADMIN" || companyMember(user, b)) return true;
+  if (b.companyId) return false;
+  if (user && (b.userId === user.id || b.travellerUserId === user.id)) return true;
+  return !b.userId && (await sameBrowser(b));
+}
+
+/** Starting to pay costs a gateway call and holds a promo code, so it is limited per booking and address. */
+async function allowCheckout(bookingId: string) {
+  return allow(`checkout:${bookingId}`, 20, 10 * 60_000) && (await allowAddress("checkout", 60, 10 * 60_000));
+}
+const TOO_MANY = "That's a lot of tries in a short time. Please wait a few minutes and try again.";
 
 /**
  * Who may change or pay for a booking. For a company booking that spends the company's money, so
@@ -99,12 +125,13 @@ export async function startBookingAction(_prev: ActionState, fd: FormData): Prom
   try {
     const raw = String(fd.get("search") ?? "");
     const actor = await currentActor();
+    takeLiveSearch(await currentVisitor()); // re-checking the price is a live supplier call
     const again = { error: "Something in this search isn't right, such as the dates or the number of travellers. Please search again." };
     let b: Booking;
     if (product === "FLIGHT") {
       const search = checkedSearch(product, raw);
       if (!search) return again;
-      b = await createFlightDraft(actor, search, String(fd.get("priceIds")).split(",").filter(Boolean));
+      b = await createFlightDraft(actor, search, String(fd.get("priceIds")).slice(0, 4000).split(",").filter(Boolean).slice(0, 6));
     } else if (product === "HOTEL") {
       const search = checkedSearch(product, raw);
       if (!search) return again;
@@ -133,7 +160,9 @@ export async function submitCheckoutAction(_prev: ActionState, fd: FormData): Pr
   try {
     const b = await db.booking.findUnique({ where: { id: bookingId } });
     if (!b || !(await canEditBooking(b))) return { error: "Booking not found." };
-    const input = JSON.parse(String(fd.get("payload"))) as CheckoutInput;
+    if (!(await allowCheckout(b.id))) return { error: TOO_MANY };
+    const input = parseCheckout(String(fd.get("payload")));
+    if (!input) return { error: "Something in these details couldn't be read. Please check the names, dates and contact details and try again." };
     const travellerUserId = fd.get("travellerUserId") ? String(fd.get("travellerUserId")) : null;
     // Who travels decides who approves, so only the company's admins and approvers may choose someone else.
     if (travellerUserId && b.companyId && travellerUserId !== b.travellerUserId) {
@@ -142,12 +171,12 @@ export async function submitCheckoutAction(_prev: ActionState, fd: FormData): Pr
       if (emp) await db.booking.updateMany({ where: { id: b.id, status: { in: ["DRAFT", "PAYMENT_FAILED", "PENDING_PAYMENT"] }, payments: { none: { status: "SUCCESS" } } }, data: { travellerUserId: emp.id, approvedAt: null, approvedById: null, approvalNote: null } }); // someone else travelling needs a new approval
     }
     const saved = await saveDetails(bookingId, input);
+    const user = await currentUser();
     if (fd.get("saveTravellers") === "1") {
-      const user = await currentUser();
       if (user) await saveTravellers(user.id, input.travellers).catch((e) => console.warn("[saved-travellers]", (e as Error).message));
     }
     await track({ product: saved.product, stage: "TRAVELLERS", bookingId, email: saved.contactEmail, phone: saved.contactPhone, name: saved.contactName, itemPrice: saved.total });
-    const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1" });
+    const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1", submittedBy: user?.id });
     if (out.kind === "redirect") {
       await track({ product: saved.product, stage: "PAYMENT", bookingId });
       dest = out.url;
@@ -170,6 +199,9 @@ export async function applyPromoAction(_prev: ActionState, fd: FormData): Promis
   try {
     const b = await db.booking.findUnique({ where: { id: bookingId } });
     if (!b || !(await canEditBooking(b))) return { error: "Booking not found." };
+    // Codes can be private, so nobody gets to try a long list of them.
+    const vid = await visitorId();
+    if ((vid && !allow(`promo:${vid}`, 10, 10 * 60_000)) || !(await allowAddress("promo", 40, 10 * 60_000))) return { error: TOO_MANY };
     const user = await currentUser();
     const updated = await applyPromo(bookingId, code, user?.id);
     revalidatePath(`/checkout/${bookingId}`);
@@ -192,13 +224,21 @@ export async function retryPaymentAction(fd: FormData) {
   const bookingId = String(fd.get("bookingId"));
   const b = await db.booking.findUnique({ where: { id: bookingId } });
   if (!b || !(await canEditBooking(b))) redirect("/");
-  const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1" }).catch((e) => {
-    // The price or the promo code changed: checkout shows the new total.
-    if (e instanceof BookingError && ["FARE_CHANGED", "SEAT", "LOCKED"].includes(e.code)) return null;
+  if (!(await allowCheckout(b.id))) redirect(`/booking/${bookingId}`);
+  const user = await currentUser();
+  const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1", submittedBy: user?.id }).catch((e) => {
+    // The price or the promo code changed, or paying isn't possible right now: checkout shows where it stands.
+    if (e instanceof BookingError || e instanceof SupplierError) return null;
     throw e;
   });
   if (!out) redirect(`/checkout/${bookingId}`);
   redirect(out.kind === "redirect" ? out.url : `/booking/${bookingId}`);
+}
+
+/** Closes the guest bookings this browser can open. They can be found again with their reference. */
+export async function forgetBookingsAction() {
+  await forgetGuestBookings();
+  redirect("/trips");
 }
 
 /** "Find a booking": booking reference + the email or mobile it was booked with. */
@@ -212,9 +252,9 @@ export async function findBookingAction(_prev: FindBookingState, fd: FormData): 
   if (!contact.trim()) errors.contact = "Enter the email or mobile number you booked with.";
   else if (!/@/.test(contact) && contact.replace(/\D/g, "").length < 10) errors.contact = "Enter a valid email address or 10-digit mobile number.";
   if (Object.keys(errors).length) return { errors, fields };
-  if (!allowLookup(await lookupClient())) return { error: "Too many tries. Please wait a few minutes and try again.", fields };
+  if (!allowLookup(await lookupClient(), ref)) return { error: "Too many tries. Please wait a few minutes and try again.", fields };
   const b = await findGuestBooking(ref, contact);
   if (!b) return { error: "We couldn't find a booking with those details. Check the reference on your confirmation email or ticket.", fields };
-  await grantGuestAccess(b.id);
+  if (!(await grantGuestAccess(b.id))) return { error: "Too many bookings are open on this device. Please forget them on My trips first.", fields };
   redirect(["DRAFT", "PENDING_PAYMENT", "PAYMENT_FAILED"].includes(b.status) ? `/checkout/${b.id}` : `/booking/${b.id}`);
 }

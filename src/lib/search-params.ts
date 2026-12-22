@@ -1,6 +1,7 @@
 // URL contract for every search page. Forms serialize with these, result pages parse with these.
 import type { Cabin, CabSearch, CabTripType, FlightSearch, HotelSearch, InsuranceSearch } from "@/lib/providers/types";
-import { addDays, toDay } from "@/lib/format";
+import { addDays, parseDay, toDay } from "@/lib/format";
+import { AIRPORT_BY_CODE, CITY_BY_CODE } from "@/lib/providers/mock/data";
 
 type SP = Record<string, string | string[] | undefined> | URLSearchParams;
 const get = (sp: SP, k: string) => {
@@ -12,7 +13,9 @@ const int = (v: string | undefined, d: number, min = 0, max = 9) => {
   const n = Number(v);
   return Number.isFinite(n) && v !== undefined && v !== "" ? Math.min(max, Math.max(min, Math.floor(n))) : d;
 };
-const isDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+const isDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && toDay(parseDay(s)) === s;
+/** Free text from the address bar: one line of a sensible length. */
+const line = (s: string | undefined, max: number) => s?.replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim().slice(0, max) || undefined;
 const futureDay = (s: string | undefined, fallbackOffset: number) => {
   const today = toDay(new Date());
   return isDay(s) && s! >= today ? s! : toDay(addDays(new Date(), fallbackOffset));
@@ -22,7 +25,8 @@ const futureDay = (s: string | undefined, fallbackOffset: number) => {
 export function parseFlightSearch(sp: SP): FlightSearch | null {
   const from = get(sp, "from")?.toUpperCase();
   const to = get(sp, "to")?.toUpperCase();
-  if (!from || !to) return null;
+  // Only airports we know: the codes go into cache keys, saved rows and live supplier calls.
+  if (!from || !to || from === to || !AIRPORT_BY_CODE[from] || !AIRPORT_BY_CODE[to]) return null;
   const date = futureDay(get(sp, "date"), 7);
   const retRaw = get(sp, "ret");
   const returnDate = isDay(retRaw) && retRaw! >= date ? retRaw : undefined;
@@ -48,7 +52,7 @@ export function flightSearchUrl(q: FlightSearch) {
 /* /hotels?city=GOA&in=YYYY-MM-DD&out=YYYY-MM-DD&rooms=2-0,2-1&stars=4,5   (rooms: adults-children per room) */
 export function parseHotelSearch(sp: SP): HotelSearch | null {
   const city = get(sp, "city")?.toUpperCase();
-  if (!city) return null;
+  if (!city || !CITY_BY_CODE[city]) return null;
   const checkIn = futureDay(get(sp, "in"), 7);
   const outRaw = get(sp, "out");
   const checkOut = isDay(outRaw) && outRaw! > checkIn ? outRaw! : toDay(addDays(new Date(checkIn), 2));
@@ -71,7 +75,7 @@ export const hotelSearchUrl = (q: HotelSearch) => `/hotels?${hotelSearchQuery(q)
 
 /* /cabs?type=AIRPORT&from=...&fromId=...&to=...&toId=...&date=YYYY-MM-DD&time=HH:mm&ret=YYYY-MM-DD&rtime=HH:mm&hours=8&pax=2 */
 export function parseCabSearch(sp: SP): CabSearch | null {
-  const from = get(sp, "from");
+  const from = line(get(sp, "from"), 300);
   if (!from) return null;
   const type = (["AIRPORT", "ONEWAY", "ROUND", "HOURLY"].includes(get(sp, "type") ?? "") ? get(sp, "type") : "AIRPORT") as CabTripType;
   const hhmm = (v?: string) => (/^\d{2}:\d{2}$/.test(v ?? "") ? v! : undefined);
@@ -87,9 +91,9 @@ export function parseCabSearch(sp: SP): CabSearch | null {
   return {
     tripType: type,
     from,
-    fromId: get(sp, "fromId") || undefined,
-    to: get(sp, "to") || undefined,
-    toId: get(sp, "toId") || undefined,
+    fromId: line(get(sp, "fromId"), 300),
+    to: line(get(sp, "to"), 300),
+    toId: line(get(sp, "toId"), 300),
     date,
     time,
     returnDate,
@@ -114,7 +118,7 @@ export function cabSearchUrl(q: CabSearch) {
 
 /* /insurance?trip=INTERNATIONAL&dest=Dubai&start=YYYY-MM-DD&end=YYYY-MM-DD&ages=32,30 */
 export function parseInsuranceSearch(sp: SP): InsuranceSearch | null {
-  const dest = get(sp, "dest");
+  const dest = line(get(sp, "dest"), 80);
   if (!dest) return null;
   const startDate = futureDay(get(sp, "start"), 7);
   const endRaw = get(sp, "end");

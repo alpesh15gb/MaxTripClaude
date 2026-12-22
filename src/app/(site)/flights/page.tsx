@@ -1,5 +1,5 @@
-import { forCustomer } from "@/lib/site/customer-text";
-import { currentVisitor } from "@/lib/search/limit";
+import { searchError } from "@/lib/search/friendly";
+import { currentVisitor, takeBackground } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Plane } from "lucide-react";
@@ -13,7 +13,7 @@ import { currentActor } from "@/app/actions/booking";
 import { fmtDate } from "@/lib/format";
 import { track } from "@/lib/funnel";
 import { feeNote, priceList } from "@/lib/pricing";
-import { SupplierError, type FareOption, type FlightOption, type FlightSearch } from "@/lib/providers";
+import { type FareOption, type FlightOption, type FlightSearch } from "@/lib/providers";
 import { recordRouteDemand, searchFlights, warmNeighbourDates } from "@/lib/search/flights";
 import { SearchProgress } from "@/components/search/search-progress";
 import { FlightJourney } from "@/components/search/search-scene";
@@ -80,8 +80,11 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
     at = res.at;
     stale = res.source === "stale";
     // Learn which routes shoppers search (keeps the popular ones ready) and fill the date strip.
-    void recordRouteDemand(q);
-    warmNeighbourDates(q);
+    // Only for a real new search, and only as much as one visitor may set off.
+    if (res.source === "live") {
+      void recordRouteDemand(q, visitor);
+      if (takeBackground(visitor)) warmNeighbourDates(q);
+    }
     fees = await feeNote("FLIGHT", actor.channel);
     const price = async (list: FlightOption[], from: string, to: string) => {
       const fares = list.flatMap((o) => o.fares.map((f) => ({ o, f })));
@@ -106,8 +109,7 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
     await track({ product: "FLIGHT", stage: "SEARCH", search: q, searchLabel: label, userId: actor.userId });
     await track({ product: "FLIGHT", stage: "RESULTS", search: q, searchLabel: label, detail: `${onward.length} flights` });
   } catch (e) {
-    error = e instanceof SupplierError ? forCustomer(e.message) : "We couldn't load flights right now. Please try again in a moment.";
-    if (!(e instanceof SupplierError)) console.error(e);
+    error = searchError(e, "We couldn't load flights right now. Please try again in a moment.");
   }
 
   const cheapest = onward.length ? Math.min(...onward.map((o) => o.price)) : null;

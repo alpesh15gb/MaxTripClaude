@@ -1,6 +1,8 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import { SupplierError } from "@/lib/providers/types";
+import { addressOf } from "@/lib/client-ip";
+import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor-cookie";
 
 // Every search that misses the cache is a real TripJack call. A visitor (or a bot) hammering the search
 // page would burn through the look-to-book allowance, so live calls are limited per visitor and per
@@ -27,9 +29,9 @@ export async function currentVisitor(): Promise<Visitor | null> {
   try {
     const [c, h] = await Promise.all([cookies(), headers()]);
     const keys: Visitor["keys"] = [];
-    const vid = c.get("mt_vid")?.value;
-    if (vid) keys.push([`v:${vid}`, perVisitor()]);
-    const ip = h.get("x-real-ip") || h.get("x-forwarded-for")?.split(",")[0]?.trim();
+    const vid = c.get(VISITOR_COOKIE)?.value;
+    if (isVisitorId(vid)) keys.push([`v:${vid}`, perVisitor()]);
+    const ip = addressOf(h);
     if (ip) keys.push([`ip:${ip}`, perVisitor() * 4]);
     return keys.length ? { keys } : null;
   } catch {
@@ -52,19 +54,30 @@ export function takeLiveSearch(v: Visitor | null, now = Date.now()) {
     throw new SupplierError("You've run a lot of searches in the last minute. Please wait a moment and try again.", "SEARCH_LIMIT");
   }
   for (const [k] of v.keys) HITS.set(k, [...recent(k, now), now]);
-  if (HITS.size > 20_000) HITS.clear();
+  trim();
+}
+
+// The oldest entries go first. Emptying the whole map would let a flood of new visitors reset everyone.
+function trim() {
+  while (HITS.size > 50_000) HITS.delete(HITS.keys().next().value as string);
 }
 
 /** Address suggestions fetched per minute: a call goes out as the shopper types, so more than searches. */
 const PLACES_PER_MIN = 60;
+/** Background work a visitor can set off per minute (filling the fare calendar, neighbouring dates, prefetches). */
+const BACKGROUND_PER_MIN = 12;
 
 /** Counts one address lookup. False when this visitor or network address has had enough for now. */
-export function takePlaceLookup(v: Visitor | null, now = Date.now()) {
+export const takePlaceLookup = (v: Visitor | null, now = Date.now()) => takeSmall("places", PLACES_PER_MIN, v, now);
+/** Counts one request that queues background searches. False when this visitor or address has had its share. */
+export const takeBackground = (v: Visitor | null, now = Date.now()) => takeSmall("background", BACKGROUND_PER_MIN, v, now);
+
+function takeSmall(kind: string, perMin: number, v: Visitor | null, now: number) {
   if (!v || off()) return true;
-  const keys = v.keys.map(([k]) => [`places:${k}`, k.startsWith("ip:") ? PLACES_PER_MIN * 4 : PLACES_PER_MIN] as const);
+  const keys = v.keys.map(([k]) => [`${kind}:${k}`, k.startsWith("ip:") ? perMin * 4 : perMin] as const);
   if (!keys.every(([k, max]) => recent(k, now).length < max)) return false;
   for (const [k] of keys) HITS.set(k, [...recent(k, now), now]);
-  if (HITS.size > 20_000) HITS.clear();
+  trim();
   return true;
 }
 

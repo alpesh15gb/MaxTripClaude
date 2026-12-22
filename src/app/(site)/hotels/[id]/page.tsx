@@ -1,4 +1,4 @@
-import { forCustomer } from "@/lib/site/customer-text";
+import { searchError } from "@/lib/search/friendly";
 import { currentVisitor } from "@/lib/search/limit";
 import { AboutStay } from "@/components/hotels/about-stay";
 import { HotelGallery } from "@/components/hotels/hotel-gallery";
@@ -13,7 +13,7 @@ import { AmenityIcon } from "@/components/hotels/amenity-icon";
 import { isNegativeTrait } from "@/lib/hotels/text";
 import { RoomList, type PricedRoom } from "@/components/hotels/room-list";
 import { hotelDetail } from "@/lib/search/hotels";
-import { SupplierError, type HotelSearch } from "@/lib/providers/types";
+import type { HotelSearch } from "@/lib/providers/types";
 import { CITY_BY_CODE } from "@/lib/providers/mock/data";
 import { hotelSearchUrl, parseHotelSearch } from "@/lib/search-params";
 import { priceList } from "@/lib/pricing";
@@ -21,9 +21,6 @@ import { currentActor } from "@/app/actions/booking";
 import { fmtDate, money, nightsBetween } from "@/lib/format";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
-
-// Our own friendly SupplierError messages; anything else (TripJack's raw text, timeouts) gets a plain sentence.
-const FRIENDLY = new Set(["WARMING", "NO_REVIEW_HASH", "ROOM_EXPIRED", "SEARCH_LIMIT"]);
 
 // Cached per request (page + metadata) and for a few minutes across requests (search-cache), so going
 // back and forth between hotels doesn't re-price every time.
@@ -33,10 +30,7 @@ const getDetail = cache(async (id: string, qKey: string) => {
     const { value: h } = await hotelDetail(id, q, await currentVisitor());
     return h ? { h } : { missing: true as const };
   } catch (e) {
-    const err = e as Partial<SupplierError> & Error;
-    console.error("[hotel-detail]", id, err?.code ?? "", err?.message ?? e);
-    const message = err instanceof SupplierError && FRIENDLY.has(err.code) ? forCustomer(err.message) : "We couldn't get room prices for this hotel just now. Please try again in a minute.";
-    return { error: message };
+    return { error: searchError(e, "We couldn't get room prices for this hotel just now. Please try again in a minute.") };
   }
 });
 
@@ -46,6 +40,7 @@ async function load({ params, searchParams }: Props) {
   try {
     id = decodeURIComponent(raw);
   } catch {}
+  if (!/^[A-Za-z0-9-]{1,40}$/.test(id)) return null;
   const sp = await searchParams;
   const q = parseHotelSearch(sp) ?? parseHotelSearch({ ...sp, city: id.split("-")[0] });
   if (!q) return null;

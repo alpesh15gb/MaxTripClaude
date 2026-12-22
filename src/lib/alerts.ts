@@ -10,6 +10,10 @@ import { addressList, sendMail } from "@/lib/email";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
+const oneLine = (s: string, max: number) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim().slice(0, max);
+/** Chat services read <...> as links and mentions. */
+const chatText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 export function alertRecipient() {
   return process.env.ALERT_EMAIL?.trim() || BRAND.email;
 }
@@ -18,7 +22,10 @@ export function alertRecipient() {
  * Tells the desk about a problem. Returns false when the same key was already sent inside the window.
  * Never throws: an alert that can't be delivered is logged and the caller carries on.
  */
-export async function alertDesk(key: string, subject: string, lines: string[], opts: { everyMinutes?: number } = {}) {
+export async function alertDesk(key: string, rawSubject: string, rawLines: string[], opts: { everyMinutes?: number } = {}) {
+  // Parts of these come from customers: each stays on its own line in the log, the email and the chat.
+  const subject = oneLine(rawSubject, 200);
+  const lines = rawLines.map((l) => oneLine(l, 1000));
   const every = (opts.everyMinutes ?? 60) * 60_000;
   const now = new Date();
   console.error(`[alert] ${subject} :: ${lines.join(" | ")}`);
@@ -52,14 +59,15 @@ export async function alertDesk(key: string, subject: string, lines: string[], o
   return true;
 }
 
-async function postWebhook(text: string) {
+async function postWebhook(raw: string) {
+  const text = chatText(raw);
   const url = process.env.ALERT_WEBHOOK_URL?.trim();
   if (!url || !/^https:\/\//.test(url)) return;
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 8000);
   try {
     // "text" is read by Slack and Google Chat; "content" by Discord.
-    await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, content: text.slice(0, 1900) }), signal: ctrl.signal });
+    await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, content: text.slice(0, 1900), allowed_mentions: { parse: [] } }), signal: ctrl.signal });
   } catch (e) {
     console.warn("[alert] webhook failed", (e as Error).message);
   } finally {

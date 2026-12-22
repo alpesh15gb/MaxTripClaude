@@ -4,9 +4,9 @@
 // Field names follow the v3 responses the earlier MaxTravel app handled in production.
 import { cleanText, fixFreeWording, placeLine, splitAmenities, tidyPlace } from "@/lib/hotels/text";
 import { randomUUID } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { TtlMap } from "@/lib/ttl-map";
 import { tjh } from "./hotel-client";
 import { CITIES, CITY_BY_CODE } from "../mock/data";
 import type { BookResult, HotelDetail, HotelPenalty, HotelProvider, HotelSearch, HotelSummary, RoomOption, HotelAbout } from "../types";
@@ -32,28 +32,12 @@ const MIN = 60_000;
 
 /* ---------------- small in-memory caches (one app container) ---------------- */
 
-class TtlMap<V> {
-  private m = new Map<string, { v: V; at: number }>();
-  constructor(private ttl: number, private cap = 5000) {}
-  get(k: string) {
-    const e = this.m.get(k);
-    if (!e) return undefined;
-    if (Date.now() - e.at > this.ttl) {
-      this.m.delete(k);
-      return undefined;
-    }
-    return e.v;
-  }
-  set(k: string, v: V) {
-    if (this.m.size >= this.cap) this.m.delete(this.m.keys().next().value as string);
-    this.m.set(k, { v, at: Date.now() });
-  }
-}
 const g = globalThis as unknown as { __tjHotel?: ReturnType<typeof makeState> };
 function makeState() {
   return {
     hids: new TtlMap<string[]>(6 * 60 * MIN, 200),
-    content: new TtlMap<Obj>(24 * 60 * MIN, 20000),
+    // Photos and descriptions can be large, so this one is also limited by size.
+    content: new TtlMap<Obj>(24 * 60 * MIN, 5000, 48 * 1024 * 1024),
     summary: new TtlMap<HotelSummary>(30 * MIN, 20000),
     correlation: new TtlMap<string>(14 * MIN, 20000),
     // optionId -> what review needs. TripJack's review must use the hash from the SAME pricing reply.
@@ -98,13 +82,25 @@ function configuredRegions(): Record<string, string[]> {
   return out;
 }
 
-const regionFile = () => join(tmpdir(), "maxtravel-tripjack-hotel-regions.json");
+/** Kept in the app's own folder: anyone on the server can write to the shared temp folder. */
+const regionFile = () => join(process.env.MAXTRAVEL_CACHE_DIR || join(process.cwd(), ".next", "cache"), "maxtravel", "hotel-regions.json");
+
+/** Only our own cities with ids that look like TripJack's. */
+function savedRegions(v: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [code, ids] of Object.entries(obj(v))) {
+    const ok = arr(ids).map(String).filter((s) => /^\d{1,30}$/.test(s));
+    if (CITY_BY_CODE[code] && ok.length) out[code] = ok;
+  }
+  return out;
+}
 
 /** Reads TripJack's whole city list once and keeps the region ids of our cities. */
 async function scanRegions(): Promise<Record<string, string[]>> {
   try {
-    const saved = JSON.parse(await readFile(regionFile(), "utf8")) as { at: number; regions: Record<string, string[]> };
-    if (Date.now() - saved.at < 7 * 24 * 60 * MIN && Object.keys(saved.regions).length) return saved.regions;
+    const saved = JSON.parse(await readFile(regionFile(), "utf8")) as { at: number; regions: unknown };
+    const regions = savedRegions(saved.regions);
+    if (Date.now() - saved.at < 7 * 24 * 60 * MIN && Object.keys(regions).length) return regions;
   } catch {
     /* none saved yet */
   }
@@ -134,7 +130,9 @@ async function scanRegions(): Promise<Record<string, string[]>> {
     pages++;
   } while (cursor && pages < 1000);
   console.warn("[tripjack-hotel] city list read:", pages + 1, "pages in", Math.round((Date.now() - started) / 1000), "s; cities matched:", Object.keys(found).sort().join(" ") || "none");
-  await writeFile(regionFile(), JSON.stringify({ at: Date.now(), regions: found })).catch(() => {});
+  await mkdir(dirname(regionFile()), { recursive: true, mode: 0o700 })
+    .then(() => writeFile(regionFile(), JSON.stringify({ at: Date.now(), regions: found }), { mode: 0o600 }))
+    .catch(() => {});
   return found;
 }
 
@@ -170,6 +168,8 @@ async function hotelIdsFor(code: string): Promise<string[]> {
 
 /* ---------------- static content (names, photos, address) ---------------- */
 
+/** The parts of TripJack's hotel content our pages use. */
+const KEEP = ["name", "star_rating", "rt", "locale", "geolocation", "gl", "amenities", "property_type", "images", "rooms", "descriptions", "checkin", "checkout"];
 const contentId = (h: Obj) => String(h.tjHotelId ?? h.hotelId ?? h.id ?? "");
 
 async function content(ids: string[]): Promise<Record<string, Obj>> {
@@ -188,9 +188,9 @@ async function content(ids: string[]): Promise<Record<string, Obj>> {
       for (const raw of arr(res.hotels)) {
         const h = obj(raw);
         const id = contentId(h);
-        if (!id) continue;
-        S.content.set(id, h);
-        out[id] = h;
+        if (!b.includes(id)) continue;
+        out[id] = Object.fromEntries(KEEP.filter((k) => h[k] !== undefined).map((k) => [k, h[k]]));
+        S.content.set(id, out[id]);
       }
     }),
   );
@@ -455,6 +455,10 @@ export const tripjackHotels: HotelProvider = {
     return d;
   },
 
+  async inCity(hotelId, city) {
+    return !!CITY_BY_CODE[city] && (await hotelIdsFor(city)).includes(hotelId);
+  },
+
   async review(hotelId, optionId, q) {
     const ctx = S.options.get(optionId);
     // The price belongs to the dates and guests it was quoted for, not to whatever the browser sends now.
@@ -541,7 +545,8 @@ async function hotelStatus(supplierRef: string): Promise<BookResult> {
   const st = String(d.order?.status ?? "");
   const ok = st === "SUCCESS" || st === "CONFIRMED";
   const failed = st === "FAILED" || st === "ABORTED" || st === "CANCELLED";
-  return { ok, supplierRef, status: ok ? "CONFIRMED" : failed ? "FAILED" : "PENDING", confirmationNo: supplierRef };
+  // Still in progress isn't a failure: only a definite no may be refunded.
+  return { ok: !failed, supplierRef, status: ok ? "CONFIRMED" : failed ? "FAILED" : "PENDING", confirmationNo: supplierRef };
 }
 
 /**

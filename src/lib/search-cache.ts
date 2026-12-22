@@ -17,6 +17,7 @@ import "server-only";
 type Entry = { v: unknown; at: number; bytes: number };
 
 const MB = 1024 * 1024;
+const MAX_ENTRIES = 20_000;
 const budget = () => Math.max(4, Number(process.env.SEARCH_CACHE_MB) || 48) * MB;
 
 interface Store {
@@ -49,12 +50,12 @@ function put(key: string, v: unknown, at = Date.now()) {
     S.bytes -= old.bytes;
     S.map.delete(key);
   }
-  const bytes = sizeOf(v);
+  const bytes = sizeOf(v) + key.length + 200; // the key and the map's own bookkeeping count too
   if (bytes > budget() / 4) return; // one huge reply must not wipe everything else
   S.map.set(key, { v, at, bytes });
   S.bytes += bytes;
   for (const [k, e] of S.map) {
-    if (S.bytes <= budget()) break;
+    if (S.bytes <= budget() && S.map.size <= MAX_ENTRIES) break;
     S.map.delete(k);
     S.bytes -= e.bytes;
   }

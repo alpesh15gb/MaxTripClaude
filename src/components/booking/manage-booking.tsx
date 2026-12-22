@@ -1,5 +1,4 @@
 "use client";
-import { forCustomer } from "@/lib/site/customer-text";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Ban, CalendarClock, CheckCircle2, Loader2 } from "lucide-react";
@@ -105,7 +104,7 @@ function CancelFlow({ bookingId, product, onClose }: { bookingId: string; produc
         </div>
       </dl>
       {p.estimate && <p className="text-xs text-ink-500">This is the airline&apos;s quote. The final refund follows what the airline settles, which is usually the same.</p>}
-      {p.message && <p className="text-xs text-ink-500">{forCustomer(p.message)}</p>}
+      {p.message && <p className="text-xs text-ink-500">{p.message}</p>}
       <p className="text-xs text-ink-500">Refunds go back the way you paid, usually within 5 to 7 working days of the cancellation going through.</p>
       <Field label="Reason (optional)">
         <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="Plans changed" />
@@ -118,7 +117,11 @@ function CancelFlow({ bookingId, product, onClose }: { bookingId: string; produc
           onClick={() =>
             start(async () => {
               const r = await cancelMyBookingAction(bookingId, reason);
-              if (!r.ok) return setResult({ error: r.error });
+              if (!r.ok) {
+                // Show the new charges next to the message, so the next press agrees to what is on screen.
+                if (r.changed) setQuote(await quoteMyCancellationAction(bookingId));
+                return setResult({ error: r.error });
+              }
               setResult({ done: r.pending ? `We've asked the ${product === "FLIGHT" ? "airline" : "supplier"} to cancel. We'll email you when they confirm and your refund is on its way.` : "Your booking is cancelled and your refund is on its way. We've emailed you the details." });
               router.refresh();
             })

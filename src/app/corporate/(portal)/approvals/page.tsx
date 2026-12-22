@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { approvalScope, travellerName, violationsOf } from "@/lib/corporate/data";
 import { fmtDate, fmtDateTime, money, timeAgo } from "@/lib/format";
 import { Badge, Card, EmptyState } from "@/components/ui";
+import { paymentFingerprint } from "@/lib/booking/service";
 import { ApprovalButtons } from "@/components/corporate/approval-buttons";
 import { ApprovalResult } from "@/components/corporate/approval-result";
 import { Avatar, PageHeader, StatusBadge, Table, Tabs, Td } from "@/components/corporate/ui";
@@ -49,7 +50,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
             : "Trip requests from people who report to you. Approving books the trip and bills the company."
         }
       />
-      <ApprovalResult companyId={user.companyId!} decided={sp.decided} error={sp.error} />
+      <ApprovalResult user={user} decided={sp.decided} error={sp.error} />
       <Tabs
         active={tab}
         tabs={[
@@ -123,7 +124,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                       </p>
                     </div>
                     <div className="border-t border-ink-100 pt-4 lg:w-60 lg:border-0 lg:pt-0">
-                      <ApprovalButtons bookingId={b.id} returnTo="/corporate/approvals" stack />
+                      <ApprovalButtons bookingId={b.id} seen={paymentFingerprint(b)} returnTo="/corporate/approvals" stack />
                       <p className="mt-1 text-center text-[11px] leading-relaxed text-ink-400">Approving charges {money(b.total)} to the company and books it right away.</p>
                     </div>
                   </div>

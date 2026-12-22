@@ -8,6 +8,7 @@ import { flights, supplierMode, type FlightOption, type FlightSearch, type Fligh
 import { enqueue } from "./background";
 import { useSearchStore } from "./store";
 import { recordFareDay } from "./fare-calendar";
+import { allow } from "@/lib/rate-limit";
 
 useSearchStore();
 
@@ -98,11 +99,12 @@ export const flightAnsweredAt = (q: FlightSearch) => answeredAt(flightKey(q));
 
 export const routeId = (q: Pick<FlightSearch, "from" | "to" | "cabin">) => `${q.from}-${q.to}-${q.cabin}`;
 
-/** Counts a shopper's search (one-way legs of it) for the popular-routes warm-up. Never throws. */
-export async function recordRouteDemand(q: FlightSearch) {
+/** Counts a shopper's search (one-way legs of it) for the popular-routes warm-up: once per visitor, route and day. Never throws. */
+export async function recordRouteDemand(q: FlightSearch, visitor: Visitor | null = null) {
   const legs = [q, ...(q.returnDate ? [{ ...q, from: q.to, to: q.from }] : [])];
   for (const l of legs) {
     const id = routeId(l);
+    if (visitor && !visitor.keys.every(([k]) => allow(`demand:${k}:${id}`, k.startsWith("ip:") ? 20 : 1, 24 * 3600_000))) continue;
     await db.searchRoute
       .upsert({ where: { id }, create: { id, origin: l.from, dest: l.to, cabin: l.cabin, count: 1 }, update: { count: { increment: 1 }, lastAt: new Date() } })
       .catch(() => {});
@@ -136,21 +138,18 @@ export function warmNeighbourDates(q: FlightSearch) {
 /** Net total the shopper was shown for a price id, if we still remember it. */
 export const shownNet = (priceId: string) => META.get(priceId)?.net;
 
-/** False when we know a price id was quoted for another search (other travellers, dates, route or cabin). */
-export const pricedFor = (priceId: string, q: FlightSearch) => {
-  const query = META.get(priceId)?.query;
-  return !query || query === priceQuery(q);
-};
+/** True only when we remember quoting this price id for exactly this search (travellers, dates, route and cabin). */
+export const pricedFor = (priceId: string, q: FlightSearch) => META.get(priceId)?.query === priceQuery(q);
 
 /**
  * Price ids expire at the supplier after a while. When a review fails, search again without the cache
  * and pick the same flights and fare type, so the shopper doesn't have to start over.
  * Returns null when any of the picked fares can no longer be found.
  */
-export async function rematchPriceIds(q: FlightSearch, priceIds: string[]): Promise<string[] | null> {
+export async function rematchPriceIds(q: FlightSearch, priceIds: string[], visitor: Visitor | null = null): Promise<string[] | null> {
   const wanted = priceIds.map((id) => META.get(id)?.fareKey);
   if (wanted.some((k) => !k)) return null;
-  const { value } = await searchFlights(q, { fresh: true });
+  const { value } = await searchFlights(q, { fresh: true, visitor });
   const byKey = new Map<string, string>();
   for (const o of [...value.onward, ...value.return]) for (const f of o.fares) byKey.set(fareKeyOf(o, f.fareType, f.cabin), f.id);
   const ids = wanted.map((k) => byKey.get(k!));

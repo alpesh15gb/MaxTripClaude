@@ -90,9 +90,11 @@ async function settle(orderId: string): Promise<{ status: GatewayStatus; payment
   return { status: "PENDING" };
 }
 
-async function txnForOrder(orderId: string) {
+async function txnForOrder(orderId: string, signed: boolean) {
   const pay = await db.payment.findFirst({ where: { gid: orderId, provider: "RAZORPAY" } });
   if (pay) return pay.merchantTxnId;
+  // Anyone can post an unsigned callback, so that never makes us ask Razorpay about orders we don't know.
+  if (!signed) throw new RejectedCallback("Unknown Razorpay order");
   const order = await rz<RzOrder>("GET", `/orders/${encodeURIComponent(orderId)}`).catch((e) => {
     if (e instanceof RazorpayError && (e.httpStatus === 400 || e.httpStatus === 404)) throw new RejectedCallback("Unknown Razorpay order");
     throw e;
@@ -103,8 +105,8 @@ async function txnForOrder(orderId: string) {
   return ours.merchantTxnId;
 }
 
-async function result(orderId: string): Promise<CallbackResult> {
-  const merchantTxnId = await txnForOrder(orderId);
+async function result(orderId: string, signed = true): Promise<CallbackResult> {
+  const merchantTxnId = await txnForOrder(orderId, signed);
   const s = await settle(orderId);
   return { provider: "RAZORPAY", merchantTxnId, gid: orderId, status: s.status, amount: s.payment ? s.payment.amount / 100 : undefined, currency: s.payment?.currency || undefined, method: s.payment?.method?.toUpperCase(), raw: { orderId, paymentId: s.payment?.id, status: s.payment?.status } };
 }
@@ -142,9 +144,9 @@ export const razorpay: PaymentGateway = {
       }
     }
     if (!/^order_[A-Za-z0-9]+$/.test(failedOrder)) throw new RejectedCallback("Razorpay callback without an order");
-    const r = await result(failedOrder);
-    // Shopper gave up or the attempt failed with nothing paid: let them try again from checkout.
-    return r.status === "PENDING" ? { ...r, status: "FAILED" } : r;
+    // Only what Razorpay reports counts. An order nobody paid yet stays open, and the booking page
+    // offers to continue or start again.
+    return result(failedOrder, false);
   },
 
   async verifyWebhook(rawBody, headers) {

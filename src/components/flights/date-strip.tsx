@@ -7,6 +7,7 @@ import { priceList } from "@/lib/pricing";
 import { supplierMode, type FlightSearch } from "@/lib/providers";
 import { cachedCalendar, daysAround, searchFlights, warmFlights } from "@/lib/search/flights";
 import { fareCalendar } from "@/lib/search/fare-calendar";
+import { currentVisitor, takeBackground } from "@/lib/search/limit";
 import { isDomestic } from "@/lib/providers/mock/data";
 import { flightSearchUrl } from "@/lib/search-params";
 
@@ -55,7 +56,7 @@ export async function DateStrip({ q, currentMin }: { q: FlightSearch; currentMin
       const cal = await fareCalendar({ from: q.from, to: q.to, cabin: q.cabin }, days[0], days.length, {
         channel: actor.channel,
         companyId: actor.companyId,
-        fill: (x) => warmFlights(x),
+        fill: takeBackground(await currentVisitor()) ? (x) => warmFlights(x) : undefined,
       });
       for (const c of cal) if (c.date !== q.date && prices.get(c.date) == null && c.price != null) prices.set(c.date, c.price);
     } catch {

@@ -6,6 +6,8 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { BRAND } from "@/lib/brand";
 import { addressList, sendMail } from "@/lib/email";
+import { alertDesk } from "@/lib/alerts";
+import { allow } from "@/lib/rate-limit";
 import { getSettings } from "@/lib/pricing";
 import { fmtDate } from "@/lib/format";
 
@@ -97,16 +99,13 @@ export function detailRows(e: EnquiryInput): [string, string][] {
 }
 
 /* ---- Abuse limits: a hidden field bots fill, and a few enquiries per visitor per hour ---- */
-const g = globalThis as unknown as { __mtEnq?: Map<string, number[]> };
-const HITS = (g.__mtEnq ??= new Map());
-export function allowEnquiry(ip: string, now = Date.now()) {
-  const list = (HITS.get(ip) ?? []).filter((t: number) => now - t < 3600_000);
-  if (list.length >= 5) return false;
-  list.push(now);
-  HITS.set(ip, list);
-  if (HITS.size > 5000) HITS.clear();
-  return true;
-}
+const HOUR = 3600_000;
+export const allowEnquiry = (ip: string, now = Date.now()) => allow(`enquiry:${ip}`, 5, HOUR, now);
+/** Enquiries one email address may be used for in a day, whoever sends them. */
+const PER_EMAIL_DAY = 4;
+/** Above this many in an hour it isn't customers any more: they are still saved, but no mail goes out. */
+const MAIL_PER_HOUR = 60;
+export const TOO_MANY_ENQUIRIES = "You've sent a few enquiries already. Please call us and we'll help straight away.";
 
 export type EnquiryResult = { ok: true; ref: string; kind: "TOUR" | "VISA" } | { ok: false; errors: Record<string, string>; message?: string };
 
@@ -120,9 +119,16 @@ export async function createEnquiry(raw: Record<string, unknown>, meta: { ip?: s
   }
   const e = parsed.data as EnquiryInput;
   const { name: n, phone: p, email: m, city, ...rest } = e;
+  // Counted in the database, so a new network address or a restart doesn't start again from zero.
+  if ((await db.enquiry.count({ where: { email: m, createdAt: { gt: new Date(Date.now() - 24 * HOUR) } } })) >= PER_EMAIL_DAY) return { ok: false, errors: {}, message: TOO_MANY_ENQUIRIES };
+  const lastHour = await db.enquiry.count({ where: { createdAt: { gt: new Date(Date.now() - HOUR) } } });
   const row = await db.enquiry.create({
     data: { ref: newRef(e.kind), kind: e.kind, name: n, phone: p, email: m, city, details: JSON.stringify(rest), summary: summarise(e), userId: meta.userId ?? undefined, ip: meta.ip },
   });
+  if (lastHour >= MAIL_PER_HOUR) {
+    await alertDesk("enquiry-flood", "Unusually many enquiries", [`More than ${MAIL_PER_HOUR} enquiries came in within an hour, so their emails are paused.`, "They are all listed in Admin > Enquiries."], { everyMinutes: 60 }).catch(() => {});
+    return { ok: true, ref: row.ref, kind: e.kind };
+  }
   await notify(row.ref, e).catch((err) => console.warn("[enquiry] email failed:", (err as Error).message));
   return { ok: true, ref: row.ref, kind: e.kind };
 }
@@ -147,11 +153,12 @@ async function notify(ref: string, e: EnquiryInput) {
     `${what} enquiry ${ref}\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}`,
     e.email, // so the desk can reply straight to the customer
   );
+  // Anyone can type any address into the form, so this mail carries nothing they wrote.
   await sendMail(
     e.email,
     `We've got your ${what.toLowerCase()} enquiry · ${ref}`,
-    `<div style="font-family:Arial,sans-serif;color:#1c1f33"><p>Hi ${esc(e.name)},</p><p>Thanks for asking ${esc(BRAND.name)} about ${esc(e.kind === "TOUR" ? e.destination : `a ${e.country} visa`)}. Our travel desk will call you on +91 ${esc(e.phone)}, usually within a few working hours (${esc(BRAND.hours)}).</p><p>Your reference is <b>${esc(ref)}</b>. You can also call us on ${esc(phone)} or write to ${esc(replyDesk)}.</p>${table(detailRows(e))}</div>`,
-    `Hi ${e.name},\nThanks for your enquiry. Our travel desk will call you on +91 ${e.phone} (${BRAND.hours}).\nReference: ${ref}\nCall us: ${phone}\nEmail us: ${replyDesk}`,
+    `<div style="font-family:Arial,sans-serif;color:#1c1f33"><p>Hello,</p><p>Thanks for your ${esc(what.toLowerCase())} enquiry with ${esc(BRAND.name)}. Our travel desk will call you on the number you gave, usually within a few working hours (${esc(BRAND.hours)}).</p><p>Your reference is <b>${esc(ref)}</b>. You can also call us on ${esc(phone)} or write to ${esc(replyDesk)}.</p><p style="color:#636a8a;font-size:13px">If you didn't ask us for this, you can ignore this email.</p></div>`,
+    `Hello,\nThanks for your enquiry. Our travel desk will call you on the number you gave (${BRAND.hours}).\nReference: ${ref}\nCall us: ${phone}\nEmail us: ${replyDesk}`,
     replyDesk,
   );
 }

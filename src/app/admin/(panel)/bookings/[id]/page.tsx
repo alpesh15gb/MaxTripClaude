@@ -79,7 +79,10 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
   const gst = safeJson<{ gst?: { number: string; name: string } }>(b.gstDetails, {}).gst;
   const margin = marginOf(b);
   const heldPayment = b.payments.some((p) => p.status === "SUCCESS");
-  const refundVerified = (b.failureReason ?? "").includes(REFUND_MARK);
+  // Older bookings only have the note. A customer's own words can end up in that text, so it doesn't count
+  // while a refund is still marked as failed.
+  const refundOpen = b.payments.some((p) => p.refundError && p.status === "SUCCESS") || !!cancellationOf(b)?.refundFailed;
+  const refundVerified = !!b.refundVerifiedAt || (!refundOpen && cancellationOf(b)?.by !== "CUSTOMER" && (b.failureReason ?? "").includes(REFUND_MARK));
   const awaitingSupplier = paidPending(b);
   // Money that arrived but didn't fit the booking and hasn't gone back yet.
   const heldMismatch = b.payments.some((p) => p.status === "CAPTURED_MISMATCH");
@@ -368,9 +371,9 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                         <td className="py-2.5 pr-4 font-semibold text-ink-900">
                           {t.title} {t.firstName} {t.lastName}
                         </td>
-                        <td className="py-2.5 pr-4 text-ink-600">{t.type.charAt(0) + t.type.slice(1).toLowerCase()}</td>
+                        <td className="py-2.5 pr-4 text-ink-600">{String(t.type ?? "").charAt(0) + String(t.type ?? "").slice(1).toLowerCase()}</td>
                         <td className="py-2.5 pr-4 text-ink-600">{t.dob ? fmtDate(t.dob, { day: "numeric", month: "short", year: "numeric" }) : "—"}</td>
-                        <td className="py-2.5 pr-4 font-mono text-xs text-ink-600">{t.passportNo ? `••••${t.passportNo.slice(-4)}` : "—"}</td>
+                        <td className="py-2.5 pr-4 font-mono text-xs text-ink-600">{t.passportNo ? `••••${String(t.passportNo).slice(-4)}` : "—"}</td>
                         <td className="py-2.5 text-xs text-ink-600">{mine.length ? mine.map((a) => a.label).join(", ") : "—"}</td>
                       </tr>
                     );

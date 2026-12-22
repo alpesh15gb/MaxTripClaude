@@ -1,5 +1,7 @@
 import { amountOnly, tidyCoverText } from "@/lib/insurance-text";
-import { forCustomer } from "@/lib/site/customer-text";
+import { quoteCover } from "@/lib/booking/flight-cover";
+import { searchError } from "@/lib/search/friendly";
+import { currentVisitor, takeLiveSearch } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import { Check, HeartPulse, Minus, PlaneTakeoff, ShieldCheck, Luggage, Users, CalendarDays, Globe2, Headset, Smartphone, BadgeCheck } from "lucide-react";
 import { ASSISTANCE, DISCLAIMER } from "@/lib/providers/tripsafe/plans";
@@ -7,7 +9,7 @@ import { InsuranceSearchForm } from "@/components/search/insurance-search-form";
 import { ProductHero, ResultsBar } from "@/components/booking/product-hero";
 import { StartBookingButton } from "@/components/checkout/start-booking-button";
 import { EmptyState, LinkButton } from "@/components/ui";
-import { insurance, type InsurancePlan } from "@/lib/providers";
+import type { InsurancePlan } from "@/lib/providers";
 import { parseInsuranceSearch } from "@/lib/search-params";
 import { priceList } from "@/lib/pricing";
 import { currentActor } from "@/app/actions/booking";
@@ -25,14 +27,15 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
   let plans: InsurancePlan[] = [];
   let error: string | null = null;
   try {
-    plans = await insurance().quote(q);
+    takeLiveSearch(await currentVisitor());
+    plans = await quoteCover(q);
   } catch (e) {
-    error = forCustomer((e as Error).message);
+    error = searchError(e, "We couldn't get insurance plans just now. Please try again in a moment.");
   }
   const actor = await currentActor();
   const prices = await priceList(plans, (p) => p.premium, () => ({ product: "INSURANCE", channel: actor.channel, companyId: actor.companyId }));
   const days = Math.max(1, Math.round((parseDay(q.endDate).getTime() - parseDay(q.startDate).getTime()) / 86400000) + 1);
-  await track({
+  if (!error) await track({
     product: "INSURANCE",
     stage: "RESULTS",
     search: q,

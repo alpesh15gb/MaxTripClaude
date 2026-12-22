@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { mockFlights } from "@/lib/providers/mock/flights";
+import { searchedFlights } from "./search-helper";
 import { mockGateway, signSandboxToken } from "@/lib/payments/mock";
 import {
   applyPromo, approveBooking, createCabDraft, createFlightDraft, createInsuranceDraft, handlePaymentResult, markIssued, rejectBooking, saveDetails, startCheckout,
@@ -15,7 +16,7 @@ const traveller = { type: "ADULT" as const, title: "Mr", firstName: "Ravi", last
 const contact = { name: "Ravi Kumar", email: "ravi@example.com", phone: "9876543210" };
 
 async function cheapestPriceId(s: FlightSearch) {
-  const r = await mockFlights.search(s);
+  const r = await searchedFlights(s);
   return r.onward[0].fares[0].id;
 }
 

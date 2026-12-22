@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { mockFlights, mockSeatMap } from "@/lib/providers/mock/flights";
+import { searchedFlights } from "./search-helper";
 import { mapSeatMap } from "@/lib/providers/tripjack/flights";
 import { createFlightDraft, saveDetails } from "@/lib/booking/service";
 import { checkSeats, clearSeatCache, seatMapsFor } from "@/lib/booking/seats";
@@ -19,7 +20,7 @@ const people = [
 ];
 
 async function draft(s: FlightSearch) {
-  const r = await mockFlights.search(s);
+  const r = await searchedFlights(s);
   return createFlightDraft({ channel: "B2C" }, s, [r.onward[0].fares[0].id]);
 }
 const flightOf = (b: { itinerary: string }) => safeJson<Itinerary>(b.itinerary, null as never) as Extract<Itinerary, { kind: "FLIGHT" }>;

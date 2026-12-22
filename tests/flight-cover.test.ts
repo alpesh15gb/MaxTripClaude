@@ -1,6 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
+import { SupplierError } from "@/lib/providers/types";
 import { mockFlights } from "@/lib/providers/mock/flights";
+import { searchedFlights } from "./search-helper";
 import { mockGateway, signSandboxToken } from "@/lib/payments/mock";
 import { createFlightDraft, handlePaymentResult, saveDetails, startCheckout } from "@/lib/booking/service";
 import { cancelBooking, progressCancellations } from "@/lib/booking/cancellation";
@@ -20,7 +22,7 @@ const travellers = [
 ];
 
 async function draft(s: FlightSearch) {
-  const r = await mockFlights.search(s);
+  const r = await searchedFlights(s);
   const ids = [r.onward[0].fares[0].id, ...(r.return[0] ? [r.return[0].fares[0].id] : [])];
   return createFlightDraft({ channel: "B2C" }, s, ids);
 }
@@ -95,7 +97,7 @@ describe("TripSafe cover with a flight", () => {
     } catch {
       b = await db.booking.findUniqueOrThrow({ where: { id: b.id } });
     }
-    vi.spyOn(tripsafe, "book").mockRejectedValue(new Error("TripSafe is down"));
+    vi.spyOn(tripsafe, "book").mockRejectedValue(new SupplierError("Plan not available", "PLAN_UNAVAILABLE"));
     const refund = vi.spyOn(mockGateway, "refund");
     await pay(b.id);
     const done = await db.booking.findUniqueOrThrow({ where: { id: b.id }, include: { payments: true } });
