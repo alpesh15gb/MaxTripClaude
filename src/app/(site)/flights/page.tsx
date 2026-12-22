@@ -17,6 +17,7 @@ import { type FareOption, type FlightOption, type FlightSearch } from "@/lib/pro
 import { recordRouteDemand, searchFlights, warmNeighbourDates } from "@/lib/search/flights";
 import { SearchProgress } from "@/components/search/search-progress";
 import { FlightJourney } from "@/components/search/search-scene";
+import { DestinationScene } from "@/components/search/destination-scene";
 import { PriceFreshness } from "@/components/search/price-freshness";
 import { ResultsSkeleton } from "@/components/flights/results-skeleton";
 import { AIRPORT_BY_CODE, isDomestic } from "@/lib/providers/mock/data";
@@ -169,6 +170,7 @@ function FlightSearchProgress({ q }: { q: FlightSearch }) {
       <SearchProgress
         steps={[`Searching flights from ${A} to ${B}`, "Checking IndiGo, Air India, Akasa Air and more", "Comparing fares and baggage", "Sorting the best options for you"]}
       >
+        <DestinationScene to={q.to} />
         <FlightJourney from={q.from} to={q.to} roundTrip={!!q.returnDate} />
       </SearchProgress>
       <ResultsSkeleton />

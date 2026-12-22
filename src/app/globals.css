@@ -142,6 +142,60 @@
   .scene-airline, .scene-tick, .scene-window, .scene-pin { animation: none; opacity: 1; }
 }
 
+/* Destination scenes: the monuments of the city being searched (see lib/scenes). The day turns to
+   evening once, about three seconds in, and the windows light up with it. */
+.ds-sky { background: linear-gradient(#a9d3f5, #ffe9d2); }
+.ds-s { fill: #2a1458; opacity: 0.14; }
+.ds-w { fill: #5a4470; animation: ds-light 1.2s ease-out 4.2s both; }
+.ds-w:nth-of-type(3n) { animation-delay: 3.4s; }
+.ds-w:nth-of-type(3n + 1) { animation-delay: 5.2s; }
+.ds-far { fill: #ffffff; opacity: 0.4; }
+.ds-rise { animation: ds-rise 0.85s cubic-bezier(0.3, 1.45, 0.5, 1) var(--d, 0s) both; }
+.ds-mirror { opacity: 0.2; animation: ds-fade 1.2s ease-out 1s backwards; }
+.ds-evening { animation: ds-fade 4s ease-in-out 3s both; }
+.ds-sun { animation: ds-sun 7s ease-in-out both; }
+.ds-cloud { animation: ds-cloud var(--t, 30s) ease-in-out infinite alternate; }
+.ds-birds { animation: ds-birds 14s linear infinite; }
+.ds-plane { animation: ds-plane 8s linear 0.3s infinite both; }
+.ds-ripple { opacity: 0.4; animation: ds-ripple 4s ease-in-out var(--d, 0s) infinite; }
+.ds-flag, .ds-sway, .ds-bob, .ds-dip, .ds-flame, .ds-spin, .ds-beam, .ds-hand { transform-box: fill-box; }
+.ds-flag { transform-origin: left center; animation: ds-flag 1.3s ease-in-out infinite; }
+.ds-sway { transform-origin: center; animation: ds-sway 3.6s ease-in-out infinite; }
+.ds-hand { transform-origin: center; animation: ds-sway 5s ease-in-out infinite; }
+.ds-bob { transform-origin: center; animation: ds-bob 3s ease-in-out infinite; }
+.ds-dip { transform-origin: 80% 0; animation: ds-dip 5s ease-in-out infinite; }
+.ds-flame { transform-origin: center; animation: ds-flame 0.7s ease-in-out infinite alternate; }
+.ds-spin { transform-origin: center; animation: ds-spin 24s linear infinite; }
+.ds-beam { transform-origin: center; animation: ds-beam 4s ease-in-out infinite; }
+.ds-cars { animation: ds-cars 6s ease-in-out infinite alternate; }
+.ds-train { animation: ds-train 9s ease-in-out infinite alternate; }
+.ds-smoke { animation: ds-smoke 4s ease-in-out infinite alternate; }
+.ds-spray { animation: ds-spray 0.9s ease-in-out infinite alternate; }
+@keyframes ds-rise { from { transform: scale(0.7, 0); opacity: 0; } 30% { opacity: 1; } to { transform: none; opacity: 1; } }
+@keyframes ds-light { to { fill: #ffd98a; } }
+@keyframes ds-fade { from { opacity: 0; } }
+@keyframes ds-sun { from { transform: none; } to { transform: translateY(72px); } }
+@keyframes ds-cloud { from { transform: translateX(-46px); } to { transform: translateX(46px); } }
+@keyframes ds-birds { from { transform: translate(-260px, 24px); } to { transform: translate(520px, -26px); } }
+@keyframes ds-plane { from { transform: translate(180px, 18px); } to { transform: translate(1190px, -14px); } }
+@keyframes ds-ripple { 0%, 100% { opacity: 0.12; transform: translateX(-6px); } 50% { opacity: 0.55; transform: translateX(6px); } }
+@keyframes ds-flag { 0%, 100% { transform: none; } 50% { transform: scaleX(0.82) skewY(7deg); } }
+@keyframes ds-sway { 0%, 100% { transform: rotate(-1.6deg); } 50% { transform: rotate(1.6deg); } }
+@keyframes ds-bob { 0%, 100% { transform: rotate(-1.4deg); } 50% { transform: translateY(2.5px) rotate(1.4deg); } }
+@keyframes ds-dip { 0%, 100% { transform: none; } 50% { transform: rotate(5deg); } }
+@keyframes ds-flame { from { transform: scale(0.9, 0.85); } to { transform: scale(1.05, 1.15); } }
+@keyframes ds-spin { to { transform: rotate(360deg); } }
+@keyframes ds-beam { 0%, 100% { opacity: 0.15; transform: scaleX(0.5); } 50% { opacity: 0.9; transform: none; } }
+@keyframes ds-cars { from { transform: translateX(-16px); } to { transform: translateX(16px); } }
+@keyframes ds-train { from { transform: translateX(14px); } to { transform: translateX(-14px); } }
+@keyframes ds-smoke { from { opacity: 0.5; transform: translateX(-3px); } to { opacity: 1; transform: translateX(4px); } }
+@keyframes ds-spray { from { opacity: 0.65; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  /* Nothing moves, but evening still falls and the windows light up: those are fades. */
+  .ds *:not(.ds-w, .ds-evening) { animation: none; }
+  .ds-plane { transform: translate(520px, 0); }
+}
+
 /* A page with a fixed action bar at the bottom (checkout, hotel rooms) keeps the footer's last
    lines clear of it on phones and tablets. */
 @media (max-width: 1023.98px) {

@@ -1,6 +1,7 @@
 import { Skeleton } from "@/components/ui";
 import { SearchProgress } from "@/components/search/search-progress";
 import { ResultsSkeleton } from "@/components/flights/results-skeleton";
+import { DestinationSceneSky } from "@/components/search/destination-scene";
 import { FlightJourneyFromUrl } from "@/components/search/flight-journey-from-url";
 
 export default function Loading() {
@@ -16,6 +17,7 @@ export default function Loading() {
         <Skeleton className="mt-2 h-4 w-48" />
         <div className="mt-4">
           <SearchProgress steps={["Searching flights", "Checking IndiGo, Air India, Akasa Air and more", "Comparing fares and baggage", "Sorting the best options for you"]}>
+            <DestinationSceneSky />
             <FlightJourneyFromUrl />
           </SearchProgress>
           <ResultsSkeleton />
