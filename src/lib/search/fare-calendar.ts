@@ -11,6 +11,7 @@ import { priceList } from "@/lib/pricing";
 import { isDomestic } from "@/lib/providers/mock/data";
 import { supplierMode, type Cabin, type FlightSearch, type FlightSearchResult } from "@/lib/providers";
 import { enqueue } from "./background";
+import type { Visitor } from "./limit";
 
 export interface CalendarDay {
   date: string;
@@ -62,7 +63,7 @@ export async function fareCalendar(
   r: { from: string; to: string; cabin: Cabin },
   start: string,
   count: number,
-  opts: { channel: "B2C" | "CORPORATE"; companyId?: string | null; fill?: (q: FlightSearch) => Promise<unknown> },
+  opts: { channel: "B2C" | "CORPORATE"; companyId?: string | null; fill?: (q: FlightSearch) => Promise<unknown>; visitor?: Visitor | null },
 ): Promise<CalendarDay[]> {
   const today = toDay(new Date());
   const days = calendarDays(start < today ? today : start, Math.min(62, Math.max(1, count)));
@@ -80,7 +81,7 @@ export async function fareCalendar(
       rows = await load();
     } else {
       const cap = Math.max(0, Number(process.env.SEARCH_CALENDAR_FILL ?? 6) || 0);
-      for (const d of missing.slice(0, cap)) enqueue(`CAL|${dayId(r.from, r.to, r.cabin, d)}`, () => opts.fill!(one(d)));
+      for (const d of missing.slice(0, cap)) enqueue(`CAL|${dayId(r.from, r.to, r.cabin, d)}`, () => opts.fill!(one(d)), { visitor: opts.visitor ?? null });
     }
   }
   const known = days.map((d) => fresh(d));

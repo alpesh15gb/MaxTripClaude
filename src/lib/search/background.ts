@@ -1,4 +1,6 @@
 import "server-only";
+import { allow, hasRoom } from "@/lib/rate-limit";
+import type { Visitor } from "./limit";
 // One queue for every supplier search nobody is waiting for (popular routes, neighbouring dates).
 // Runs one search at a time with a gap, and stops for the day once SEARCH_BACKGROUND_PER_DAY
 // searches have run (default 300), because suppliers watch how many searches turn into bookings.
@@ -23,13 +25,27 @@ function budgetLeft() {
   return perDay() - B.used;
 }
 
+// Searches that shoppers' page views set off get at most 70% of the day's budget together, so the popular
+// routes always keep the rest. One browser gets a tenth of the budget, and one network address a fifth.
+const SHOPPERS = 0.7;
+const DAY = 24 * 3600_000;
+function shopperShare(v: Visitor | null) {
+  if (budgetLeft() - B.queue.length <= perDay() * (1 - SHOPPERS)) return false;
+  const keys = (v?.keys ?? []).map(([k]) => [`background-day:${k}`, Math.max(1, Math.floor(perDay() * (k.startsWith("ip:") ? 0.2 : 0.1)))] as const);
+  if (!keys.every(([k, max]) => hasRoom(k, max, DAY))) return false;
+  for (const [k, max] of keys) allow(k, max, DAY);
+  return true;
+}
+
 /**
  * Adds a background search. `run` should resolve to "started" when it really called the supplier
  * (that's what counts against the daily budget) and anything else when the cache already had it.
+ * `visitor` is set (null when unknown) for searches a shopper's page view asks for.
  */
-export function enqueue(key: string, run: () => Promise<unknown>, opts: { force?: boolean } = {}) {
+export function enqueue(key: string, run: () => Promise<unknown>, opts: { force?: boolean; visitor?: Visitor | null } = {}) {
   if (!opts.force && !backgroundOn()) return false;
   if (B.keys.has(key) || B.queue.length >= 200) return false;
+  if (opts.visitor !== undefined && !shopperShare(opts.visitor)) return false;
   B.keys.add(key);
   B.queue.push({ key, run });
   void pump();

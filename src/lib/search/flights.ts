@@ -121,7 +121,7 @@ export async function popularRoutes(limit: number, sinceDays = 7) {
  * travellers) in the background queue, within the daily background budget.
  * SEARCH_NEIGHBOUR_DAYS (default 2) sets how many days each side; 0 turns it off.
  */
-export function warmNeighbourDates(q: FlightSearch) {
+export function warmNeighbourDates(q: FlightSearch, visitor: Visitor | null = null) {
   const n = Math.min(3, Math.max(0, Number(process.env.SEARCH_NEIGHBOUR_DAYS ?? 2) || 0));
   if (!n) return;
   const today = toDay(new Date());
@@ -130,7 +130,7 @@ export function warmNeighbourDates(q: FlightSearch) {
       const date = toDay(addDays(parseDay(q.date), d));
       if (date < today) continue;
       const nq: FlightSearch = { ...q, date, returnDate: undefined };
-      enqueue(flightKey(nq), () => warmFlights(nq));
+      enqueue(flightKey(nq), () => warmFlights(nq), { visitor });
     }
   }
 }

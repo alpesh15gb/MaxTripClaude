@@ -83,7 +83,7 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
     // Only for a real new search, and only as much as one visitor may set off.
     if (res.source === "live") {
       void recordRouteDemand(q, visitor);
-      if (takeBackground(visitor)) warmNeighbourDates(q);
+      if (takeBackground(visitor)) warmNeighbourDates(q, visitor);
     }
     fees = await feeNote("FLIGHT", actor.channel);
     const price = async (list: FlightOption[], from: string, to: string) => {

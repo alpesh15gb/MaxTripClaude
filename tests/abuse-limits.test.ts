@@ -73,3 +73,20 @@ it("keeps saved searches under the cap, dropping the oldest", async () => {
   await prune(3);
   expect((await db.searchSnapshot.findMany({ orderBy: { key: "asc" } })).map((r) => r.key)).toEqual(["t2", "t3", "t4"]);
 });
+
+it("keeps part of the daily background searches for popular routes, whoever asks", async () => {
+  const { enqueue, resetBackground } = await import("@/lib/search/background");
+  vi.stubEnv("SEARCH_BACKGROUND_PER_DAY", "100");
+  resetBackground();
+  let n = 0;
+  const wait = () => new Promise(() => {});
+  const add = (ip: string, v: string) => enqueue(`k${n++}`, wait, { force: true, visitor: { keys: [[`v:${v}`, 9], [`ip:${ip}`, 9]] } });
+  const added = (times: number, ip: string, v: (i: number) => string) => Array.from({ length: times }, (_, i) => add(ip, v(i))).filter(Boolean).length;
+  expect(added(50, "1.1.1.1", () => "one")).toBe(10); // one browser
+  expect(added(50, "1.1.1.1", (i) => `new${i}`)).toBe(10); // the same address with new cookies
+  const rest = Array.from({ length: 10 }, (_, a) => added(50, `2.2.2.${a}`, (i) => `x${a}-${i}`)).reduce((a, b) => a + b, 0);
+  expect(20 + rest).toBeLessThanOrEqual(71);
+  expect(enqueue("warm", wait, { force: true })).toBe(true); // popular routes still get in
+  resetBackground();
+  vi.unstubAllEnvs();
+});

@@ -23,7 +23,8 @@ export async function GET(req: NextRequest) {
   }
   const actor = await currentActor();
   // Looking at saved fares is free; filling blank days isn't, so each visitor gets a small share of it.
-  const fill = !takeBackground(await currentVisitor())
+  const visitor = await currentVisitor();
+  const fill = !takeBackground(visitor)
     ? undefined
     : supplierMode() === "MOCK"
       ? async (q: FlightSearch) => {
@@ -31,6 +32,6 @@ export async function GET(req: NextRequest) {
           await recordFareDay(q, value);
         }
       : (q: FlightSearch) => warmFlights(q);
-  const out = await fareCalendar({ from, to, cabin }, start, days, { channel: actor.channel, companyId: actor.companyId, fill });
+  const out = await fareCalendar({ from, to, cabin }, start, days, { channel: actor.channel, companyId: actor.companyId, fill, visitor });
   return NextResponse.json({ days: out }, { headers: { "cache-control": "private, max-age=60" } });
 }

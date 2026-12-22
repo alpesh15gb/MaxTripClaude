@@ -94,9 +94,13 @@ export async function maySeePassports(b: Owned) {
 }
 
 /** Starting to pay costs a gateway call and holds a promo code, so it is limited per booking and address. */
-async function allowCheckout(bookingId: string) {
-  return allow(`checkout:${bookingId}`, 20, 10 * 60_000) && (await allowAddress("checkout", 60, 10 * 60_000));
+async function allowCheckout(b: Pick<Booking, "id" | "promoCode">) {
+  if (!allow(`checkout:${b.id}`, 20, 10 * 60_000) || !(await allowAddress("checkout", 60, 10 * 60_000))) return false;
+  // Every checkout with a code holds one of its uses for half an hour, so one address can't hold them all.
+  if (!b.promoCode || (await db.promoRedemption.findUnique({ where: { bookingId: b.id }, select: { id: true } }))) return true;
+  return allowAddress("promo-hold", PROMO_HOLDS, 30 * 60_000);
 }
+const PROMO_HOLDS = 10;
 const TOO_MANY = "That's a lot of tries in a short time. Please wait a few minutes and try again.";
 
 /**
@@ -160,7 +164,7 @@ export async function submitCheckoutAction(_prev: ActionState, fd: FormData): Pr
   try {
     const b = await db.booking.findUnique({ where: { id: bookingId } });
     if (!b || !(await canEditBooking(b))) return { error: "Booking not found." };
-    if (!(await allowCheckout(b.id))) return { error: TOO_MANY };
+    if (!(await allowCheckout(b))) return { error: TOO_MANY };
     const input = parseCheckout(String(fd.get("payload")));
     if (!input) return { error: "Something in these details couldn't be read. Please check the names, dates and contact details and try again." };
     const travellerUserId = fd.get("travellerUserId") ? String(fd.get("travellerUserId")) : null;
@@ -224,7 +228,7 @@ export async function retryPaymentAction(fd: FormData) {
   const bookingId = String(fd.get("bookingId"));
   const b = await db.booking.findUnique({ where: { id: bookingId } });
   if (!b || !(await canEditBooking(b))) redirect("/");
-  if (!(await allowCheckout(b.id))) redirect(`/booking/${bookingId}`);
+  if (!(await allowCheckout(b))) redirect(`/booking/${bookingId}`);
   const user = await currentUser();
   const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1", submittedBy: user?.id }).catch((e) => {
     // The price or the promo code changed, or paying isn't possible right now: checkout shows where it stands.

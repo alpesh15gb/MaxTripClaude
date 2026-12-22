@@ -53,10 +53,12 @@ export async function DateStrip({ q, currentMin }: { q: FlightSearch; currentMin
   const oneAdult = q.pax.adults === 1 && q.pax.children === 0 && q.pax.infants === 0;
   if (!q.returnDate && oneAdult && supplierMode() !== "MOCK" && days.some((d) => d !== q.date && prices.get(d) == null)) {
     try {
+      const visitor = await currentVisitor();
       const cal = await fareCalendar({ from: q.from, to: q.to, cabin: q.cabin }, days[0], days.length, {
         channel: actor.channel,
         companyId: actor.companyId,
-        fill: takeBackground(await currentVisitor()) ? (x) => warmFlights(x) : undefined,
+        fill: takeBackground(visitor) ? (x) => warmFlights(x) : undefined,
+        visitor,
       });
       for (const c of cal) if (c.date !== q.date && prices.get(c.date) == null && c.price != null) prices.set(c.date, c.price);
     } catch {
