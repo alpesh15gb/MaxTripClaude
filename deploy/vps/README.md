@@ -123,6 +123,9 @@ sudo bash chatwoot.sh backup-schedule   # nightly backup
   account, corporate or admin pages, because the chat's script could read those pages (`src/lib/chat.ts`).
 - **Staff.** Add them in Chatwoot under Settings > Agents. Invitations need the website's mail account (`SMTP_URL`).
 - **Hours.** The inbox is set to 9 am to 9 pm IST every day; change it in Chatwoot under Settings > Inboxes.
+- **Another web address, now or later:** add a DNS record (type `A`) for the new name, then
+  `sudo bash chatwoot.sh install --host chat.example.com`, say yes to the chat details, and build the site again. Chats
+  and logins stay. The old address keeps working, so the button works until that build.
 - **Take the button away:** delete the two `CHATWOOT_` lines from `extra.env` and build again.
 
 ## What each step does

@@ -3,6 +3,7 @@
 #
 #   sudo bash chatwoot.sh check             read-only look at the server (default)
 #   sudo bash chatwoot.sh install           install Chatwoot, or carry on with an install that stopped part-way
+#   sudo bash chatwoot.sh install --host chat.example.com    use another web address; chats and logins stay
 #   sudo bash chatwoot.sh connect           put the chat details into MaxTravel's settings (install offers this too)
 #   sudo bash chatwoot.sh status            where things stand
 #   sudo bash chatwoot.sh admin-password    set a new password for the Chatwoot admin (shown once on this screen)
@@ -29,7 +30,6 @@ BACKUP_DIR="/var/backups/chatwoot"
 LOG_DIR="/var/log/chatwoot-deploy"
 CONF="/etc/nginx/conf.d/chatwoot.conf"
 ACME="/var/www/chatwoot-acme"
-CERT_NAME="chatwoot"
 SITE_SECRETS="/opt/maxtravel-v2/secrets"
 KEEP_DAYS=14
 MIN_FREE_GB=6
@@ -41,7 +41,7 @@ YES=0
 LOW_MEMORY_OK=0
 
 usage() {
-  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 Options:
@@ -80,6 +80,8 @@ SECRETS_FILE="$BASE_DIR/secrets.json"
 COMPOSE="$BASE_DIR/compose.json"
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
 PORT=""; SUBNET=""; TOKEN=""; INSTALLED_VERSION=""; READY=""
+PREV_HOST=""                   # the address before the last move
+MOVING_FROM=""                 # set while this run changes the address
 
 if [[ -t 1 ]]; then B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; N=$'\e[0m'; else B=""; G=""; Y=""; R=""; N=""; fi
 say()   { printf '%s\n' "$*"; }
@@ -133,7 +135,7 @@ save_state() {
   local k
   mkdir -p "$BASE_DIR"; chmod 700 "$BASE_DIR"
   : >"$STATE_FILE.tmp"
-  for k in HOST SITE PORT SUBNET TOKEN ADMIN_EMAIL INSTALLED_VERSION READY; do printf '%s=%q\n' "$k" "${!k-}" >>"$STATE_FILE.tmp"; done
+  for k in HOST PREV_HOST SITE PORT SUBNET TOKEN ADMIN_EMAIL INSTALLED_VERSION READY; do printf '%s=%q\n' "$k" "${!k-}" >>"$STATE_FILE.tmp"; done
   mv "$STATE_FILE.tmp" "$STATE_FILE"
 }
 load_state() {
@@ -141,13 +143,20 @@ load_state() {
   # shellcheck disable=SC1090
   source "$STATE_FILE"
   if [[ -n "${CLI_HOST:-}" && "$CLI_HOST" != "$HOST" ]]; then
-    [[ -z "$READY" ]] || die "Chatwoot is already set up for $HOST. Moving it to $CLI_HOST isn't something this script does."
+    if [[ -n "$READY" ]]; then
+      [[ "$MODE" == install || "$MODE" == check ]] || die "Chatwoot is set up for $HOST. To change that: sudo bash $0 install --host $CLI_HOST"
+      MOVING_FROM="$HOST"
+    fi
     HOST="$CLI_HOST"
   fi
   if [[ -n "${CLI_SITE:-}" ]]; then SITE="$CLI_SITE"; fi
   # Once the admin exists its address comes from Chatwoot, not from an option.
   if [[ -n "${CLI_ADMIN_EMAIL:-}" && -z "$READY" ]]; then ADMIN_EMAIL="$CLI_ADMIN_EMAIL"; fi
 }
+
+# One certificate for each address, so a move never touches the one in use.
+cert_name() { echo "chatwoot-$1"; }
+has_cert() { [[ -f "/etc/letsencrypt/live/$(cert_name "$1")/fullchain.pem" ]]; }
 
 dc() { docker compose -p "$PROJECT" -f "$COMPOSE" "$@"; }
 reload_nginx() { systemctl reload nginx 2>/dev/null || nginx -s reload; }
@@ -393,11 +402,11 @@ look() {  # fills BLOCKERS; changes nothing
   DNS="$(dns_state)"
   case "$DNS" in
     ok) ok "$HOST points at this server" ;;
-    none) warn "$HOST has no DNS record yet. Where $SITE's DNS is managed, add:  type A, name ${HOST%%.*}, value $(site_ip)" ;;
+    none) warn "$HOST has no DNS record yet. Where ${HOST#*.}'s DNS is managed, add:  type A, name ${HOST%%.*}, value $(site_ip)" ;;
     *) warn "$HOST points at ${DNS#other }, which isn't this server. If a proxy such as Cloudflare is on for it, turn that off" ;;
   esac
   if [[ -n "$(getent ahostsv6 "$HOST" 2>/dev/null | awk '$1 !~ /^::ffff:/ {print $1}' || true)" ]]; then warn "$HOST also has an IPv6 (AAAA) record. Remove it: this script sets up IPv4 only"; fi
-  if [[ -f "/etc/letsencrypt/live/$CERT_NAME/fullchain.pem" ]]; then ok "HTTPS certificate is here"
+  if has_cert "$HOST"; then ok "HTTPS certificate is here"
   elif command -v certbot >/dev/null; then ok "certbot is here to get the HTTPS certificate"
   else BLOCKERS+=("certbot isn't installed, and Chatwoot needs HTTPS"); fi
 }
@@ -412,37 +421,39 @@ show_blockers() {
 
 cmd_check() {
   look
+  local next="sudo bash $0 install"
+  if [[ -n "${CLI_HOST:-}" ]]; then next+=" --host $HOST"; fi
   if show_blockers; then
     say ""
-    if [[ "$DNS" == ok ]]; then say "${B}Ready. Next: sudo bash $0 install${N}"
-    else say "${B}The server is ready. Add the DNS record above, wait a few minutes, then: sudo bash $0 install${N}"; fi
+    if [[ "$DNS" == ok ]]; then say "${B}Ready. Next: $next${N}"
+    else say "${B}The server is ready. Add the DNS record above, wait a few minutes, then: $next${N}"; fi
   else say ""; say "Nothing was changed."; fi
 }
 
 # ---------------------------------------------------------------------------------------------------------
-write_conf() {  # write_conf http|https
+emit_http() {  # emit_http HOST redirect|closed
+  echo "server {"
+  echo "    listen 80;"
+  echo "    server_name $1;"
+  echo "    location /.well-known/acme-challenge/ { root $ACME; }"
+  if [[ "$2" == redirect ]]; then echo "    location / { return 301 https://\$host\$request_uri; }"; else echo "    location / { return 404; }"; fi
+  echo "}"
+}
+
+emit_https() {  # emit_https HOST
   # X-Forwarded-For is set, not added to: visitors can't pretend to be someone else to get past Chatwoot's limits.
-  local headers="        proxy_pass http://127.0.0.1:$PORT;
+  local cert="/etc/letsencrypt/live/$(cert_name "$1")" headers="        proxy_pass http://127.0.0.1:$PORT;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto https;"
-  {
-    echo "# $MARK: Chatwoot live chat at $HOST"
-    echo "server {"
-    echo "    listen 80;"
-    echo "    server_name $HOST;"
-    echo "    location /.well-known/acme-challenge/ { root $ACME; }"
-    if [[ "$1" == https ]]; then echo "    location / { return 301 https://\$host\$request_uri; }"; else echo "    location / { return 404; }"; fi
-    echo "}"
-    if [[ "$1" == https ]]; then
-      cat <<EOF
+  cat <<EOF
 server {
     listen 443 ssl;
-    server_name $HOST;
-    ssl_certificate /etc/letsencrypt/live/$CERT_NAME/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/$CERT_NAME/privkey.pem;
+    server_name $1;
+    ssl_certificate $cert/fullchain.pem;
+    ssl_certificate_key $cert/privkey.pem;
     client_max_body_size 45m;
     # First-visitor setup page. The admin already exists, so nobody needs it.
     location ^~ /installation { return 404; }
@@ -459,7 +470,14 @@ $headers
     }
 }
 EOF
-    fi
+}
+
+write_conf() {  # write_conf http|https
+  {
+    echo "# $MARK: Chatwoot live chat at $HOST"
+    if [[ "$1" == https ]]; then emit_http "$HOST" redirect; emit_https "$HOST"; else emit_http "$HOST" closed; fi
+    # After a move the earlier address keeps working: the website uses it until its next build.
+    if [[ -n "$PREV_HOST" && "$PREV_HOST" != "$HOST" ]] && has_cert "$PREV_HOST"; then emit_http "$PREV_HOST" redirect; emit_https "$PREV_HOST"; fi
   } >"$CONF"
   chmod 644 "$CONF"
 }
@@ -560,7 +578,20 @@ cmd_install() {
     else say "  The admin was made by an earlier run. If you don't have its password: sudo bash $0 admin-password"; fi
     if [[ "$mail" == mail ]]; then ok "email: uses the website's mail account"
     else warn "the website has no mail account set (SMTP_URL), so Chatwoot can't send email: no invitations, no password reset links, no alerts"; fi
-  else head1 "Chatwoot"; fi
+  else
+    if [[ -n "$MOVING_FROM" ]]; then
+      head1 "Change of address"
+      [[ "$DNS" == ok ]] || die "$HOST doesn't point at this server yet. Add the DNS record above, wait a few minutes, then run this again. Nothing was changed."
+      say "  From $MOVING_FROM to $HOST. All chats, logins and settings stay. Chat is off for about a minute."
+      if has_cert "$MOVING_FROM"; then say "  $MOVING_FROM keeps working too, until the next move."; fi
+      confirm "Move Chatwoot to $HOST?" || die "nothing was changed."
+      if has_cert "$MOVING_FROM"; then PREV_HOST="$MOVING_FROM"; fi
+      save_state
+    fi
+    head1 "Chatwoot"
+    # Written again each time, so a change of address or of the website's mail account reaches Chatwoot.
+    py compose "$SECRETS_FILE" "$HOST" "$PORT" "$INSTALLED_VERSION" "$SUBNET" "$SITE_SECRETS/app-env.json" "$COMPOSE" >/dev/null
+  fi
   start_app
 
   head1 "Web address"
@@ -571,12 +602,12 @@ cmd_install() {
     say "      sudo bash $0 install"
     return 0
   fi
-  if [[ ! -f "/etc/letsencrypt/live/$CERT_NAME/fullchain.pem" ]]; then
+  if ! has_cert "$HOST"; then
     mkdir -p "$ACME"; chmod 755 "$ACME"
     apply_conf http
     # The hook is remembered, so nginx picks up each renewed certificate by itself.
-    certbot certonly --webroot -w "$ACME" -d "$HOST" --cert-name "$CERT_NAME" --non-interactive --keep-until-expiring \
-      --deploy-hook "systemctl reload nginx" || die "certbot couldn't get a certificate (message above). Chatwoot stays closed to the outside. Run install again to retry."
+    certbot certonly --webroot -w "$ACME" -d "$HOST" --cert-name "$(cert_name "$HOST")" --non-interactive --keep-until-expiring \
+      --deploy-hook "systemctl reload nginx" || die "certbot couldn't get a certificate (message above), so $HOST isn't open yet. Run install again to retry."
   fi
   apply_conf https
   local code; code="$(site_code /packs/js/sdk.js)"
@@ -622,9 +653,10 @@ cmd_status() {
   if answers; then ok "Chatwoot answers"
   else bad "Chatwoot doesn't answer. Its last messages:"; dc logs --tail 20 rails 2>&1 | sed 's/^/    /'; fi
   say "  DNS for $HOST: $(dns_state)"
-  if [[ -f "/etc/letsencrypt/live/$CERT_NAME/fullchain.pem" ]]; then say "  HTTPS certificate valid until $(openssl x509 -enddate -noout -in "/etc/letsencrypt/live/$CERT_NAME/fullchain.pem" | cut -d= -f2)"
+  if [[ -n "$PREV_HOST" && "$PREV_HOST" != "$HOST" ]] && has_cert "$PREV_HOST"; then say "  The earlier address $PREV_HOST still works too"; fi
+  if has_cert "$HOST"; then say "  HTTPS certificate valid until $(openssl x509 -enddate -noout -in "/etc/letsencrypt/live/$(cert_name "$HOST")/fullchain.pem" | cut -d= -f2)"
   else say "  No HTTPS certificate yet"; fi
-  if grep -q '^CHATWOOT_WEBSITE_TOKEN=' "$SITE_SECRETS/extra.env" 2>/dev/null; then say "  The website's settings have the chat details"; else say "  The website doesn't have the chat details yet: sudo bash $0 connect"; fi
+  if grep -qxF "CHATWOOT_URL=https://$HOST" "$SITE_SECRETS/extra.env" 2>/dev/null; then say "  The website's settings have the chat details"; else say "  The website doesn't have these chat details yet: sudo bash $0 connect"; fi
   local last; last="$(find "$BACKUP_DIR" -maxdepth 1 -name 'chatwoot-*.tar' 2>/dev/null | sort | tail -1 || true)"
   say "  Last backup: ${last:-none}"
 }
