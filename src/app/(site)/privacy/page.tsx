@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ContactBlock, LegalPage } from "@/components/legal/legal-page";
+import { chatConfig } from "@/lib/chat";
 import { sellerDetails } from "@/lib/legal/seller";
 
 export const metadata: Metadata = { title: "Privacy policy", description: "How Max Travel collects, uses and protects your personal data, and the rights you have over it." };
@@ -7,6 +8,7 @@ export const metadata: Metadata = { title: "Privacy policy", description: "How M
 export default async function PrivacyPage() {
   const s = await sellerDetails();
   const analytics = Boolean(process.env.GA_MEASUREMENT_ID);
+  const chat = chatConfig() !== null;
   return (
     <LegalPage
       path="/privacy"
@@ -28,6 +30,7 @@ export default async function PrivacyPage() {
               <li><strong>Traveller details:</strong> names, gender, date of birth and, for international trips, passport details, nationality and expiry, for everyone on the booking. Give us another person&apos;s details only if they have agreed.</li>
               <li><strong>Booking details:</strong> what you booked, when and for how much, and the messages between you and our desk.</li>
               <li><strong>Payment details:</strong> Razorpay handles your card, UPI or bank details. We receive only the payment reference, the method type and whether it succeeded.</li>
+              {chat && <li><strong>Chat messages:</strong> what you write or attach in our website chat, the email address you give there, and the page you were on. The chat runs on our own server.</li>}
               <li><strong>Usage details:</strong> searches you run, pages you visit, your device and browser, and your network address, used to keep the site working and secure.</li>
             </ul>
           ),
@@ -97,6 +100,7 @@ export default async function PrivacyPage() {
                 <li>A sign-in cookie that keeps you logged in.</li>
                 <li>A visitor cookie that remembers your recent searches and helps us limit automated searching.</li>
                 {analytics && <li>Google Analytics cookies that count visits and pages.</li>}
+                {chat && <li>A chat cookie, set only if you open the chat, that brings back your conversation.</li>}
               </ul>
               <p>You can block cookies in your browser, but signing in and booking won&apos;t work without the first one.</p>
             </>

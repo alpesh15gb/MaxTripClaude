@@ -22,6 +22,7 @@ function Bar() {
       <div className="h-[calc(4rem+env(safe-area-inset-bottom))] md:hidden" aria-hidden />
       <nav
         aria-label="Primary"
+        data-tab-bar
         className="fixed inset-x-0 bottom-0 z-40 border-t border-ink-100 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
       >
         <ul className="grid h-16 grid-cols-5">
