@@ -27,7 +27,7 @@ function TestButton({ action, label }: { action: (p: FormState, fd: FormData) =>
   );
 }
 
-export function ApiKeysForm({ keys, canEdit, lockedReason }: { keys: KeyView[]; canEdit: boolean; lockedReason?: string }) {
+export function ApiKeysForm({ keys, canEdit, lockedReason, notice }: { keys: KeyView[]; canEdit: boolean; lockedReason?: string; /** What the keys in use now keep closed. */ notice?: string | null }) {
   const [state, action] = useActionState<FormState, FormData>(saveApiKeysAction, null);
   useEffect(() => {
     if (state?.ok) toast(state.message ?? "Saved");
@@ -72,6 +72,7 @@ export function ApiKeysForm({ keys, canEdit, lockedReason }: { keys: KeyView[]; 
   return (
     <div className="space-y-5">
       {!canEdit && lockedReason && <Alert tone="warning">{lockedReason}</Alert>}
+      {notice && <Alert tone="warning">{notice}</Alert>}
       <form action={action} className="space-y-6" noValidate>
         {state?.message && !state.ok && <Alert tone="error">{state.message}</Alert>}
         <section className="space-y-3">

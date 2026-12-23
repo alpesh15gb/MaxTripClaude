@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { adminTwoStepOn } from "@/lib/auth";
 import { checkKeys, KEY_DEFS, type KeyInput } from "@/lib/api-keys/defs";
 import { openKey, saveKeys, settingsWith } from "@/lib/api-keys/runtime";
-import { modeProblem, paymentModeOf } from "@/lib/payments/real-money";
+import { closedNotice, modeProblem, paymentModeOf } from "@/lib/payments/real-money";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 import type { FormState } from "./settings";
 
@@ -45,11 +45,12 @@ export async function saveApiKeysAction(_p: FormState, fd: FormData): Promise<Fo
     const after = settingsWith(changes);
     const mode = paymentModeOf(after);
     const problem = modeProblem(mode, after);
-    if (problem && mode !== "UNAVAILABLE") return { ok: false, message: `Not saved. ${problem} Change both sides together: live Razorpay keys with TripJack's live servers, or test payments with TripJack's test servers.` };
+    if (problem && mode !== "UNAVAILABLE") return { ok: false, message: `Not saved. ${problem} Fill in both sides and press Save once: live Razorpay keys with TripJack's live server addresses, or test payments with TripJack's test servers.` };
     const detail = Object.entries(changes).map(([n, v]) => `${n} ${v === null ? "cleared (extra.env applies)" : "set"}`).join(", ");
     await saveKeys(changes, { actorId: actor.id, actorEmail: actor.email, action: "api-keys", detail });
     refreshAdmin("/admin/settings");
-    return { ok: true, message: problem ? `Saved. ${problem}` : "API keys saved and in use now. Use Test connection to check them." };
+    const note = problem ?? closedNotice(after);
+    return { ok: true, message: note ? `Saved. ${note}` : "API keys saved and in use now. Use Test connection to check them." };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }

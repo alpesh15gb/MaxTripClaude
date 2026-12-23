@@ -10,7 +10,7 @@ import type { BookResult, CabSearch, FlightSearch, HotelSearch, InsuranceSearch,
 import { isReturnSeg, isUncertain, SupplierError } from "@/lib/providers/types";
 import { alertDesk } from "@/lib/alerts";
 import { activeRules, computeTotal, evaluatePromo, feeFor, markupFor, pickRule, type PricingContext } from "@/lib/pricing";
-import { gateway, gatewayFor, modeProblem, paymentMode, supplierIsLive, testPayment, type CallbackResult } from "@/lib/payments";
+import { gateway, gatewayFor, modeProblem, paidButNotReal, paymentMode, supplierIsLive, testPayment, type CallbackResult } from "@/lib/payments";
 import { currentVisitor } from "@/lib/search/limit";
 import { isEmailAddress } from "@/lib/email-address";
 import { completeJourney } from "@/lib/funnel";
@@ -607,6 +607,8 @@ export async function startCheckout(bookingId: string, appUrl: string, opts: { p
     throw new BookingError("Online payment isn't available right now, so nothing was charged. Please try again a little later or call us.", "PAYMENT_INIT");
   }
 
+  await assertRealTrip(b, provider);
+
   if (b.promoCode) {
     const held = await db.$transaction((tx) => takePromo(tx, b!, { paid: false }));
     if (!held.ok) return promoRefused(b, held.reason);
@@ -662,6 +664,14 @@ export async function startCheckout(bookingId: string, appUrl: string, opts: { p
     console.error(`[payment] ${b.ref}: couldn't start the payment:`, (e as Error).message);
     throw new BookingError("We couldn't start the payment. Nothing was charged. Please try again in a moment.", "PAYMENT_INIT");
   }
+}
+
+/** TripJack's servers are set per product. One still on a test server isn't sold for real money. */
+async function assertRealTrip(b: Pick<Booking, "product">, provider: string) {
+  if (!paidButNotReal({ provider }, b.product)) return;
+  const what = { FLIGHT: "Flights", HOTEL: "Hotels", CAB: "Cabs", INSURANCE: "Insurance" }[b.product] ?? "These trips";
+  await alertDesk(`test-supplier:${b.product}`, `${what} can't be booked`, [`Payments are real, but the TripJack servers for this product are test ones, so nobody can pay for it.`, "Enter its live server addresses in admin Settings > API keys."], { everyMinutes: 60 });
+  throw new BookingError(`${what} can't be booked online right now, so nothing was charged. Please call us and we'll help.`, "PAYMENT_INIT");
 }
 
 /** A price from another supplier (the sandbox, or TripJack before a switch) can't be booked with the current one. */
@@ -726,6 +736,7 @@ export async function chargeCompany(bookingId: string): Promise<CheckoutOutcome>
   assertActiveCompany(b.company);
   const c = b.company;
   assertSameSupplier(b);
+  await assertRealTrip(b, c.billingMode === "WALLET" ? "WALLET" : "CREDIT");
   // Checked again on the version being charged, in case the trip was changed since it was approved.
   if (approvalMissing(b, c)) {
     throw new BookingError("This trip has changed and needs approval again. Please submit it once more.", "LOCKED");
@@ -768,6 +779,7 @@ type Settled = { bookingId: string; status: CallbackResult["status"] | "CAPTURED
 /** Why money that did arrive can't be used for this booking, or null when everything fits. */
 function mismatch(pay: Payment, b: Booking & { payments: Payment[]; company: (Company & { policy: TravelPolicy | null }) | null }, r: CallbackResult): string | null {
   if (noRealMoney(pay)) return "It was a test payment, and this trip would be booked for real";
+  if (paidButNotReal(pay, b.product)) return "It was a real payment, and this trip would only be a test booking";
   if (supplierOf(b) !== supplierMode()) return "The booking system was changed after this trip was priced";
   // The company may have been suspended, or its rules tightened, while the payment page was open.
   if (b.companyId && b.company?.status !== "ACTIVE") return "The company's account is no longer active";
@@ -894,6 +906,7 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
   try {
     // The last look before a supplier is asked for a real booking.
     if (b.payments.some((p) => p.status === "SUCCESS" && noRealMoney(p))) throw new SupplierError("This booking was paid with a test payment, so it can't be booked for real", "TEST_PAYMENT");
+    if (b.payments.some((p) => p.status === "SUCCESS" && paidButNotReal(p, b.product))) throw new SupplierError("This booking was paid with real money, but it would only be a test booking", "TEST_SUPPLIER");
     if (supplierOf(b) !== supplierMode()) throw new SupplierError("The booking system was changed after this trip was priced. Please search again", "SUPPLIER_CHANGED");
     const provider = it.kind === "FLIGHT" ? flights() : it.kind === "HOTEL" ? hotels() : it.kind === "CAB" ? cabs() : insurance();
     res = await provider.book(req);

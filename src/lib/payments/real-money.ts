@@ -31,11 +31,24 @@ const host = (url: string) => {
 const TEST_HOST = /(^|[.-])(api)?(test|uat|sandbox|staging)([.-]|$)|^localhost$|^127\.|\.(test|invalid|localhost)$/;
 const isTestHost = (url: string) => TEST_HOST.test(host(url));
 
-/** The TripJack addresses in use, product by product. Those left empty are TripJack's test servers. */
-const TRIPJACK_HOSTS = ["TRIPJACK_BASE_URL", "TRIPJACK_HOTEL_BASE_URL", "TRIPJACK_HOTEL_BOOKER_URL", "TRIPJACK_CABS_BASE_URL"];
+/** The TripJack addresses each product uses. Those left empty are TripJack's test servers. */
+const PRODUCT_HOSTS = {
+  FLIGHT: ["TRIPJACK_BASE_URL"],
+  HOTEL: ["TRIPJACK_HOTEL_BASE_URL", "TRIPJACK_HOTEL_BOOKER_URL"],
+  CAB: ["TRIPJACK_CABS_BASE_URL"],
+  INSURANCE: ["TRIPJACK_BASE_URL"],
+} as const;
+type ProductName = keyof typeof PRODUCT_HOSTS;
+const PRODUCTS = Object.keys(PRODUCT_HOSTS) as ProductName[];
+const LABEL: Record<ProductName, string> = { FLIGHT: "flights", HOTEL: "hotels", CAB: "cabs", INSURANCE: "insurance" };
+const liveHost = (env: Env, name: string) => !!env[name]?.trim() && !isTestHost(env[name]!.trim());
 
-/** True when a booking made now, for any product, would be a real one. */
-export const supplierIsLive = (env: Env = process.env) => env.SUPPLIER_MODE === "tripjack" && TRIPJACK_HOSTS.some((n) => env[n]?.trim() && !isTestHost(env[n]!.trim()));
+/** True when a booking made now, for any product, could be a real one. */
+export const supplierIsLive = (env: Env = process.env) => env.SUPPLIER_MODE === "tripjack" && PRODUCTS.some((p) => PRODUCT_HOSTS[p].some((n) => liveHost(env, n)));
+
+/** True when this product is searched and booked on TripJack's live servers only. */
+export const productIsLive = (product: string, env: Env = process.env) =>
+  env.SUPPLIER_MODE === "tripjack" && product in PRODUCT_HOSTS && PRODUCT_HOSTS[product as ProductName].every((n) => liveHost(env, n));
 
 /** True when a "successful" payment with this provider moves no real money. */
 export function testPayment(provider: string, env: Env = process.env) {
@@ -50,5 +63,29 @@ export function modeProblem(provider: string, env: Env = process.env): string | 
   if (provider === "WALLET" || provider === "CREDIT") return null;
   if (provider === "UNAVAILABLE") return "Payments are switched off: PAYMENT_MODE names a gateway whose keys are missing or can't be read.";
   if (testPayment(provider, env)) return supplierIsLive(env) ? "TripJack makes real bookings, but payments are in test mode, so trips could be booked without being paid for." : null;
-  return env.SUPPLIER_MODE === "tripjack" ? null : "Payments are real, but trips come from the sandbox, so customers would pay for bookings that don't exist.";
+  if (env.SUPPLIER_MODE !== "tripjack") return "Payments are real, but trips come from the sandbox, so customers would pay for bookings that don't exist.";
+  if (!PRODUCTS.some((p) => productIsLive(p, env))) return "Payments are real, but TripJack is on its test servers (an empty server address means the test one), so customers would pay for bookings that don't exist.";
+  return null;
+}
+
+/** True while the site's own gateway takes real money. Company wallets and credit lines count as real then too. */
+const siteTakesMoney = (env: Env) => ["RAZORPAY", "PAYGLOCAL"].includes(paymentModeOf(env)) && !testPayment(paymentModeOf(env), env);
+
+/** True when paying for this product would take real money for a booking that isn't real. */
+export function paidButNotReal(p: { provider: string; test?: boolean | null }, product: string, env: Env = process.env) {
+  const real = p.provider === "WALLET" || p.provider === "CREDIT" ? siteTakesMoney(env) : !(p.test ?? testPayment(p.provider, env));
+  return real && !productIsLive(product, env);
+}
+
+/** Products that can't be paid for because their own TripJack servers are still test ones, while others are live. */
+export function closedProducts(env: Env = process.env): string[] {
+  return siteTakesMoney(env) && !modeProblem(paymentModeOf(env), env) ? PRODUCTS.filter((p) => !productIsLive(p, env)).map((p) => LABEL[p]) : [];
+}
+
+/** For staff: which products stay closed. Null when none do. */
+export function closedNotice(env: Env = process.env): string | null {
+  const c = closedProducts(env);
+  if (!c.length) return null;
+  const names = c.length > 1 ? `${c.slice(0, -1).join(", ")} and ${c.at(-1)}` : c[0];
+  return `Customers can't pay for ${names} yet, because the TripJack servers for ${c.length > 1 ? "them are" : "that are"} still test ones. Enter the live server addresses to open ${c.length > 1 ? "them" : "it"}.`;
 }

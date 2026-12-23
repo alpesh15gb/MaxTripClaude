@@ -4,7 +4,7 @@ import { mockGateway } from "./mock";
 import { paymentMode } from "./real-money";
 import type { PaymentGateway } from "./types";
 
-export { modeProblem, paymentMode, supplierIsLive, testPayment, type PaymentMode } from "./real-money";
+export { modeProblem, paidButNotReal, paymentMode, supplierIsLive, testPayment, type PaymentMode } from "./real-money";
 export const gateway = (): PaymentGateway => {
   const m = paymentMode();
   if (m === "UNAVAILABLE") throw new Error("Payments are not set up: check PAYMENT_MODE and the gateway keys");

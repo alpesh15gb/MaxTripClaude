@@ -1,6 +1,7 @@
 import { Car, Check, CircleAlert, CreditCard, Mail, Plane, Webhook, X } from "lucide-react";
 import { supplierMode } from "@/lib/providers";
-import { paymentMode } from "@/lib/payments";
+import { modeProblem, paymentMode } from "@/lib/payments";
+import { closedNotice, productIsLive } from "@/lib/payments/real-money";
 import { razorpayTestMode } from "@/lib/payments/razorpay";
 import { tripjackPayUserId } from "@/lib/providers/tripjack/account";
 import { getSettings } from "@/lib/pricing";
@@ -47,6 +48,7 @@ export default async function SettingsPage() {
   const dbKey = set("DATABASE_URL") ? "DATABASE_URL" : (Object.keys(process.env).find((k) => k.endsWith("_DATABASE_URL")) ?? "DATABASE_URL");
   const sqlite = (process.env[dbKey] ?? "file:").startsWith("file:");
   const cabsTest = /apitest|uat|sandbox/i.test(process.env.TRIPJACK_CABS_BASE_URL || "apitest");
+  const hotelTest = (k: string) => /apitest|uat|sandbox/i.test(process.env[k] || "apitest");
   const payUser = !!tripjackPayUserId();
   const smtp = set("SMTP_URL");
   const legalEnv = {
@@ -93,8 +95,8 @@ export default async function SettingsPage() {
       title: "TripJack hosts",
       icon: <Car className="h-4 w-4" />,
       vars: [
-        { k: "TRIPJACK_HOTEL_BASE_URL", ok: set("TRIPJACK_HOTEL_BASE_URL"), note: set("TRIPJACK_HOTEL_BASE_URL") ? undefined : "Using TripJack's test host" },
-        { k: "TRIPJACK_HOTEL_BOOKER_URL", ok: set("TRIPJACK_HOTEL_BOOKER_URL"), note: set("TRIPJACK_HOTEL_BOOKER_URL") ? undefined : "Using TripJack's test host" },
+        { k: "TRIPJACK_HOTEL_BASE_URL", ok: set("TRIPJACK_HOTEL_BASE_URL"), note: hotelTest("TRIPJACK_HOTEL_BASE_URL") ? "Test environment" : "Production" },
+        { k: "TRIPJACK_HOTEL_BOOKER_URL", ok: set("TRIPJACK_HOTEL_BOOKER_URL"), note: hotelTest("TRIPJACK_HOTEL_BOOKER_URL") ? "Test environment" : "Production" },
         { k: "TRIPJACK_CABS_BASE_URL", ok: set("TRIPJACK_CABS_BASE_URL"), note: cabsTest ? "Test environment" : "Production" },
       ],
     },
@@ -122,7 +124,7 @@ export default async function SettingsPage() {
   const checklist = [
     { t: "TripJack live API key added and SUPPLIER_MODE=tripjack", ok: supplier === "TRIPJACK" },
     { t: "TripJack base URL points to production", ok: supplier === "TRIPJACK" && !tjTest },
-    { t: "Hotel and cab hosts point to production", ok: supplier === "TRIPJACK" && set("TRIPJACK_HOTEL_BASE_URL") && set("TRIPJACK_HOTEL_BOOKER_URL") && !cabsTest },
+    { t: "Hotel and cab hosts point to production", ok: productIsLive("HOTEL") && productIsLive("CAB") },
     { t: "TripJack wallet user set for cabs and TripSafe", ok: payUser },
     { t: "Razorpay keys configured, PAYMENT_MODE=razorpay", ok: payment === "RAZORPAY" },
     { t: "Razorpay live key (not rzp_test_)", ok: payment === "RAZORPAY" && !rzTest },
@@ -212,7 +214,7 @@ export default async function SettingsPage() {
           </Panel>
 
           <Panel title="API keys" sub="Razorpay and TripJack keys. Saved secrets are encrypted and shown only as their last four characters. An empty field uses extra.env on the server.">
-            <ApiKeysForm keys={keys} canEdit={!keysLocked} lockedReason={keysLocked} />
+            <ApiKeysForm keys={keys} canEdit={!keysLocked} lockedReason={keysLocked} notice={modeProblem(payment) ?? closedNotice()} />
             {audit.length > 0 && (
               <div className="mt-5 border-t border-ink-100 pt-4">
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-ink-400">Recent changes</p>

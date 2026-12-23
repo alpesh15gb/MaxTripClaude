@@ -757,6 +757,8 @@ mode_warning() {
     warn "TripJack would make real bookings but payments would be test payments. The app keeps checkout closed until the two match (live Razorpay keys here or in admin Settings)."
   elif [[ "$TRIPS_KIND" == sample && "$MONEY_KIND" == real ]]; then
     warn "payments would be real but flights and hotels only samples. The app keeps checkout closed until there is a TripJack key."
+  elif [[ "$TRIPS_KIND" == test && "$MONEY_KIND" == real ]]; then
+    warn "payments would be real but TripJack is on its test servers. The app keeps checkout closed until TripJack's live server addresses are set (here or in admin Settings)."
   elif [[ "$TRIPS_KIND" != real || "$MONEY_KIND" != real ]]; then
     warn "part of the new app would run on sample data, TripJack's test server or test payments (above). Customers would see that after cutover."
   fi
