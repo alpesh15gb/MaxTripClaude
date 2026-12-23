@@ -24,7 +24,8 @@ import { addDays, money, toDay } from "@/lib/format";
 import { supplierMode } from "@/lib/providers";
 import { cachedCalendar, searchFlights } from "@/lib/search/flights";
 import { SearchLink } from "@/components/search/prefetch-link";
-import { AIRPORT_BY_CODE, CITIES, isDomestic } from "@/lib/providers/mock/data";
+import { airportOf } from "@/lib/airports";
+import { CITIES, isDomestic } from "@/lib/providers/mock/data";
 import { priceList } from "@/lib/pricing";
 import { flightSearchUrl, hotelSearchUrl } from "@/lib/search-params";
 import { currentActor } from "@/app/actions/booking";
@@ -172,8 +173,8 @@ export default async function Home() {
         />
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {routes.map((r) => {
-            const A = AIRPORT_BY_CODE[r.from];
-            const B = AIRPORT_BY_CODE[r.to];
+            const A = airportOf(r.from);
+            const B = airportOf(r.to);
             return (
               <li key={r.from + r.to}>
                 <SearchLink

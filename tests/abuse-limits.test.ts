@@ -6,7 +6,8 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers(hdr.value), co
 import { addressKey, addressOf } from "@/lib/client-ip";
 import { TtlMap } from "@/lib/ttl-map";
 import { allow, resetRateLimits } from "@/lib/rate-limit";
-import { parseCabSearch, parseFlightSearch, parseHotelSearch } from "@/lib/search-params";
+import { parseFlightSearch } from "@/lib/flight-search-params";
+import { parseCabSearch, parseHotelSearch } from "@/lib/search-params";
 import { recoveryMessage } from "@/lib/admin/recovery";
 import { prune } from "@/lib/search/store";
 import { searchError } from "@/lib/search/friendly";

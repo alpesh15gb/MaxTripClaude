@@ -1,6 +1,6 @@
 // The destination's monuments, animated, while its flights are being searched. Rendered on the server
 // only: the drawings stay out of the browser's JavaScript.
-import { AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
+import { airportOf } from "@/lib/airports";
 import { drawScene, sceneFor } from "@/lib/scenes";
 import { cn } from "@/lib/format";
 
@@ -9,7 +9,7 @@ const PICTURE = "h-44 overflow-hidden rounded-xl sm:h-56 lg:h-60";
 const CAPTION = "mt-2 sm:absolute sm:left-3.5 sm:top-3.5 sm:mt-0 sm:max-w-[calc(100%-1.75rem)] sm:rounded-xl sm:bg-white/85 sm:px-3 sm:py-1.5 sm:shadow-soft";
 
 export function DestinationScene({ to, className }: { to: string; className?: string }) {
-  const airport = AIRPORT_BY_CODE[to];
+  const airport = airportOf(to);
   const scene = sceneFor(airport ?? { code: to });
   return (
     <div className={cn("relative mt-4 select-none", className)} aria-hidden data-scene={to}>

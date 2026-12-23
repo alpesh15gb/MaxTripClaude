@@ -4,7 +4,8 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import type { Booking, Company, Payment, Prisma, TravelPolicy } from "@prisma/client";
 import { db } from "@/lib/db";
 import { amendableFor, cabs, flights, hotels, insurance, supplierMode, supplierOf } from "@/lib/providers";
-import { isDomestic, AIRPORT_BY_CODE, CITY_BY_CODE } from "@/lib/providers/mock/data";
+import { airportOf } from "@/lib/airports";
+import { isDomestic, CITY_BY_CODE } from "@/lib/providers/mock/data";
 import type { BookResult, CabSearch, FlightSearch, HotelSearch, InsuranceSearch, Product } from "@/lib/providers/types";
 import { isUncertain, SupplierError } from "@/lib/providers/types";
 import { alertDesk } from "@/lib/alerts";
@@ -1193,5 +1194,5 @@ export async function rejectBooking(bookingId: string, approverId: string, note?
 /* ---------------- Helpers for UI ---------------- */
 
 export function placeName(code: string) {
-  return AIRPORT_BY_CODE[code]?.city ?? CITY_BY_CODE[code]?.name ?? code;
+  return airportOf(code)?.city ?? CITY_BY_CODE[code]?.name ?? code;
 }

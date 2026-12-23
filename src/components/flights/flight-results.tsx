@@ -6,7 +6,6 @@ import { ArrowRight, Clock3, IndianRupee, SlidersHorizontal, Sparkles, Sunrise }
 import { startBookingAction } from "@/app/actions/booking";
 import { Alert, AirlineLogo, EmptyState, Spinner } from "@/components/ui";
 import type { FlightSearch } from "@/lib/providers/types";
-import { AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
 import { cn, fmtDate, fmtTime, minutesToDuration, money } from "@/lib/format";
 import { FareOptions, FlightCard, LegRow, paxNote } from "./flight-card";
 import { FlightDetails, Sheet } from "./flight-details";
@@ -27,7 +26,7 @@ function sortList(list: VFlight[], key: SortKey) {
   return out.sort((a, b) => score(a) - score(b));
 }
 
-export function FlightResults({ q, onward, ret }: { q: FlightSearch; onward: VFlight[]; ret: VFlight[] }) {
+export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onward: VFlight[]; ret: VFlight[]; cities: { from: string; to: string } }) {
   const router = useRouter();
   const roundTrip = !!q.returnDate && ret.length > 0;
   const pax = q.pax.adults + q.pax.children + q.pax.infants;
@@ -195,7 +194,7 @@ export function FlightResults({ q, onward, ret }: { q: FlightSearch; onward: VFl
           <>
             <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-4">
               <Leg
-                title={`${AIRPORT_BY_CODE[q.from]?.city ?? q.from} → ${AIRPORT_BY_CODE[q.to]?.city ?? q.to}`}
+                title={`${cities.from} → ${cities.to}`}
                 date={q.date}
                 list={fOnward}
                 pick={pickO}
@@ -205,7 +204,7 @@ export function FlightResults({ q, onward, ret }: { q: FlightSearch; onward: VFl
                 onClear={() => setFilters(EMPTY_FILTERS)}
               />
               <Leg
-                title={`${AIRPORT_BY_CODE[q.to]?.city ?? q.to} → ${AIRPORT_BY_CODE[q.from]?.city ?? q.from}`}
+                title={`${cities.to} → ${cities.from}`}
                 date={q.returnDate!}
                 list={fReturn}
                 pick={pickR}

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { computeTotal, markupFor, pickRule, ruleMatches, type PricingContext } from "@/lib/pricing/engine";
 import { getSettings } from "@/lib/pricing";
+import { airportOf } from "@/lib/airports";
 import { isDomestic } from "@/lib/providers/mock/data";
 import { audit, saveSettings } from "../audit";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
@@ -15,6 +16,7 @@ type R = { ok: boolean; message?: string } | null;
 const toNum = (v: unknown) => (v === "" || v == null ? undefined : Number(String(v).replace(/[,₹%\s]/g, "")));
 const optNum = () => z.preprocess((v) => toNum(v) ?? null, z.number({ error: "Enter a number" }).nonnegative("Must be 0 or more").nullable());
 const optStr = () => z.preprocess((v) => (v === "" || v == null ? null : String(v).trim().toUpperCase()), z.string().nullable());
+const optAirport = () => optStr().refine((v) => v === null || !!airportOf(v), "Pick an airport from the list");
 
 const RuleSchema = z
   .object({
@@ -23,8 +25,8 @@ const RuleSchema = z
     channel: z.enum(["ALL", "B2C", "CORPORATE"]),
     companyId: z.preprocess((v) => (v ? String(v) : null), z.string().nullable()),
     airline: optStr(),
-    origin: optStr(),
-    destination: optStr(),
+    origin: optAirport(),
+    destination: optAirport(),
     cabin: optStr(),
     domestic: z.enum(["ANY", "DOMESTIC", "INTERNATIONAL"]),
     city: optStr(),
@@ -183,8 +185,9 @@ export async function testPriceAction(_p: TestResult, fd: FormData): Promise<Tes
     const net = toNum(fd.get("net"));
     if (!net || net <= 0) return { ok: false, message: "Enter the supplier's net price." };
     const s = (k: string) => (fd.get(k) ? String(fd.get(k)) : undefined);
-    const origin = s("origin");
-    const destination = s("destination");
+    const origin = s("origin")?.trim().toUpperCase();
+    const destination = s("destination")?.trim().toUpperCase();
+    if (product === "FLIGHT" && [origin, destination].some((c) => c && !airportOf(c))) return { ok: false, message: "Pick both airports from the list." };
     const ctx: PricingContext = {
       product,
       channel,

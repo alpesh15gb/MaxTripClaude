@@ -1,5 +1,6 @@
 import { tj } from "./client";
-import { AIRLINE_BY_CODE, AIRPORT_BY_CODE, isDomestic } from "../mock/data";
+import { airportOf } from "@/lib/airports";
+import { AIRLINE_BY_CODE, isDomestic } from "../mock/data";
 import type {
   AddonItem,
   BookRequest,
@@ -120,10 +121,10 @@ function mapSeg(s: TjSeg): FlightSegment {
     airlineName: s.fD.aI.name || AIRLINE_BY_CODE[s.fD.aI.code]?.name || s.fD.aI.code,
     flightNo: `${s.fD.aI.code} ${s.fD.fN}`,
     from: s.da.code,
-    fromCity: s.da.city || AIRPORT_BY_CODE[s.da.code]?.city || s.da.code,
+    fromCity: s.da.city || airportOf(s.da.code)?.city || s.da.code,
     fromTerminal: s.da.terminal,
     to: s.aa.code,
-    toCity: s.aa.city || AIRPORT_BY_CODE[s.aa.code]?.city || s.aa.code,
+    toCity: s.aa.city || airportOf(s.aa.code)?.city || s.aa.code,
     toTerminal: s.aa.terminal,
     fromCountry: s.da.countryCode || s.da.country,
     toCountry: s.aa.countryCode || s.aa.country,

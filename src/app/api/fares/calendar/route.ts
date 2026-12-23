@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { currentActor } from "@/app/actions/booking";
-import { AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
+import { airportOf } from "@/lib/airports";
 import { CABIN_LABEL, supplierMode, type Cabin, type FlightSearch } from "@/lib/providers";
 import { fareCalendar, recordFareDay } from "@/lib/search/fare-calendar";
 import { currentVisitor, takeBackground } from "@/lib/search/limit";
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const cabin = (String(sp.get("cabin") ?? "ECONOMY").toUpperCase() as Cabin) || "ECONOMY";
   const start = String(sp.get("start") ?? "");
   const days = Number(sp.get("days")) || 31;
-  if (!AIRPORT_BY_CODE[from] || !AIRPORT_BY_CODE[to] || from === to || !(cabin in CABIN_LABEL) || !/^\d{4}-\d{2}-\d{2}$/.test(start)) {
+  if (!airportOf(from) || !airportOf(to) || from === to || !(cabin in CABIN_LABEL) || !/^\d{4}-\d{2}-\d{2}$/.test(start)) {
     return NextResponse.json({ error: "Bad request" }, { status: 400 });
   }
   const actor = await currentActor();

@@ -2,19 +2,19 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ArrowLeftRight, CalendarDays, History, PlaneLanding, PlaneTakeoff, Users } from "lucide-react";
-import { AIRPORT_BY_CODE, searchAirports } from "@/lib/providers/mock/data";
+import type { Airport } from "@/lib/providers/mock/data";
 import { CABIN_LABEL, type Cabin, type FlightSearch } from "@/lib/providers/types";
 import { flightSearchUrl } from "@/lib/search-params";
 import { prefetchSearch } from "@/lib/prefetch-client";
 import { addDays, cn, fmtDate, parseDay, toDay } from "@/lib/format";
 import { FareDateTile } from "./fare-calendar";
+import { useAirports } from "./use-airports";
 import { CompactShell, Counter, PlacePicker, PopoverTile, SearchButton, Segmented, plural, type PlaceItem } from "./primitives";
 
 const RECENT_KEY = "mt:recent-flights";
 const CABINS: Cabin[] = ["ECONOMY", "PREMIUM_ECONOMY", "BUSINESS", "FIRST"];
 
-const airportItems = (q: string): PlaceItem[] =>
-  searchAirports(q, 10).map((a) => ({ key: a.code, title: `${a.city}, ${a.country}`, subtitle: a.name, badge: a.code }));
+const airportItem = (a: Airport): PlaceItem => ({ key: a.code, title: `${a.city}, ${a.country}`, subtitle: a.name, badge: a.code });
 
 function readRecent(): FlightSearch[] {
   try {
@@ -53,7 +53,8 @@ export function flightSummary(q: Pick<FlightSearch, "from" | "to" | "date" | "re
   };
 }
 
-export function FlightSearchForm({ initial, compact }: { initial?: Partial<FlightSearch>; compact?: boolean }) {
+/** places: the airports in `initial`, from the server, so their names show at once. */
+export function FlightSearchForm({ initial, places, compact }: { initial?: Partial<FlightSearch>; places?: Airport[]; compact?: boolean }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const today = toDay(new Date());
@@ -92,8 +93,11 @@ export function FlightSearchForm({ initial, compact }: { initial?: Partial<Fligh
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, date, ret, round, pax, cabin, direct]);
 
-  const A = AIRPORT_BY_CODE[from];
-  const B = AIRPORT_BY_CODE[to];
+  const airports = useAirports([from, to], places);
+  const A = airports.find(from);
+  const B = airports.find(to);
+  const airportItems = (q: string) => airports.search(q, 10).map(airportItem);
+  const airportHint = airports.ready ? undefined : airports.failed ? "Couldn't load every airport. Check your connection and open this again." : "Looking through every airport…";
   const totalPax = pax.adults + pax.children + pax.infants;
 
   const setCount = (k: keyof typeof pax, n: number) => {
@@ -149,6 +153,8 @@ export function FlightSearchForm({ initial, compact }: { initial?: Partial<Fligh
           sub={A ? `${A.code} · ${A.name}` : undefined}
           placeholder="City or airport"
           items={airportItems}
+          onOpen={airports.load}
+          emptyHint={airportHint}
           onSelect={(k) => {
             setFrom(k);
             setError(null);
@@ -162,6 +168,8 @@ export function FlightSearchForm({ initial, compact }: { initial?: Partial<Fligh
           sub={B ? `${B.code} · ${B.name}` : undefined}
           placeholder="City or airport"
           items={airportItems}
+          onOpen={airports.load}
+          emptyHint={airportHint}
           onSelect={(k) => {
             setTo(k);
             setError(null);

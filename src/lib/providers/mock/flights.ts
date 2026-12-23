@@ -1,4 +1,5 @@
-import { AIRLINES, AIRPORT_BY_CODE, isDomestic, tzOf, type Airline } from "./data";
+import { airportOf, utcOffset } from "@/lib/airports";
+import { AIRLINES, isDomestic, type Airline } from "./data";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { deriveKey } from "@/lib/secret";
 import { between, decodeRef, encodeRef, pick, rng } from "./rng";
@@ -20,8 +21,8 @@ import type {
 import { SupplierError } from "../types";
 
 function distanceKm(a: string, b: string) {
-  const A = AIRPORT_BY_CODE[a];
-  const B = AIRPORT_BY_CODE[b];
+  const A = airportOf(a);
+  const B = airportOf(b);
   if (!A || !B) return 1200;
   const R = 6371;
   const dLat = ((B.lat - A.lat) * Math.PI) / 180;
@@ -127,7 +128,7 @@ function generate(q: FlightSearch, from: string, to: string, date: string, dir: 
     const depMin = between(r, 0, 23) * 60 + pick(r, [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]);
     const segs: FlightSegment[] = [];
     const key = `${dir}${i}`;
-    const depUtc = depMin - Math.round(tzOf(from) * 60); // minutes from local midnight, expressed in UTC
+    const depUtc = depMin - Math.round(utcOffset(from, date) * 60); // minutes from local midnight, expressed in UTC
     if (!stops) {
       const dur = blockTime(km) + between(r, -10, 15);
       segs.push(seg(r, airline, from, to, date, depUtc, dur, `${key}s0`));
@@ -158,8 +159,8 @@ function generate(q: FlightSearch, from: string, to: string, date: string, dir: 
 }
 
 function seg(r: () => number, airline: Airline, from: string, to: string, date: string, depUtcMin: number, dur: number, id: string): FlightSegment {
-  const A = AIRPORT_BY_CODE[from];
-  const B = AIRPORT_BY_CODE[to];
+  const A = airportOf(from);
+  const B = airportOf(to);
   return {
     id,
     airline: airline.code,
@@ -171,8 +172,8 @@ function seg(r: () => number, airline: Airline, from: string, to: string, date: 
     to,
     toCity: B?.city ?? to,
     toTerminal: ["DEL", "BOM", "BLR", "DXB", "SIN", "LHR"].includes(to) ? `T${between(r, 1, 3)}` : undefined,
-    depart: iso(date, depUtcMin + Math.round(tzOf(from) * 60)),
-    arrive: iso(date, depUtcMin + dur + Math.round(tzOf(to) * 60)),
+    depart: iso(date, depUtcMin + Math.round(utcOffset(from, date) * 60)),
+    arrive: iso(date, depUtcMin + dur + Math.round(utcOffset(to, date) * 60)),
     durationMin: dur,
     aircraft: pick(r, airline.lcc ? ["A320neo", "A321neo", "B737 MAX 8", "ATR 72"] : ["A320neo", "B787-8", "A350-900", "B777-300ER"]),
   };
@@ -247,7 +248,7 @@ export function mockSeatMap(s: FlightSegment): SegmentSeatMap {
 export const mockFlights: FlightProvider = {
   name: "MOCK",
   async search(q) {
-    if (!AIRPORT_BY_CODE[q.from] || !AIRPORT_BY_CODE[q.to]) throw new SupplierError("Unknown airport code", "BAD_REQUEST");
+    if (!airportOf(q.from) || !airportOf(q.to)) throw new SupplierError("Unknown airport code", "BAD_REQUEST");
     if (q.from === q.to) throw new SupplierError("Origin and destination must differ", "BAD_REQUEST");
     const res: FlightSearchResult = {
       onward: generate(q, q.from, q.to, q.date, "O"),

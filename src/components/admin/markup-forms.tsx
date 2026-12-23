@@ -1,11 +1,12 @@
 "use client";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { Calculator, CheckCircle2, Info } from "lucide-react";
 import { Alert, Field, Input, Select } from "@/components/ui";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { cn } from "@/lib/format";
-import { AIRLINES, AIRPORTS, CITIES } from "@/lib/providers/mock/data";
+import { useAirports } from "@/components/search/use-airports";
+import { AIRLINES, CITIES } from "@/lib/providers/mock/data";
 import { CABINS, FEE_KEYS, PRODUCT_LABEL } from "@/lib/admin/constants";
 import { saveFeesAction, saveRuleAction, testPriceAction, type FormState, type TestResult } from "@/lib/admin/actions/markups";
 import { toast } from "./client";
@@ -26,16 +27,40 @@ function Segmented<T extends string>({ name, value, options, onChange }: { name:
   );
 }
 
-const airportOptions = (
-  <>
-    <option value="">Any airport</option>
-    {AIRPORTS.map((a) => (
-      <option key={a.code} value={a.code}>
-        {a.code} · {a.city}
-      </option>
-    ))}
-  </>
-);
+/** Any airport by code. Typing a city lists the matching ones. */
+function AirportInput({ name, value, defaultValue, onChange }: { name: string; value?: string; defaultValue?: string; onChange?: (v: string) => void }) {
+  const [text, setText] = useState(value ?? defaultValue ?? "");
+  const { find, search, load } = useAirports([text.length === 3 ? text : ""]);
+  const listId = useId();
+  const chosen = find(text);
+  return (
+    <>
+      <Input
+        name={name}
+        list={listId}
+        value={text}
+        onFocus={load}
+        onChange={(e) => {
+          const v = e.target.value;
+          // A code goes in as capitals; anything longer is a city being typed.
+          const next = v.length <= 3 ? v.toUpperCase() : v;
+          setText(next);
+          onChange?.(next);
+        }}
+        placeholder="Any airport"
+        autoComplete="off"
+      />
+      <datalist id={listId}>
+        {search(text, 12).map((a) => (
+          <option key={a.code} value={a.code}>
+            {`${a.city}, ${a.country} · ${a.name}`}
+          </option>
+        ))}
+      </datalist>
+      <p className="mt-1 truncate text-xs text-ink-500">{chosen ? `${chosen.city}, ${chosen.country}` : text ? "Pick an airport from the list" : "Type a city or a code"}</p>
+    </>
+  );
+}
 
 export interface RuleInitial {
   id?: string;
@@ -145,14 +170,10 @@ export function RuleForm({ initial, companies }: { initial: RuleInitial; compani
                 </Select>
               </Field>
               <Field label="Origin" error={err("origin")}>
-                <Select name="origin" value={v.origin} onChange={(e) => set("origin", e.target.value)}>
-                  {airportOptions}
-                </Select>
+                <AirportInput name="origin" value={v.origin} onChange={(x) => set("origin", x)} />
               </Field>
               <Field label="Destination" error={err("destination")}>
-                <Select name="destination" value={v.destination} onChange={(e) => set("destination", e.target.value)}>
-                  {airportOptions}
-                </Select>
+                <AirportInput name="destination" value={v.destination} onChange={(x) => set("destination", x)} />
               </Field>
               <Field label="Route type" className="sm:col-span-2">
                 <Segmented
@@ -317,22 +338,10 @@ export function PriceTester({ companies }: { companies: { id: string; name: stri
               </Select>
             </Field>
             <Field label="From">
-              <Select name="origin" defaultValue="DEL">
-                {AIRPORTS.map((a) => (
-                  <option key={a.code} value={a.code}>
-                    {a.code} · {a.city}
-                  </option>
-                ))}
-              </Select>
+              <AirportInput name="origin" defaultValue="DEL" />
             </Field>
             <Field label="To">
-              <Select name="destination" defaultValue="BOM">
-                {AIRPORTS.map((a) => (
-                  <option key={a.code} value={a.code}>
-                    {a.code} · {a.city}
-                  </option>
-                ))}
-              </Select>
+              <AirportInput name="destination" defaultValue="BOM" />
             </Field>
             <Field label="Cabin">
               <Select name="cabin" defaultValue="ECONOMY">

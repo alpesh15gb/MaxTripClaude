@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { Clock3, Plane, X } from "lucide-react";
 import { AirlineLogo } from "@/components/ui";
 import { CABIN_LABEL, type Cabin } from "@/lib/providers/types";
-import { AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
+import { useAirports } from "@/components/search/use-airports";
 import { cn, fmtDate, fmtTime, minutesToDuration, terminalLabel } from "@/lib/format";
 import { FareFacts } from "./flight-card";
 import { stopsLabel, type VFlight } from "./model";
@@ -85,12 +85,12 @@ export function FlightDetails({ f, cabin, onClose }: { f: VFlight | null; cabin:
                       <span className="h-2.5 w-2.5 rounded-full bg-brand-600" />
                     </div>
                     <div className="space-y-4">
-                      <Stop time={s.depart} code={s.from} terminal={s.fromTerminal} />
+                      <Stop time={s.depart} code={s.from} city={s.fromCity} terminal={s.fromTerminal} />
                       <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-500">
                         <Plane className="h-3.5 w-3.5 rotate-90" aria-hidden />
                         {minutesToDuration(s.durationMin)} flight
                       </p>
-                      <Stop time={s.arrive} code={s.to} terminal={s.toTerminal} />
+                      <Stop time={s.arrive} code={s.to} city={s.toCity} terminal={s.toTerminal} />
                     </div>
                   </div>
                 </div>
@@ -121,15 +121,15 @@ export function FlightDetails({ f, cabin, onClose }: { f: VFlight | null; cabin:
   );
 }
 
-function Stop({ time, code, terminal }: { time: string; code: string; terminal?: string }) {
-  const a = AIRPORT_BY_CODE[code];
+function Stop({ time, code, city, terminal }: { time: string; code: string; city: string; terminal?: string }) {
+  const a = useAirports([code]).find(code);
   return (
     <div>
       <p className="text-sm font-extrabold text-ink-900">
         {fmtTime(time)} <span className="font-semibold text-ink-500">· {fmtDate(time.slice(0, 10), { day: "numeric", month: "short" })}</span>
       </p>
       <p className="text-sm font-semibold text-ink-800">
-        {a?.city ?? code} ({code})
+        {a?.city ?? city} ({code})
       </p>
       <p className="text-xs text-ink-500">
         {a?.name ?? ""}

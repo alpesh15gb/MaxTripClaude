@@ -10,13 +10,14 @@ const ARC = "M 24 66 Q 200 -14 376 66";
 const AIRLINES = ["6E", "AI", "QP", "IX", "SG"];
 
 /** A plane flying a dotted arc from origin to destination, with the airlines being checked below. */
-export function FlightJourney({ from, to, roundTrip, className }: { from?: string; to?: string; roundTrip?: boolean; className?: string }) {
-  const a = from ? AIRPORT_BY_CODE[from] : undefined;
-  const b = to ? AIRPORT_BY_CODE[to] : undefined;
+export function FlightJourney({ from, to, fromCity, toCity, roundTrip, className }: { from?: string; to?: string; fromCity?: string; toCity?: string; roundTrip?: boolean; className?: string }) {
+  // The loading screen has only the codes, and the browser knows only some cities. The page sends the names.
+  const a = fromCity ?? (from ? AIRPORT_BY_CODE[from]?.city : undefined);
+  const b = toCity ?? (to ? AIRPORT_BY_CODE[to]?.city : undefined);
   return (
     <div className={cn("mt-5 select-none", className)} aria-hidden>
       <div className="mx-auto grid max-w-3xl grid-cols-2 items-end gap-x-2 gap-y-1 sm:flex sm:gap-4">
-        <Endpoint code={from} city={a?.city} />
+        <Endpoint code={from} city={a} />
         <div className="relative order-last col-span-2 min-w-0 sm:order-none sm:flex-1">
           <Clouds />
           <svg viewBox="0 0 400 76" className="relative block h-auto w-full overflow-visible" fill="none">
@@ -48,7 +49,7 @@ export function FlightJourney({ from, to, roundTrip, className }: { from?: strin
             </g>
           </svg>
         </div>
-        <Endpoint code={to} city={b?.city} right />
+        <Endpoint code={to} city={b} right />
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-ink-100 pt-4">
         <span className="text-xs font-semibold text-ink-500">{roundTrip ? "Checking both ways on" : "Checking fares on"}</span>

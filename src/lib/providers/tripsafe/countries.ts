@@ -32,6 +32,8 @@ function names() {
   for (let a = 65; a <= 90; a++)
     for (let b = 65; b <= 90; b++) {
       const code = String.fromCharCode(a, b);
+      // Retired codes carry the name of today's country (DD is "Germany" too), so only current ones count.
+      if (Intl.getCanonicalLocales(`und-${code}`)[0] !== `und-${code}`) continue;
       let name: string | undefined;
       try {
         name = dn.of(code);
@@ -46,6 +48,9 @@ function names() {
 
 /** Country codes for what the visitor typed, e.g. "Dubai" -> ["AE"], "France, Italy" -> ["FR", "IT"]. */
 export function destinationCountries(text: string): string[] {
+  // Some countries have "and" in their name, such as Trinidad & Tobago.
+  const whole = names().get(clean(text));
+  if (whole) return [whole];
   const out = new Set<string>();
   for (const part of text.split(/,|&|\band\b|\//i)) {
     const t = clean(part);

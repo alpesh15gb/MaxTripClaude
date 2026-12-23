@@ -20,15 +20,17 @@ import { FlightJourney } from "@/components/search/search-scene";
 import { DestinationScene } from "@/components/search/destination-scene";
 import { PriceFreshness } from "@/components/search/price-freshness";
 import { ResultsSkeleton } from "@/components/flights/results-skeleton";
-import { AIRPORT_BY_CODE, isDomestic } from "@/lib/providers/mock/data";
-import { flightSearchUrl, parseFlightSearch } from "@/lib/search-params";
+import { airportOf } from "@/lib/airports";
+import { isDomestic } from "@/lib/providers/mock/data";
+import { parseFlightSearch } from "@/lib/flight-search-params";
+import { flightSearchUrl } from "@/lib/search-params";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 
 export async function generateMetadata({ searchParams }: { searchParams: SP }): Promise<Metadata> {
   const q = parseFlightSearch(await searchParams);
   if (!q) return { title: "Cheap flights, live fares" };
-  return { title: `${AIRPORT_BY_CODE[q.from]?.city ?? q.from} to ${AIRPORT_BY_CODE[q.to]?.city ?? q.to} flights` };
+  return { title: `${airportOf(q.from)?.city ?? q.from} to ${airportOf(q.to)?.city ?? q.to} flights` };
 }
 
 export default async function FlightsPage({ searchParams }: { searchParams: SP }) {
@@ -37,8 +39,8 @@ export default async function FlightsPage({ searchParams }: { searchParams: SP }
   if (!q) return <FlightsLanding />;
   const fresh = sp.fresh === "1";
 
-  const A = AIRPORT_BY_CODE[q.from];
-  const B = AIRPORT_BY_CODE[q.to];
+  const A = airportOf(q.from);
+  const B = airportOf(q.to);
   const pax = q.pax.adults + q.pax.children + q.pax.infants;
 
   // The page shell (search bar, title) goes out at once; results stream in when the supplier answers,
@@ -47,7 +49,7 @@ export default async function FlightsPage({ searchParams }: { searchParams: SP }
     <div>
       <div className="border-b border-ink-100 bg-white">
         <div className="container-page py-3">
-          <FlightSearchForm initial={q} compact />
+          <FlightSearchForm initial={q} places={[A, B].filter((a) => !!a)} compact />
         </div>
       </div>
 
@@ -156,22 +158,22 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
           />
         </div>
       ) : (
-        <FlightResults q={q} onward={onward} ret={ret} />
+        <FlightResults q={q} onward={onward} ret={ret} cities={{ from: airportOf(q.from)?.city ?? q.from, to: airportOf(q.to)?.city ?? q.to }} />
       )}
     </>
   );
 }
 
 function FlightSearchProgress({ q }: { q: FlightSearch }) {
-  const A = AIRPORT_BY_CODE[q.from]?.city ?? q.from;
-  const B = AIRPORT_BY_CODE[q.to]?.city ?? q.to;
+  const A = airportOf(q.from)?.city ?? q.from;
+  const B = airportOf(q.to)?.city ?? q.to;
   return (
     <div className="mt-4">
       <SearchProgress
         steps={[`Searching flights from ${A} to ${B}`, "Checking IndiGo, Air India, Akasa Air and more", "Comparing fares and baggage", "Sorting the best options for you"]}
       >
         <DestinationScene to={q.to} />
-        <FlightJourney from={q.from} to={q.to} roundTrip={!!q.returnDate} />
+        <FlightJourney from={q.from} to={q.to} fromCity={A} toCity={B} roundTrip={!!q.returnDate} />
       </SearchProgress>
       <ResultsSkeleton />
     </div>

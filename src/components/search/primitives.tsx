@@ -166,6 +166,7 @@ export function PlacePicker({
   sub,
   placeholder,
   items,
+  onOpen,
   onSelect,
   compact,
   className,
@@ -179,6 +180,8 @@ export function PlacePicker({
   sub?: ReactNode;
   placeholder: string;
   items: (q: string) => PlaceItem[];
+  /** Runs when the box opens, to fetch what the list needs. */
+  onOpen?: () => void;
   onSelect: (key: string) => void;
   compact?: boolean;
   className?: string;
@@ -209,7 +212,10 @@ export function PlacePicker({
 
   return (
     <div ref={anchor} className={cn("relative min-w-0", className)}>
-      <button type="button" onClick={() => setOpen(true)} className={tileClass(compact, error ? "border-rose-300" : undefined)} aria-haspopup="dialog" aria-expanded={open}>
+      <button type="button" onClick={() => {
+        setOpen(true);
+        onOpen?.();
+      }} className={tileClass(compact, error ? "border-rose-300" : undefined)} aria-haspopup="dialog" aria-expanded={open}>
         <TileBody label={label} icon={icon} value={value} sub={sub} placeholder={placeholder} compact={compact} />
       </button>
       {error && <p className="mt-1 px-1 text-xs font-medium text-rose-600">{error}</p>}

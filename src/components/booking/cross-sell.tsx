@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { ArrowRight, BedDouble, Car, ShieldCheck, Plane } from "lucide-react";
 import type { Itinerary } from "@/lib/booking/types";
-import { AIRPORTS, AIRPORT_BY_CODE, CITIES, isDomestic } from "@/lib/providers/mock/data";
+import { airportOf } from "@/lib/airports";
+import { AIRPORTS, CITIES, isDomestic } from "@/lib/providers/mock/data";
 import { cabSearchUrl, flightSearchUrl, hotelSearchUrl, insuranceSearchUrl } from "@/lib/search-params";
 import { addDays, toDay } from "@/lib/format";
 
@@ -22,7 +23,7 @@ export function crossSellFor(it: Itinerary): Offer[] {
   if (it.kind === "FLIGHT") {
     const onward = it.option.segments.filter((s) => !s.id.startsWith("R"));
     const last = onward[onward.length - 1];
-    const ap = AIRPORT_BY_CODE[last.to];
+    const ap = airportOf(last.to);
     const pax = it.search.pax;
     if (ap?.country === "India") {
       out.push({

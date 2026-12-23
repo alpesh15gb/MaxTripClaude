@@ -1,47 +1,27 @@
 // URL contract for every search page. Forms serialize with these, result pages parse with these.
-import type { Cabin, CabSearch, CabTripType, FlightSearch, HotelSearch, InsuranceSearch } from "@/lib/providers/types";
+import type { CabSearch, CabTripType, FlightSearch, HotelSearch, InsuranceSearch } from "@/lib/providers/types";
 import { addDays, parseDay, toDay } from "@/lib/format";
-import { AIRPORT_BY_CODE, CITY_BY_CODE } from "@/lib/providers/mock/data";
+import { CITY_BY_CODE } from "@/lib/providers/mock/data";
 
-type SP = Record<string, string | string[] | undefined> | URLSearchParams;
-const get = (sp: SP, k: string) => {
+export type SP = Record<string, string | string[] | undefined> | URLSearchParams;
+export const get = (sp: SP, k: string) => {
   if (sp instanceof URLSearchParams) return sp.get(k) ?? undefined;
   const v = sp[k];
   return Array.isArray(v) ? v[0] : v;
 };
-const int = (v: string | undefined, d: number, min = 0, max = 9) => {
+export const int = (v: string | undefined, d: number, min = 0, max = 9) => {
   const n = Number(v);
   return Number.isFinite(n) && v !== undefined && v !== "" ? Math.min(max, Math.max(min, Math.floor(n))) : d;
 };
-const isDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && toDay(parseDay(s)) === s;
+export const isDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && toDay(parseDay(s)) === s;
 /** Free text from the address bar: one line of a sensible length. */
 const line = (s: string | undefined, max: number) => s?.replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim().slice(0, max) || undefined;
-const futureDay = (s: string | undefined, fallbackOffset: number) => {
+export const futureDay = (s: string | undefined, fallbackOffset: number) => {
   const today = toDay(new Date());
   return isDay(s) && s! >= today ? s! : toDay(addDays(new Date(), fallbackOffset));
 };
 
-/* /flights?from=DEL&to=BOM&date=YYYY-MM-DD&ret=YYYY-MM-DD&ad=1&ch=0&in=0&cabin=ECONOMY&direct=1 */
-export function parseFlightSearch(sp: SP): FlightSearch | null {
-  const from = get(sp, "from")?.toUpperCase();
-  const to = get(sp, "to")?.toUpperCase();
-  // Only airports we know: the codes go into cache keys, saved rows and live supplier calls.
-  if (!from || !to || from === to || !AIRPORT_BY_CODE[from] || !AIRPORT_BY_CODE[to]) return null;
-  const date = futureDay(get(sp, "date"), 7);
-  const retRaw = get(sp, "ret");
-  const returnDate = isDay(retRaw) && retRaw! >= date ? retRaw : undefined;
-  const cabin = (["ECONOMY", "PREMIUM_ECONOMY", "BUSINESS", "FIRST"].includes(get(sp, "cabin") ?? "") ? get(sp, "cabin") : "ECONOMY") as Cabin;
-  const adults = int(get(sp, "ad"), 1, 1, 9);
-  return {
-    from,
-    to,
-    date,
-    returnDate,
-    cabin,
-    pax: { adults, children: int(get(sp, "ch"), 0, 0, 9 - adults), infants: Math.min(adults, int(get(sp, "in"), 0, 0, 4)) },
-    directOnly: get(sp, "direct") === "1",
-  };
-}
+/* Flights are read back by parseFlightSearch in ./flight-search-params, which needs the full airport list. */
 export function flightSearchUrl(q: FlightSearch) {
   const p = new URLSearchParams({ from: q.from, to: q.to, date: q.date, ad: String(q.pax.adults), ch: String(q.pax.children), in: String(q.pax.infants), cabin: q.cabin });
   if (q.returnDate) p.set("ret", q.returnDate);

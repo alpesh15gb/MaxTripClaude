@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { parseFlightSearch, parseHotelSearch } from "@/lib/search-params";
+import { parseFlightSearch } from "@/lib/flight-search-params";
+import { parseHotelSearch } from "@/lib/search-params";
 import { warmFlights } from "@/lib/search/flights";
 import { warmHotelDetail, warmHotels } from "@/lib/search/hotels";
 import { currentVisitor, takeBackground } from "@/lib/search/limit";

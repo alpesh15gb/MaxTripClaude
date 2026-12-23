@@ -6,7 +6,7 @@ import { amountOnly, tidyCoverText, withoutCruise } from "@/lib/insurance-text";
 import { cached } from "@/lib/search-cache";
 import { activeRules, markupFor, pickRule } from "@/lib/pricing";
 import { insurance, SupplierError } from "@/lib/providers";
-import { AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
+import { airportOf } from "@/lib/airports";
 import type { InsurancePlan, InsuranceSearch } from "@/lib/providers/types";
 import type { Itinerary, Traveller } from "./types";
 
@@ -47,7 +47,7 @@ const DEFAULT_AGE = { ADULT: 30, CHILD: 8, INFANT: 1 } as const;
 // taken as Indian, since TripJack names the country for every airport it returns.
 const inIndia = (code: string, country?: string) => {
   if (country) return /^(in|india)$/i.test(country.trim());
-  const a = AIRPORT_BY_CODE[code];
+  const a = airportOf(code);
   return a ? a.country === "India" : true;
 };
 const COUNTRY_NAME = (code: string) => {
@@ -75,7 +75,7 @@ export function coverSearchFor(it: FlightIt, ages: number[]): InsuranceSearch | 
   const endDate = it.search.returnDate ?? (lastOnward?.arrive.slice(0, 10) || it.search.date);
   if (!abroad) return { tripType: "DOMESTIC", destination: "India", startDate: it.search.date, endDate, travellers: ages.length, ages };
   const c = abroad.country;
-  const country = c ? (/^[A-Z]{2}$/i.test(c) ? COUNTRY_NAME(c) : c) : AIRPORT_BY_CODE[abroad.code]?.country;
+  const country = c ? (/^[A-Z]{2}$/i.test(c) ? COUNTRY_NAME(c) : c) : airportOf(abroad.code)?.country;
   if (!country) return null;
   return { tripType: "INTERNATIONAL", destination: country, startDate: it.search.date, endDate, travellers: ages.length, ages };
 }
