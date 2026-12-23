@@ -19,6 +19,10 @@ const nextConfig: NextConfig = {
   experimental: { optimizePackageImports: ["lucide-react"] },
   // Pictures are plain <img> tags, so the image optimiser has no business fetching other sites.
   images: { remotePatterns: [] },
-  headers: async () => [{ source: "/:path*", headers: securityHeaders }],
+  headers: async () => [
+    { source: "/:path*", headers: securityHeaders },
+    // Kept out of search engines here rather than in robots.txt, which would tell everyone the address.
+    { source: "/admin/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+  ],
 };
 export default nextConfig;
