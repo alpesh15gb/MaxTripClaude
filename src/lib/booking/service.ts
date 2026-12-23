@@ -7,7 +7,7 @@ import { amendableFor, cabs, flights, hotels, insurance, supplierMode, supplierO
 import { airportOf } from "@/lib/airports";
 import { isDomestic, CITY_BY_CODE } from "@/lib/providers/mock/data";
 import type { BookResult, CabSearch, FlightSearch, HotelSearch, InsuranceSearch, Product } from "@/lib/providers/types";
-import { isUncertain, SupplierError } from "@/lib/providers/types";
+import { isReturnSeg, isUncertain, SupplierError } from "@/lib/providers/types";
 import { alertDesk } from "@/lib/alerts";
 import { activeRules, computeTotal, evaluatePromo, feeFor, markupFor, pickRule, type PricingContext } from "@/lib/pricing";
 import { gateway, gatewayFor, modeProblem, paymentMode, supplierIsLive, testPayment, type CallbackResult } from "@/lib/payments";
@@ -220,7 +220,7 @@ export async function createFlightDraft(actor: Actor, search: FlightSearch, pick
       ? { ...review, priceChanged: true, oldTotal: shownTotal }
       : review;
   const first = r.option.segments[0];
-  const lastOnward = r.option.segments.filter((s) => s.id.startsWith("O") || !s.id.startsWith("R")).at(-1) ?? first;
+  const lastOnward = r.option.segments.filter((s) => !isReturnSeg(s)).at(-1) ?? first;
   const it: Itinerary = {
     kind: "FLIGHT",
     search,

@@ -4,6 +4,7 @@ import { ArrowRight, BedDouble, Car, ShieldCheck, Plane } from "lucide-react";
 import type { Itinerary } from "@/lib/booking/types";
 import { airportOf } from "@/lib/airports";
 import { AIRPORTS, CITIES, isDomestic } from "@/lib/providers/mock/data";
+import { isReturnSeg } from "@/lib/providers/types";
 import { cabSearchUrl, flightSearchUrl, hotelSearchUrl, insuranceSearchUrl } from "@/lib/search-params";
 import { addDays, toDay } from "@/lib/format";
 
@@ -21,7 +22,7 @@ const airportForCity = (name: string) => AIRPORTS.find((a) => a.city.toLowerCase
 export function crossSellFor(it: Itinerary): Offer[] {
   const out: Offer[] = [];
   if (it.kind === "FLIGHT") {
-    const onward = it.option.segments.filter((s) => !s.id.startsWith("R"));
+    const onward = it.option.segments.filter((s) => !isReturnSeg(s));
     const last = onward[onward.length - 1];
     const ap = airportOf(last.to);
     const pax = it.search.pax;

@@ -49,7 +49,11 @@ export interface FlightSegment {
   aircraft?: string;
   layoverMin?: number; // layover after this segment
   techStops?: number; // landings on the way under the same flight number
+  back?: boolean; // part of the return journey, in a round trip sold as one fare
 }
+
+/** The sandbox marks its return flights by id, TripJack's are marked when they are read. */
+export const isReturnSeg = (s: Pick<FlightSegment, "id" | "back">) => !!s.back || s.id.startsWith("R");
 
 export interface FareOption {
   /** Supplier price id (TripJack totalPriceList[].id). Used for review/book. */
@@ -72,8 +76,8 @@ export interface FareOption {
 
 export interface FlightOption {
   id: string; // stable within a search result
-  segments: FlightSegment[];
-  stops: number;
+  segments: FlightSegment[]; // an international round trip has both ways here, the return ones marked `back`
+  stops: number; // for both ways, the higher of the two
   durationMin: number;
   fares: FareOption[]; // sorted cheapest first
   isLcc: boolean;

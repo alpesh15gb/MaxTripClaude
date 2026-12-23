@@ -149,7 +149,7 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
       <Suspense fallback={<DateStripSkeleton />}>
         <DateStrip q={q} currentMin={cheapest} />
       </Suspense>
-      {onward.length === 0 || (q.returnDate && ret.length === 0) ? (
+      {onward.length === 0 || (q.returnDate && ret.length === 0 && !onward.some((o) => o.back)) ? (
         <div className="mt-6 space-y-4">
           {q.directOnly && (
             <Alert tone="info" title="No non-stop flights on this date">

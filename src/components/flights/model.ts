@@ -1,6 +1,6 @@
 // View models for the flight results UI. Built on the server with SELL prices only:
 // supplier net fares never reach the browser.
-import type { FareOption, FlightOption, FlightSegment } from "@/lib/providers/types";
+import { isReturnSeg, type FareOption, type FlightOption, type FlightSegment } from "@/lib/providers/types";
 
 export interface VFare {
   id: string;
@@ -15,18 +15,24 @@ export interface VFare {
   cancelFee?: number;
 }
 
-export interface VFlight {
-  id: string;
+/** One way of a trip. */
+export interface VLeg {
   segments: FlightSegment[];
   stops: number;
   durationMin: number;
-  airline: string;
-  airlineName: string;
-  mixedCarriers: boolean;
   depart: string;
   arrive: string;
   dayDiff: number;
+}
+
+export interface VFlight extends VLeg {
+  id: string;
+  airline: string;
+  airlineName: string;
+  mixedCarriers: boolean;
   isLcc: boolean;
+  /** The way back, when both ways are sold as one fare (international round trips). */
+  back?: VLeg;
   fares: VFare[]; // cheapest first
   price: number; // cheapest sell price
 }
@@ -37,9 +43,28 @@ export function dayDiff(depart: string, arrive: string) {
   return Math.round((b - a) / 86400000);
 }
 
+function legOf(segments: FlightSegment[]): VLeg {
+  const first = segments[0];
+  const last = segments[segments.length - 1];
+  return {
+    segments,
+    stops: segments.length - 1 + segments.reduce((a, s) => a + (s.techStops ?? 0), 0),
+    durationMin: segments.reduce((a, s) => a + s.durationMin + (s.layoverMin ?? 0), 0),
+    depart: first.depart,
+    arrive: last.arrive,
+    dayDiff: dayDiff(first.depart, last.arrive),
+  };
+}
+
+/** For sorting and filtering: a fare for both ways counts both of them. */
+export const mostStops = (f: VFlight) => Math.max(f.stops, f.back?.stops ?? 0);
+export const totalMinutes = (f: VFlight) => f.durationMin + (f.back?.durationMin ?? 0);
+
 export function toView(o: FlightOption, sell: (f: FareOption) => number): VFlight {
   const first = o.segments[0];
-  const last = o.segments[o.segments.length - 1];
+  const out = o.segments.filter((s) => !isReturnSeg(s));
+  const back = o.segments.filter(isReturnSeg);
+  const both = out.length > 0 && back.length > 0;
   const fares = o.fares
     .map<VFare>((f) => ({
       id: f.id,
@@ -56,15 +81,11 @@ export function toView(o: FlightOption, sell: (f: FareOption) => number): VFligh
     .sort((a, b) => a.price - b.price);
   return {
     id: o.id,
-    segments: o.segments,
-    stops: o.stops,
-    durationMin: o.durationMin,
+    ...legOf(both ? out : o.segments),
+    back: both ? legOf(back) : undefined,
     airline: first.airline,
     airlineName: first.airlineName,
     mixedCarriers: o.segments.some((s) => s.airline !== first.airline),
-    depart: first.depart,
-    arrive: last.arrive,
-    dayDiff: dayDiff(first.depart, last.arrive),
     isLcc: o.isLcc,
     fares,
     price: fares[0]?.price ?? 0,

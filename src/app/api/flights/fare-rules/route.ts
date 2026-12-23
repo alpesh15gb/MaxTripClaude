@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { canAccessBooking } from "@/app/actions/booking";
-import { flights, type FareRules } from "@/lib/providers";
+import { flights, isReturnSeg, type FareRules } from "@/lib/providers";
 import type { Itinerary } from "@/lib/booking/types";
 import { safeJson } from "@/lib/format";
 
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   const p = flights();
   if (!p.fareRules) return NextResponse.json({ routes: [], note: "Fees follow the airline's fare conditions." } satisfies FareRules);
   try {
-    const route = `${it.option.segments[0]?.from ?? ""}-${it.option.segments.at(-1)?.to ?? ""}`;
+    const route = `${it.option.segments[0]?.from ?? ""}-${it.option.segments.filter((s) => !isReturnSeg(s)).at(-1)?.to ?? ""}`;
     const v = await p.fareRules(it.priceIds[0] ?? it.fare.id, { reviewRef: b.supplierRef ?? undefined, fare: it.fare, route });
     CACHE.set(b.id, { at: Date.now(), v });
     if (CACHE.size > 2000) CACHE.delete(CACHE.keys().next().value as string);

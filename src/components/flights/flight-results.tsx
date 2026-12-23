@@ -10,25 +10,27 @@ import { cn, fmtDate, fmtTime, minutesToDuration, money } from "@/lib/format";
 import { FareOptions, FlightCard, LegRow, paxNote } from "./flight-card";
 import { FlightDetails, Sheet } from "./flight-details";
 import { activeCount, applyFilters, EMPTY_FILTERS, FilterPanel, type FlightFilters } from "./filters";
-import type { VFlight } from "./model";
+import { mostStops, totalMinutes, type VFlight } from "./model";
 
 type SortKey = "best" | "cheapest" | "fastest" | "earliest";
 const PAGE = 25;
 
 function sortList(list: VFlight[], key: SortKey) {
   const out = [...list];
-  if (key === "cheapest") return out.sort((a, b) => a.price - b.price || a.durationMin - b.durationMin);
-  if (key === "fastest") return out.sort((a, b) => a.durationMin - b.durationMin || a.price - b.price);
+  if (key === "cheapest") return out.sort((a, b) => a.price - b.price || totalMinutes(a) - totalMinutes(b));
+  if (key === "fastest") return out.sort((a, b) => totalMinutes(a) - totalMinutes(b) || a.price - b.price);
   if (key === "earliest") return out.sort((a, b) => a.depart.localeCompare(b.depart));
   const minP = Math.min(...list.map((x) => x.price)) || 1;
-  const minD = Math.min(...list.map((x) => x.durationMin)) || 1;
-  const score = (x: VFlight) => x.price / minP + (x.durationMin / minD) * 0.7 + x.stops * 0.15;
+  const minD = Math.min(...list.map(totalMinutes)) || 1;
+  const score = (x: VFlight) => x.price / minP + (totalMinutes(x) / minD) * 0.7 + mostStops(x) * 0.15;
   return out.sort((a, b) => score(a) - score(b));
 }
 
 export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onward: VFlight[]; ret: VFlight[]; cities: { from: string; to: string } }) {
   const router = useRouter();
+  // Round trips are two lists to pick from, or one list where each fare covers both ways (international).
   const roundTrip = !!q.returnDate && ret.length > 0;
+  const backs = useMemo(() => onward.flatMap((x) => (x.back ? [x.back] : [])), [onward]);
   const pax = q.pax.adults + q.pax.children + q.pax.infants;
   const searchJson = useMemo(() => JSON.stringify(q), [q]);
   const all = useMemo(() => [...onward, ...ret], [onward, ret]);
@@ -71,14 +73,14 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
   const fastestId = stats.fastest?.id;
 
   const tabs: { key: SortKey; label: string; icon: React.ReactNode; sub: string | null }[] = [
-    { key: "best", label: "Best", icon: <Sparkles className="h-4 w-4" />, sub: stats.best ? `${money(stats.best.price)} · ${minutesToDuration(stats.best.durationMin)}` : null },
+    { key: "best", label: "Best", icon: <Sparkles className="h-4 w-4" />, sub: stats.best ? `${money(stats.best.price)} · ${minutesToDuration(totalMinutes(stats.best))}` : null },
     { key: "cheapest", label: "Cheapest", icon: <IndianRupee className="h-4 w-4" />, sub: stats.cheapest ? money(stats.cheapest.price) : null },
-    { key: "fastest", label: "Fastest", icon: <Clock3 className="h-4 w-4" />, sub: stats.fastest ? minutesToDuration(stats.fastest.durationMin) : null },
+    { key: "fastest", label: "Fastest", icon: <Clock3 className="h-4 w-4" />, sub: stats.fastest ? minutesToDuration(totalMinutes(stats.fastest)) : null },
     { key: "earliest", label: "Earliest", icon: <Sunrise className="h-4 w-4" />, sub: stats.earliest ? fmtTime(stats.earliest.depart) : null },
   ];
 
   const filterPanel = (
-    <FilterPanel all={all} onward={onward} ret={ret} value={filters} onChange={(f) => { setFilters(f); setLimit(PAGE); }} roundTrip={roundTrip} fromCode={q.from} toCode={q.to} />
+    <FilterPanel all={all} onward={onward} ret={roundTrip ? ret : backs} value={filters} onChange={(f) => { setFilters(f); setLimit(PAGE); }} roundTrip={roundTrip || backs.length > 0} fromCode={q.from} toCode={q.to} />
   );
 
   const selO = onward.find((x) => x.id === pickO.id);

@@ -1,14 +1,14 @@
 "use client";
 import { BadgeCheck, Briefcase, ChevronDown, Clock3, Luggage, Plane, RefreshCw, Utensils, XCircle } from "lucide-react";
 import { AirlineLogo, Spinner } from "@/components/ui";
-import { cn, fmtTime, minutesToDuration, money } from "@/lib/format";
-import { stopsLabel, type VFare, type VFlight } from "./model";
+import { cn, fmtDate, fmtTime, minutesToDuration, money } from "@/lib/format";
+import { stopsLabel, type VFare, type VFlight, type VLeg } from "./model";
 
 export function paxNote(pax: number) {
   return pax > 1 ? `for ${pax} travellers` : "per traveller";
 }
 
-function Times({ f, size = "lg" }: { f: VFlight; size?: "lg" | "sm" }) {
+function Times({ f, size = "lg" }: { f: VLeg; size?: "lg" | "sm" }) {
   const via = f.segments.slice(0, -1).map((s) => s.to);
   const big = size === "lg";
   return (
@@ -44,8 +44,19 @@ function Times({ f, size = "lg" }: { f: VFlight; size?: "lg" | "sm" }) {
   );
 }
 
+function Way({ label, leg }: { label: string; leg: VLeg }) {
+  return (
+    <div>
+      <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-ink-500">
+        {label} · {fmtDate(leg.depart.slice(0, 10))}
+      </p>
+      <Times f={leg} />
+    </div>
+  );
+}
+
 /** "Departs from DXN, not DEL" when a result uses a different airport from the search. */
-export function otherAirportNote(f: VFlight, expect?: { from: string; to: string }) {
+export function otherAirportNote(f: VLeg, expect?: { from: string; to: string }) {
   if (!expect || f.segments.length === 0) return null;
   const from = f.segments[0].from;
   const to = f.segments[f.segments.length - 1].to;
@@ -56,7 +67,7 @@ export function otherAirportNote(f: VFlight, expect?: { from: string; to: string
 }
 
 function flightNos(f: VFlight) {
-  return f.segments.map((s) => s.flightNo).join(" · ");
+  return [...f.segments, ...(f.back?.segments ?? [])].map((s) => s.flightNo).join(" · ");
 }
 
 export function FlightCard({
@@ -79,7 +90,8 @@ export function FlightCard({
   /** The airports the traveller searched, to flag a flight from or to a nearby airport. */
   expect?: { from: string; to: string };
 }) {
-  const airportNote = otherAirportNote(f, expect);
+  const airportNote = otherAirportNote(f, expect) ?? (f.back && expect ? otherAirportNote(f.back, { from: expect.to, to: expect.from }) : null);
+  const note = f.back ? `round trip ${paxNote(pax)}` : paxNote(pax);
   const refundable = f.fares.some((x) => x.refundable);
   const seats = f.fares[0]?.seatsLeft;
   const meal = f.fares[0]?.mealIncluded;
@@ -98,13 +110,20 @@ export function FlightCard({
           </div>
           <div className="text-right sm:hidden">
             <p className="text-lg font-extrabold text-ink-900 tabular">{money(f.price)}</p>
-            <p className="text-[11px] text-ink-500">{paxNote(pax)}</p>
+            <p className="text-[11px] text-ink-500">{note}</p>
           </div>
         </div>
-        <Times f={f} />
+        {f.back ? (
+          <div className="min-w-0 space-y-4">
+            <Way label="Departure" leg={f} />
+            <Way label="Return" leg={f.back} />
+          </div>
+        ) : (
+          <Times f={f} />
+        )}
         <div className="hidden min-w-36 text-right sm:block">
           <p className="text-2xl font-extrabold tracking-tight text-ink-900 tabular">{money(f.price)}</p>
-          <p className="text-xs text-ink-500">{paxNote(pax)}</p>
+          <p className="text-xs text-ink-500">{note}</p>
           <button
             type="button"
             onClick={onToggle}

@@ -5,7 +5,7 @@ import { amountOnly, tidyCoverText, withoutCruise } from "@/lib/insurance-text";
 // insurance page, using the flight's dates and destination. It is never preselected.
 import { cached } from "@/lib/search-cache";
 import { activeRules, markupFor, pickRule } from "@/lib/pricing";
-import { insurance, SupplierError } from "@/lib/providers";
+import { insurance, isReturnSeg, SupplierError } from "@/lib/providers";
 import { airportOf } from "@/lib/airports";
 import type { InsurancePlan, InsuranceSearch } from "@/lib/providers/types";
 import type { Itinerary, Traveller } from "./types";
@@ -71,7 +71,7 @@ export function coverSearchFor(it: FlightIt, ages: number[]): InsuranceSearch | 
     { code: s.from, country: s.fromCountry },
   ]);
   const abroad = ends.find((p) => !inIndia(p.code, p.country)) ?? stops.find((p) => !inIndia(p.code, p.country));
-  const lastOnward = segs.filter((s) => !s.id.startsWith("R")).at(-1);
+  const lastOnward = segs.filter((s) => !isReturnSeg(s)).at(-1);
   const endDate = it.search.returnDate ?? (lastOnward?.arrive.slice(0, 10) || it.search.date);
   if (!abroad) return { tripType: "DOMESTIC", destination: "India", startDate: it.search.date, endDate, travellers: ages.length, ages };
   const c = abroad.country;

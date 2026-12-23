@@ -30,6 +30,7 @@ interface TjSeg {
   at: string;
   duration: number;
   stops?: number;
+  isRs?: boolean; // part of the return journey
   cT?: number; // connecting time (layover) in minutes
   ssrInfo?: { BAGGAGE?: { code: string; amount: number; desc: string }[]; MEAL?: { code: string; amount: number; desc: string }[] };
 }
@@ -165,12 +166,26 @@ function mapFare(p: TjPrice, q: FlightSearch): FareOption {
   };
 }
 
+/** Where the return journey starts in a trip that holds both ways, or -1. */
+function returnStart(sI: TjSeg[], q: FlightSearch) {
+  const marked = sI.findIndex((s, i) => i > 0 && !!s.isRs && !sI[i - 1].isRs);
+  if (marked > 0 || !q.returnDate) return marked;
+  return sI.findIndex((s, i) => i > 0 && s.da.code === q.to && sI[i - 1].aa.code === q.to && s.dt.slice(0, 10) === q.returnDate);
+}
+
 function mapTrip(t: TjTrip, q: FlightSearch, idx: number, dir: string): FlightOption {
-  const segments = t.sI.map(mapSeg);
+  const back = returnStart(t.sI, q);
+  const segments = t.sI.map((s, i): FlightSegment => {
+    const seg = mapSeg(s);
+    if (back < 0) return seg;
+    // The stay at the destination is not a layover.
+    return { ...seg, layoverMin: i === back - 1 ? undefined : seg.layoverMin, back: i >= back || undefined };
+  });
+  const stopsIn = (list: FlightSegment[]) => Math.max(0, list.length - 1) + list.reduce((a, s) => a + (s.techStops ?? 0), 0);
   return {
     id: `${dir}${idx}`,
     segments,
-    stops: Math.max(0, segments.length - 1) + segments.reduce((a, s) => a + (s.techStops ?? 0), 0),
+    stops: back < 0 ? stopsIn(segments) : Math.max(stopsIn(segments.slice(0, back)), stopsIn(segments.slice(back))),
     durationMin: segments.reduce((a, s) => a + s.durationMin + (s.layoverMin ?? 0), 0),
     isLcc: !!t.sI[0]?.fD.aI.isLcc,
     fares: t.totalPriceList.map((p) => mapFare(p, q)).sort((x, y) => x.total - y.total),
@@ -193,11 +208,14 @@ export const tripjackFlights: FlightProvider = {
       },
     });
     const ti = res.searchResult?.tripInfos ?? {};
-    // International returns come back as COMBO (onward+return priced together).
+    // International returns come back as COMBO (onward+return priced together, one price id for both).
     // TripJack also counts a flight that lands on the way as direct, so those are dropped here.
     const wanted = (o: FlightOption) => !q.directOnly || o.stops === 0;
-    const onward = ti.ONWARD ? ti.ONWARD.map((t, i) => mapTrip(t, q, i, "O")).filter(wanted) : (ti.COMBO ?? []).map((t, i) => mapTrip(t, q, i, "O"));
-    const ret = (ti.RETURN ?? []).map((t, i) => mapTrip(t, q, i, "R")).filter(wanted);
+    const separate = !!ti.ONWARD?.length && (!q.returnDate || !!ti.RETURN?.length);
+    const onward = separate
+      ? ti.ONWARD!.map((t, i) => mapTrip(t, q, i, "O")).filter(wanted)
+      : (ti.COMBO ?? []).map((t, i) => mapTrip(t, q, i, "O")).filter((o) => wanted(o) && (!q.returnDate || o.segments.some((s) => s.back)));
+    const ret = separate ? (ti.RETURN ?? []).map((t, i) => mapTrip(t, q, i, "R")).filter(wanted) : [];
     return { onward: onward.sort((a, b) => a.fares[0].total - b.fares[0].total), return: ret, searchedAt: new Date().toISOString() };
   },
 

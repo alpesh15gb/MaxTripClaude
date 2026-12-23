@@ -2,7 +2,7 @@
 import { BadgeCheck, BedDouble, CalendarDays, Car, Check, CircleX, Clock, Coffee, Luggage, MapPin, Plane, ShieldCheck, Users, Route, RefreshCw } from "lucide-react";
 import type { Itinerary } from "@/lib/booking/types";
 import type { FlightSegment } from "@/lib/providers/types";
-import { CABIN_LABEL } from "@/lib/providers/types";
+import { CABIN_LABEL, isReturnSeg } from "@/lib/providers/types";
 import { AirlineLogo, Stars } from "@/components/ui";
 import { Picture } from "@/components/art";
 import { CabArt, CAB_LABEL, TRIP_LABEL } from "@/components/cabs/cab-art";
@@ -23,8 +23,8 @@ export function ItinerarySummary({ it, className }: { it: Itinerary; className?:
 
 type FlightIt = Extract<Itinerary, { kind: "FLIGHT" }>;
 function FlightSummary({ it }: { it: FlightIt }) {
-  const onward = it.option.segments.filter((s) => !s.id.startsWith("R"));
-  const ret = it.option.segments.filter((s) => s.id.startsWith("R"));
+  const onward = it.option.segments.filter((s) => !isReturnSeg(s));
+  const ret = it.option.segments.filter(isReturnSeg);
   const pax = it.search.pax;
   const total = pax.adults + pax.children + pax.infants;
   const f = it.fare;

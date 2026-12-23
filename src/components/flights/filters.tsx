@@ -2,7 +2,7 @@
 import { Moon, Sun, Sunrise, Sunset } from "lucide-react";
 import { AirlineLogo } from "@/components/ui";
 import { cn, money } from "@/lib/format";
-import { bucketOf, TIME_BUCKETS, type TimeBucket, type VFlight } from "./model";
+import { bucketOf, mostStops, TIME_BUCKETS, type TimeBucket, type VFlight, type VLeg } from "./model";
 
 export interface FlightFilters {
   stops: number[]; // 0, 1, 2 (= 2+)
@@ -21,8 +21,9 @@ export function applyFilters(list: VFlight[], f: FlightFilters, leg: "onward" | 
   const times = leg === "onward" ? f.onwardTimes : f.returnTimes;
   return list.filter(
     (x) =>
-      (!f.stops.length || f.stops.includes(Math.min(2, x.stops))) &&
+      (!f.stops.length || f.stops.includes(Math.min(2, mostStops(x)))) &&
       (!times.length || times.includes(bucketOf(x.depart))) &&
+      (!x.back || !f.returnTimes.length || f.returnTimes.includes(bucketOf(x.back.depart))) &&
       (!f.airlines.length || f.airlines.includes(x.airline)) &&
       (!f.refundable || x.fares.some((fa) => fa.refundable)) &&
       (f.maxPrice == null || x.price <= f.maxPrice),
@@ -51,7 +52,7 @@ export function FilterPanel({
 }: {
   all: VFlight[];
   onward: VFlight[];
-  ret: VFlight[];
+  ret: VLeg[];
   value: FlightFilters;
   onChange: (f: FlightFilters) => void;
   roundTrip: boolean;
@@ -60,7 +61,7 @@ export function FilterPanel({
 }) {
   const set = (patch: Partial<FlightFilters>) => onChange({ ...value, ...patch });
   const stopsOpts = [0, 1, 2]
-    .map((n) => ({ n, list: all.filter((x) => Math.min(2, x.stops) === n) }))
+    .map((n) => ({ n, list: all.filter((x) => Math.min(2, mostStops(x)) === n) }))
     // Non-stop always shows, so shoppers can see when a route has none.
     .filter((o) => o.n === 0 || o.list.length || value.stops.includes(o.n));
   const airlines = Object.values(
@@ -167,7 +168,7 @@ function Chip({ active, disabled, onClick, children }: { active: boolean; disabl
   );
 }
 
-function TimeGroup({ title, list, value, onChange }: { title: string; list: VFlight[]; value: TimeBucket[]; onChange: (v: TimeBucket[]) => void }) {
+function TimeGroup({ title, list, value, onChange }: { title: string; list: VLeg[]; value: TimeBucket[]; onChange: (v: TimeBucket[]) => void }) {
   return (
     <Group title={title}>
       <div className="grid grid-cols-2 gap-2">
