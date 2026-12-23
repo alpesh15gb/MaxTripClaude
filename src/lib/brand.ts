@@ -9,6 +9,8 @@
 export const BRAND = {
   name: "Max Travel",
   phone: "+91 70950 18018",
+  /** Second number, from the owner's own e-ticket (23 Dec 2026). */
+  altPhone: "+91 98852 82828",
   /** Main customer support address, given by the owner (18 Dec 2026). */
   email: "cs@maxtravel.in",
   /** Second address the owner gave; shown beside the main one where there is room. */
@@ -16,6 +18,8 @@ export const BRAND = {
   hours: "9 AM – 9 PM, all 7 days",
   hoursShort: "9 AM–9 PM daily",
   address: ["G-10, Golden Hawk Building, 1-8-208", "Beside SBI, Jogani, Ramgopalpet", "Secunderabad, Hyderabad, Telangana 500003"],
+  /** The address as the owner words it on tickets: short in the heading, full at the foot. */
+  ticketAddress: { short: "G-10, Golden Hawk, PG Road, Secunderabad 500003", full: "G-10, Ground Floor, Golden Hawk, Beside SBI Bank, PG Road, Secunderabad 500003" },
   city: "Secunderabad",
   state: "Telangana",
   stateCode: "36",

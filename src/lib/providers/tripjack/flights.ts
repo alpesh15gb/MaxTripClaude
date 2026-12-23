@@ -1,5 +1,6 @@
 import { tj } from "./client";
 import { airportOf } from "@/lib/airports";
+import { joinPnrs } from "@/lib/booking/ticket";
 import { AIRLINE_BY_CODE, isDomestic } from "../mock/data";
 import type {
   AddonItem,
@@ -352,8 +353,9 @@ async function flightStatus(supplierRef: string): Promise<BookResult> {
   }>("/oms/v1/booking-details", { bookingId: supplierRef, requirePaxPricing: false });
   const st = d.order?.status;
   const tis = d.itemInfos?.AIR?.travellerInfos ?? [];
-  const pnr = Object.values(tis[0]?.pnrDetails ?? {})[0];
-  const tickets = tis.flatMap((t) => Object.values(t.ticketNumberDetails ?? {}));
+  // Both come per route. Two airlines on one trip can mean two PNRs, and each traveller gets one ticket entry.
+  const pnr = joinPnrs(tis[0]?.pnrDetails);
+  const tickets = tis.map((t) => [...new Set(Object.values(t.ticketNumberDetails ?? {}))].join(" / ")).filter(Boolean);
   if (st === "SUCCESS") return { ok: true, supplierRef, status: "CONFIRMED", pnr, ticketNumbers: tickets };
   if (st === "FAILED" || st === "ABORTED" || st === "CANCELLED") return { ok: false, supplierRef, status: "FAILED", message: `Supplier status ${st}` };
   return { ok: true, supplierRef, status: "PENDING", message: "Ticketing in progress" };

@@ -9,6 +9,7 @@ import { getBooking } from "@/lib/booking/service";
 import { canAccessBooking, canEditBooking, retryPaymentAction } from "@/app/actions/booking";
 import { returnedPayment } from "@/lib/booking/refunds";
 import { getSettings } from "@/lib/pricing";
+import { ticketFor } from "@/lib/booking/ticket";
 import type { Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
 import { STATUS_LABEL, STATUS_TONE } from "@/lib/booking/types";
 import { ItinerarySummary } from "@/components/booking/itinerary-summary";
@@ -95,8 +96,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
               <ul className="divide-y divide-ink-100">
                 {travellers.map((t, i) => {
                   const mine = addons.filter((a) => a.traveller === i);
-                  const ticketIdx = travellers.slice(0, i).filter((x) => x.type !== "INFANT").length;
-                  const ticket = t.type !== "INFANT" ? tickets[ticketIdx] : undefined;
+                  const ticket = ticketFor(travellers, tickets, i);
                   return (
                     <li key={i} className="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex items-center gap-3">
