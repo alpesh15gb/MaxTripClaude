@@ -201,3 +201,24 @@
 @media (max-width: 1023.98px) {
   body:has([data-bottom-bar]) footer { padding-bottom: 6.5rem; }
 }
+
+/* Live chat: our button and Chatwoot's own sit in the same place, above any bar fixed to the bottom of the page. */
+:root { --chat-bottom: 20px; }
+@media (max-width: 767.98px) {
+  :root:has([data-tab-bar]) { --chat-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 1023.98px) {
+  :root:has([data-bottom-bar]) { --chat-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
+}
+:root:has([data-results-bar]) { --chat-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
+.chat-launcher { bottom: var(--chat-bottom); }
+.woot-widget-bubble:not(.woot--hide) { bottom: var(--chat-bottom) !important; }
+@media (min-width: 667px) {
+  .woot-widget-holder:not(.woot--hide, .has-unread-view) {
+    bottom: calc(var(--chat-bottom) + 84px) !important;
+    height: min(640px, 100dvh - var(--chat-bottom) - 104px) !important;
+  }
+}
+@media print {
+  .woot-widget-bubble, .woot-widget-holder { display: none !important; }
+}

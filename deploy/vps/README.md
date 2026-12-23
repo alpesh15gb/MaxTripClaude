@@ -100,6 +100,31 @@ sudo bash maxtravel-docker.sh clear-demo --delete   # lists it again, asks you t
 - **Updating later.** Run `build` again. It tries the new version on a spare port first and only swaps
   it in if every check passes; the site is down for a second or two during the swap.
 
+## Live chat (Chatwoot)
+
+`chatwoot.sh` installs Chatwoot on the same server, at `chat.maxtravel.in`, and adds the chat button to the site.
+
+First add a DNS record for maxtravel.in: type `A`, name `chat`, value the server's IP address. Then:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/alpesh15gb/maxtripclaude/claude/payment-review-2/deploy/vps/chatwoot.sh
+
+sudo bash chatwoot.sh check             # memory, disk, ports, DNS; changes nothing
+sudo bash chatwoot.sh install           # asks for your email, installs, shows your password once
+sudo bash maxtravel-docker.sh build     # the chat button appears on the site
+sudo bash chatwoot.sh backup-schedule   # nightly backup
+```
+
+- **Memory.** Chatwoot uses about 2 GB. `check` stops when less than that is free. Each container has a limit, so
+  Chatwoot can't take memory from the other sites.
+- **Separate.** Its own Docker project (`chatwoot`), database, Redis and nginx file (`conf.d/chatwoot.conf`). Files are
+  in `/opt/chatwoot`, backups in `/var/backups/chatwoot`.
+- **Where the button shows.** Home, search, information and contact pages. Never on checkout, payment, booking, sign-in,
+  account, corporate or admin pages, because the chat's script could read those pages (`src/lib/chat.ts`).
+- **Staff.** Add them in Chatwoot under Settings > Agents. Invitations need the website's mail account (`SMTP_URL`).
+- **Hours.** The inbox is set to 9 am to 9 pm IST every day; change it in Chatwoot under Settings > Inboxes.
+- **Take the button away:** delete the two `CHATWOOT_` lines from `extra.env` and build again.
+
 ## What each step does
 
 `build`

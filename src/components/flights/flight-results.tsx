@@ -215,7 +215,7 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
               />
             </div>
             <div className="h-28" aria-hidden />
-            <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-ink-900 pb-[env(safe-area-inset-bottom)] text-white shadow-[0_-10px_40px_-10px_rgb(19_23_47/0.5)]">
+            <div data-results-bar className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-ink-900 pb-[env(safe-area-inset-bottom)] text-white shadow-[0_-10px_40px_-10px_rgb(19_23_47/0.5)]">
               <form action={formAction} className="container-page flex items-center gap-3 py-3 sm:gap-6">
                 <input type="hidden" name="product" value="FLIGHT" />
                 <input type="hidden" name="search" value={searchJson} />

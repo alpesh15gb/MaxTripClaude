@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { ChatButton } from "@/components/site/chat-button";
 import { siteUrl } from "@/lib/site/url";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,7 +17,10 @@ export const viewport: Viewport = { themeColor: "#341d85", width: "device-width"
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en-IN">
-      <body className="min-h-dvh">{children}</body>
+      <body className="min-h-dvh">
+        {children}
+        <ChatButton />
+      </body>
     </html>
   );
 }
