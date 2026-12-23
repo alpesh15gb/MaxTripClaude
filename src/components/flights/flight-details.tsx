@@ -89,6 +89,7 @@ export function FlightDetails({ f, cabin, onClose }: { f: VFlight | null; cabin:
                       <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-500">
                         <Plane className="h-3.5 w-3.5 rotate-90" aria-hidden />
                         {minutesToDuration(s.durationMin)} flight
+                        {s.techStops ? ` · lands ${s.techStops === 1 ? "once" : `${s.techStops} times`} on the way` : ""}
                       </p>
                       <Stop time={s.arrive} code={s.to} city={s.toCity} terminal={s.toTerminal} />
                     </div>

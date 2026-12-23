@@ -173,6 +173,7 @@ export function PlacePicker({
   emptyHint = "No matches. Try a city or airport code.",
   listTitle = "Popular",
   error,
+  option,
 }: {
   label: string;
   icon?: ReactNode;
@@ -188,6 +189,8 @@ export function PlacePicker({
   emptyHint?: string;
   listTitle?: string;
   error?: string | null;
+  /** A setting shown under the search box, such as "Non-stop flights only". */
+  option?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -251,6 +254,7 @@ export function PlacePicker({
               className="h-12 w-full rounded-xl border border-ink-200 bg-ink-50 pl-10 pr-3 text-[15px] font-medium text-ink-900 placeholder:text-ink-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand-500/15"
             />
           </div>
+          {option && <div className="mt-2 px-1">{option}</div>}
         </div>
         <p className="px-4 pb-1 text-[11px] font-bold uppercase tracking-wider text-ink-400">{q ? "Results" : listTitle}</p>
         <ul id={listId} role="listbox" className="max-h-80 overflow-y-auto px-1.5 pb-2 sm:max-h-80">

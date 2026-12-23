@@ -1,6 +1,7 @@
 import { searchError } from "@/lib/search/friendly";
 import { currentVisitor, takeBackground } from "@/lib/search/limit";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { Plane } from "lucide-react";
 import { FlightSearchForm } from "@/components/search/flight-search-form";
@@ -150,7 +151,15 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
       </Suspense>
       {onward.length === 0 || (q.returnDate && ret.length === 0) ? (
         <div className="mt-6 space-y-4">
-          {q.directOnly && <Alert tone="info" title="No direct flights on this date">Try including connecting flights or pick another date above.</Alert>}
+          {q.directOnly && (
+            <Alert tone="info" title="No non-stop flights on this date">
+              Pick another date above, or{" "}
+              <Link href={flightSearchUrl({ ...q, directOnly: undefined })} className="font-bold underline underline-offset-2">
+                include flights with stops
+              </Link>
+              .
+            </Alert>
+          )}
           <EmptyState
             icon={<Plane className="h-6 w-6" />}
             title="No flights on this route for your dates"

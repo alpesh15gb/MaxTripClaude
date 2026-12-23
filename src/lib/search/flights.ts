@@ -12,8 +12,9 @@ import { allow } from "@/lib/rate-limit";
 
 useSearchStore();
 
+// "F2": answers saved under "F" were asked for without non-stop flights.
 export const flightKey = (q: FlightSearch) =>
-  ["F", supplierMode(), q.from, q.to, q.date, q.returnDate ?? "", q.cabin, q.pax.adults, q.pax.children, q.pax.infants, q.directOnly ? 1 : 0].join("|");
+  ["F2", supplierMode(), q.from, q.to, q.date, q.returnDate ?? "", q.cabin, q.pax.adults, q.pax.children, q.pax.infants, q.directOnly ? 1 : 0].join("|");
 
 /**
  * How long a search stays good, by how far away the flight is (the way Skyscanner and the big

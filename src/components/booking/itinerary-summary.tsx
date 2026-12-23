@@ -54,6 +54,7 @@ function Journey({ label, segs, border }: { label: string; segs: FlightSegment[]
   if (!segs.length) return null;
   const a = segs[0];
   const b = segs[segs.length - 1];
+  const stops = segs.length - 1 + segs.reduce((x, s) => x + (s.techStops ?? 0), 0);
   const dur = segs.reduce((x, s) => x + s.durationMin + (s.layoverMin ?? 0), 0) - (b.layoverMin ?? 0);
   return (
     <div className={cn("p-4 sm:p-5", border && "border-t border-ink-100")}>
@@ -63,7 +64,7 @@ function Journey({ label, segs, border }: { label: string; segs: FlightSegment[]
           {a.fromCity} → {b.toCity}
         </p>
         <p className="w-full text-sm text-ink-500 sm:w-auto">
-          <span className="hidden sm:inline">· </span>{fmtDate(a.depart.slice(0, 10))} · {segs.length > 1 ? `${segs.length - 1} stop` : "Non-stop"} · {minutesToDuration(dur)}
+          <span className="hidden sm:inline">· </span>{fmtDate(a.depart.slice(0, 10))} · {stops ? `${stops} stop${stops > 1 ? "s" : ""}` : "Non-stop"} · {minutesToDuration(dur)}
         </p>
       </div>
       <ol className="space-y-3">

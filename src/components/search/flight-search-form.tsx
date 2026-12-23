@@ -26,7 +26,7 @@ function readRecent(): FlightSearch[] {
 }
 function saveRecent(q: FlightSearch) {
   try {
-    const key = (s: FlightSearch) => `${s.from}-${s.to}-${s.date}-${s.returnDate ?? ""}`;
+    const key = (s: FlightSearch) => `${s.from}-${s.to}-${s.date}-${s.returnDate ?? ""}-${s.directOnly ? 1 : 0}`;
     const list = [q, ...readRecent().filter((s) => key(s) !== key(q))].slice(0, 5);
     localStorage.setItem(RECENT_KEY, JSON.stringify(list));
   } catch {
@@ -133,6 +133,13 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
     if (ret && ret < d) setRet(toDay(addDays(parseDay(d), 2)));
   };
 
+  const nonstop = (className?: string) => (
+    <label className={cn("flex min-h-9 w-fit cursor-pointer items-center gap-2 text-sm font-semibold text-ink-700", className)}>
+      <input type="checkbox" checked={direct} onChange={(e) => setDirect(e.target.checked)} className="h-4.5 w-4.5 rounded accent-brand-600" />
+      Non-stop flights only
+    </label>
+  );
+
   const s = flightSummary({ from, to, date, returnDate: round ? ret : undefined, pax, cabin });
 
   const tiles = (
@@ -159,6 +166,7 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
             setFrom(k);
             setError(null);
           }}
+          option={nonstop()}
           compact={compact}
         />
         <PlacePicker
@@ -174,6 +182,7 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
             setTo(k);
             setError(null);
           }}
+          option={nonstop()}
           compact={compact}
           className="sm:[&>button]:pl-6"
         />
@@ -268,12 +277,14 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
             <span className="block truncate text-sm font-extrabold text-ink-900">{s.route}</span>
             <span className="block text-xs leading-snug text-ink-500">
               {s.dates} · {s.pax}
+              {initial?.directOnly ? " · Non-stop" : ""}
             </span>
           </>
         }
       >
         <form onSubmit={submit} className="rounded-2xl border border-ink-100 bg-white p-2 shadow-soft">
           {tiles}
+          {nonstop("mt-1 px-2")}
           {error && <p role="alert" className="px-2 pt-2 text-sm font-medium text-rose-600">{error}</p>}
         </form>
       </CompactShell>
@@ -295,10 +306,7 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
             { value: "ROUND", label: "Round trip" },
           ]}
         />
-        <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink-700">
-          <input type="checkbox" checked={direct} onChange={(e) => setDirect(e.target.checked)} className="h-4.5 w-4.5 rounded accent-brand-600" />
-          Direct flights only
-        </label>
+        {nonstop()}
       </div>
       {tiles}
       {error && (
@@ -319,14 +327,14 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
                 const rr = r.returnDate && r.returnDate >= d ? r.returnDate : undefined;
                 return (
                   <button
-                    key={`${r.from}${r.to}${r.date}${r.returnDate ?? ""}`}
+                    key={`${r.from}${r.to}${r.date}${r.returnDate ?? ""}${r.directOnly ? 1 : 0}`}
                     type="button"
                     onClick={() => go({ ...r, date: d, returnDate: rr })}
                     onPointerEnter={() => prefetch({ ...r, date: d, returnDate: rr })}
                     className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 text-xs font-semibold text-ink-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
                   >
                     {r.from} {rr ? "⇄" : "→"} {r.to}
-                    <span className="font-medium text-ink-400">· {fmtDate(d, { day: "numeric", month: "short" })}</span>
+                    <span className="font-medium text-ink-400">· {fmtDate(d, { day: "numeric", month: "short" })}{r.directOnly ? " · Non-stop" : ""}</span>
                   </button>
                 );
               })}

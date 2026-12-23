@@ -61,7 +61,8 @@ export function FilterPanel({
   const set = (patch: Partial<FlightFilters>) => onChange({ ...value, ...patch });
   const stopsOpts = [0, 1, 2]
     .map((n) => ({ n, list: all.filter((x) => Math.min(2, x.stops) === n) }))
-    .filter((o) => o.list.length);
+    // Non-stop always shows, so shoppers can see when a route has none.
+    .filter((o) => o.n === 0 || o.list.length || value.stops.includes(o.n));
   const airlines = Object.values(
     all.reduce<Record<string, { code: string; name: string; min: number; count: number }>>((acc, x) => {
       const a = (acc[x.airline] ??= { code: x.airline, name: x.airlineName, min: x.price, count: 0 });
@@ -79,9 +80,9 @@ export function FilterPanel({
       <Group title="Stops">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-2">
           {stopsOpts.map(({ n, list }) => (
-            <Chip key={n} active={value.stops.includes(n)} onClick={() => set({ stops: toggle(value.stops, n) })}>
+            <Chip key={n} active={value.stops.includes(n)} disabled={!list.length && !value.stops.includes(n)} onClick={() => set({ stops: toggle(value.stops, n) })}>
               <span className="block text-sm font-bold">{n === 0 ? "Non-stop" : n === 1 ? "1 stop" : "2+ stops"}</span>
-              <span className="block text-[11px] font-semibold text-ink-500 tabular">{money(minOf(list) ?? 0)}</span>
+              <span className="block text-[11px] font-semibold text-ink-500 tabular">{list.length ? money(minOf(list)!) : "None"}</span>
             </Chip>
           ))}
         </div>
@@ -148,15 +149,17 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function Chip({ active, disabled, onClick, children }: { active: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
       aria-pressed={active}
+      disabled={disabled}
       onClick={onClick}
       className={cn(
         "min-h-14 rounded-xl border px-2 py-2 text-center text-ink-800 transition",
         active ? "border-brand-500 bg-brand-50 text-brand-800 ring-1 ring-brand-500" : "border-ink-200 bg-white hover:border-ink-300",
+        disabled && "cursor-not-allowed opacity-50 hover:border-ink-200",
       )}
     >
       {children}

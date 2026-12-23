@@ -48,6 +48,7 @@ export interface FlightSegment {
   durationMin: number;
   aircraft?: string;
   layoverMin?: number; // layover after this segment
+  techStops?: number; // landings on the way under the same flight number
 }
 
 export interface FareOption {

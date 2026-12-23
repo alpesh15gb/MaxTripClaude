@@ -68,11 +68,12 @@ Request:
       { "fromCityOrAirport": { "code": "DEL" }, "toCityOrAirport": { "code": "BOM" }, "travelDate": "2026-12-20" },
       { "fromCityOrAirport": { "code": "BOM" }, "toCityOrAirport": { "code": "DEL" }, "travelDate": "2026-12-24" }
     ],
-    "searchModifiers": { "isDirectFlight": false, "isConnectingFlight": true, "pft": "REGULAR" },
+    "searchModifiers": { "pft": "REGULAR" },
     "preferredAirline": [ { "code": "6E" } ]
   }
 }
 ```
+- `searchModifiers.isDirectFlight: true` returns only direct flights (including ones that land on the way). Send it only for a non-stop search. `isConnectingFlight` appears to be the same kind of flag for connecting flights, so do not send it on a normal search.
 - `cabinClass`: `ECONOMY` | `PREMIUM_ECONOMY` | `BUSINESS` | `FIRST`.
 - `paxInfo` counts are strings. Max 9 (adult+child), infants <= adults.
 - One `routeInfos` item = one-way; two = return; 2-6 = multi-city.

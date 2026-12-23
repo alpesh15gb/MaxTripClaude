@@ -133,6 +133,7 @@ function mapSeg(s: TjSeg): FlightSegment {
     durationMin: s.duration,
     aircraft: s.fD.eT,
     layoverMin: s.cT,
+    techStops: s.stops || undefined,
   };
 }
 
@@ -169,7 +170,7 @@ function mapTrip(t: TjTrip, q: FlightSearch, idx: number, dir: string): FlightOp
   return {
     id: `${dir}${idx}`,
     segments,
-    stops: Math.max(0, segments.length - 1),
+    stops: Math.max(0, segments.length - 1) + segments.reduce((a, s) => a + (s.techStops ?? 0), 0),
     durationMin: segments.reduce((a, s) => a + s.durationMin + (s.layoverMin ?? 0), 0),
     isLcc: !!t.sI[0]?.fD.aI.isLcc,
     fares: t.totalPriceList.map((p) => mapFare(p, q)).sort((x, y) => x.total - y.total),
@@ -186,13 +187,17 @@ export const tripjackFlights: FlightProvider = {
         cabinClass: q.cabin,
         paxInfo: { ADULT: String(q.pax.adults), CHILD: String(q.pax.children), INFANT: String(q.pax.infants) },
         routeInfos,
-        searchModifiers: { isDirectFlight: !!q.directOnly, isConnectingFlight: !q.directOnly },
+        // isDirectFlight means "return only direct flights". Don't send isConnectingFlight with a normal
+        // search: it looks like the same kind of limit, and would leave the non-stop flights out.
+        searchModifiers: { isDirectFlight: !!q.directOnly },
       },
     });
     const ti = res.searchResult?.tripInfos ?? {};
     // International returns come back as COMBO (onward+return priced together).
-    const onward = (ti.ONWARD ?? ti.COMBO ?? []).map((t, i) => mapTrip(t, q, i, "O"));
-    const ret = (ti.RETURN ?? []).map((t, i) => mapTrip(t, q, i, "R"));
+    // TripJack also counts a flight that lands on the way as direct, so those are dropped here.
+    const wanted = (o: FlightOption) => !q.directOnly || o.stops === 0;
+    const onward = ti.ONWARD ? ti.ONWARD.map((t, i) => mapTrip(t, q, i, "O")).filter(wanted) : (ti.COMBO ?? []).map((t, i) => mapTrip(t, q, i, "O"));
+    const ret = (ti.RETURN ?? []).map((t, i) => mapTrip(t, q, i, "R")).filter(wanted);
     return { onward: onward.sort((a, b) => a.fares[0].total - b.fares[0].total), return: ret, searchedAt: new Date().toISOString() };
   },
 

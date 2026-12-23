@@ -22,15 +22,15 @@ function Times({ f, size = "lg" }: { f: VFlight; size?: "lg" | "sm" }) {
         <div className="relative my-1 h-px bg-ink-200">
           <span className="absolute -top-[3px] left-0 h-[7px] w-[7px] rounded-full border border-ink-300 bg-white" />
           {f.stops > 0 &&
-            via.map((v, i) => (
-              <span key={v + i} className="absolute -top-[3px] h-[7px] w-[7px] -translate-x-1/2 rounded-full bg-accent-500 ring-2 ring-white" style={{ left: `${((i + 1) / (via.length + 1)) * 100}%` }} />
+            (via.length ? via : [""]).map((v, i) => (
+              <span key={v + i} className="absolute -top-[3px] h-[7px] w-[7px] -translate-x-1/2 rounded-full bg-accent-500 ring-2 ring-white" style={{ left: `${((i + 1) / (Math.max(1, via.length) + 1)) * 100}%` }} />
             ))}
           <Plane className="absolute -top-[7px] right-0 h-3.5 w-3.5 rotate-45 text-ink-400" aria-hidden />
         </div>
         <p className={cn("truncate font-semibold", big ? "text-xs" : "text-[11px]", f.stops ? "text-accent-600" : "text-emerald-600")}>
           {stopsLabel(f.stops)}
-          {f.stops > 0 && big && <span className="font-medium text-ink-500"> via {via.join(", ")}</span>}
-          {f.stops > 0 && !big && <span className="hidden font-medium text-ink-500 sm:inline"> · {via.join(", ")}</span>}
+          {via.length > 0 && big && <span className="font-medium text-ink-500"> via {via.join(", ")}</span>}
+          {via.length > 0 && !big && <span className="hidden font-medium text-ink-500 sm:inline"> · {via.join(", ")}</span>}
         </p>
       </div>
       <div className="shrink-0 text-right">
