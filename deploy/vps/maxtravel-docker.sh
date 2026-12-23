@@ -1750,7 +1750,7 @@ cmd_admin_password() {
       if(pw.length<12){console.error("no password");process.exit(1)}
       const e=process.env.MT_EMAIL;const data={passwordHash:await b.hash(pw,12),active:true};
       if(process.env.MT_RESET_2FA==="1"){data.totpSecret=null;data.totpEnabledAt=null;data.totpLastStep=0}
-      // Signs out every device that used the old password (older versions of the app don't have the counter).
+      // Signs out every device that used the old password (older versions of the app have no such counter).
       const u=await d.user.update({where:{email:e},data:{...data,credentialsVersion:{increment:1}}}).catch(()=>d.user.update({where:{email:e},data}));
       await d.authThrottle.deleteMany({where:{OR:[{key:"email:"+e},{key:{startsWith:"pair:"+e+"|"}},{key:{startsWith:"known:"}},{key:{startsWith:"ip:"}}]}}).catch(()=>{});
       await d.passwordReset.deleteMany({where:{userId:u.id}}).catch(()=>{});
