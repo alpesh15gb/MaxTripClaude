@@ -12,6 +12,7 @@ import { ActionForm, ConfirmAction } from "@/components/admin/client";
 import { FeesForm, PriceTester } from "@/components/admin/markup-forms";
 import { PageHeader, Panel, ProductIcon } from "@/components/admin/ui";
 import { Alert, Badge, LinkButton } from "@/components/ui";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Margins & markups" };
 
@@ -43,7 +44,7 @@ export default async function MarkupsPage({ searchParams }: { searchParams: Prom
         title="Margins & markups"
         sub="Markups are added on top of the supplier's net price before fees and GST."
         actions={
-          <LinkButton href="/admin/markups/new" size="sm">
+          <LinkButton href={adminHref("/admin/markups/new")} size="sm">
             <Plus className="h-4 w-4" /> New rule
           </LinkButton>
         }
@@ -80,7 +81,7 @@ export default async function MarkupsPage({ searchParams }: { searchParams: Prom
                   <ProductIcon product={p} size="sm" /> {PRODUCT_LABEL[p]}
                   <span className="text-xs font-medium text-ink-400">{list.length} rule{list.length === 1 ? "" : "s"}</span>
                 </h2>
-                <Link href={`/admin/markups/new?product=${p}`} className="text-sm font-semibold text-brand-600 hover:text-brand-700">
+                <Link href={adminHref(`/admin/markups/new?product=${p}`)} className="text-sm font-semibold text-brand-600 hover:text-brand-700">
                   + Add
                 </Link>
               </div>
@@ -93,7 +94,7 @@ export default async function MarkupsPage({ searchParams }: { searchParams: Prom
                     return (
                       <li key={r.id} className={cn("flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center", !r.active && "opacity-60")}>
                         <div className="min-w-0 flex-1">
-                          <Link href={`/admin/markups/${r.id}`} className="font-semibold text-ink-900 hover:text-brand-700">
+                          <Link href={adminHref(`/admin/markups/${r.id}`)} className="font-semibold text-ink-900 hover:text-brand-700">
                             {r.name}
                           </Link>
                           <div className="mt-1 flex flex-wrap gap-1.5">
@@ -125,7 +126,7 @@ export default async function MarkupsPage({ searchParams }: { searchParams: Prom
                             </button>
                           </ActionForm>
                           <span className="ml-auto inline-flex items-center gap-1 sm:ml-0">
-                            <Link href={`/admin/markups/${r.id}`} className="grid h-9 w-9 place-items-center rounded-lg text-ink-500 hover:bg-ink-100 hover:text-ink-900" aria-label={`Edit ${r.name}`}>
+                            <Link href={adminHref(`/admin/markups/${r.id}`)} className="grid h-9 w-9 place-items-center rounded-lg text-ink-500 hover:bg-ink-100 hover:text-ink-900" aria-label={`Edit ${r.name}`}>
                               <Pencil className="h-4 w-4" />
                             </Link>
                             <ConfirmAction

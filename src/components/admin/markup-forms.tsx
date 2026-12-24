@@ -9,6 +9,7 @@ import { useAirports } from "@/components/search/use-airports";
 import { AIRLINES, CITIES } from "@/lib/providers/mock/data";
 import { CABINS, FEE_KEYS, PRODUCT_LABEL } from "@/lib/admin/constants";
 import { saveFeesAction, saveRuleAction, testPriceAction, type FormState, type TestResult } from "@/lib/admin/actions/markups";
+import { useAdminHref } from "./admin-path";
 import { toast } from "./client";
 
 const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
@@ -85,6 +86,7 @@ export interface RuleInitial {
 
 export function RuleForm({ initial, companies }: { initial: RuleInitial; companies: { id: string; name: string }[] }) {
   const [state, action] = useActionState<FormState, FormData>(saveRuleAction, null);
+  const adminHref = useAdminHref();
   const [v, setV] = useState(initial);
   const set = <K extends keyof RuleInitial>(k: K, val: RuleInitial[K]) => setV((x) => ({ ...x, [k]: val }));
   const err = (k: string) => state?.errors?.[k];
@@ -281,7 +283,7 @@ export function RuleForm({ initial, companies }: { initial: RuleInitial; compani
           <SubmitButton className="mt-5 w-full" pendingText="Saving…">
             {initial.id ? "Save rule" : "Create rule"}
           </SubmitButton>
-          <Link href="/admin/markups" className="mt-2 block py-2 text-center text-sm font-semibold text-ink-500 hover:text-ink-800">
+          <Link href={adminHref("/admin/markups")} className="mt-2 block py-2 text-center text-sm font-semibold text-ink-500 hover:text-ink-800">
             Cancel
           </Link>
         </div>
@@ -294,6 +296,7 @@ export function RuleForm({ initial, companies }: { initial: RuleInitial; compani
 
 export function PriceTester({ companies }: { companies: { id: string; name: string }[] }) {
   const [state, action, pending] = useActionState<TestResult, FormData>(testPriceAction, null);
+  const adminHref = useAdminHref();
   const [product, setProduct] = useState("FLIGHT");
   const [channel, setChannel] = useState("B2C");
   return (
@@ -398,7 +401,7 @@ export function PriceTester({ companies }: { companies: { id: string; name: stri
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-ink-500">Winning rule</p>
             {state.rule ? (
-              <Link href={`/admin/markups/${state.rule.id}`} className="mt-1 flex items-start gap-2 font-bold text-brand-700 hover:underline">
+              <Link href={adminHref(`/admin/markups/${state.rule.id}`)} className="mt-1 flex items-start gap-2 font-bold text-brand-700 hover:underline">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> {state.rule.name}
               </Link>
             ) : (

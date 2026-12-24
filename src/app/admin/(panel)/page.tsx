@@ -10,6 +10,7 @@ import { Kpi, PageHeader, Panel, ProductIcon, StatusBadge } from "@/components/a
 import { cn } from "@/lib/format";
 import { signed } from "@/lib/admin/constants";
 import { SystemStrip } from "@/components/admin/system-strip";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Dashboard" };
 
@@ -37,7 +38,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             {[7, 30, 90].map((n) => (
               <Link
                 key={n}
-                href={n === 30 ? "/admin" : `/admin?range=${n}`}
+                href={adminHref(n === 30 ? "/admin" : `/admin?range=${n}`)}
                 role="tab"
                 aria-selected={n === days}
                 className={cn("grid h-9 place-items-center rounded-lg px-3.5 text-sm font-semibold transition", n === days ? "bg-ink-900 text-white" : "text-ink-600 hover:bg-ink-50")}
@@ -87,7 +88,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           sub="Journeys started in this period, by furthest step reached"
           className="lg:col-span-2"
           action={
-            <Link href="/admin/funnels" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:text-brand-700">
+            <Link href={adminHref("/admin/funnels")} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:text-brand-700">
               Abandoned carts <ArrowRight className="h-4 w-4" />
             </Link>
           }
@@ -97,12 +98,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <Panel title="Needs attention" sub={attentionCount ? `${attentionCount} item${attentionCount > 1 ? "s" : ""} to review` : "All clear"}>
           <ul className="-mx-2 space-y-1">
             {att.companies.map((c) => (
-              <AttentionRow key={c.id} href={`/admin/corporates/${c.id}`} icon={<Building2 className="h-4 w-4" />} tone="amber" title={`${c.name} is waiting for approval`} sub={`Signed up ${timeAgo(c.createdAt)}`} />
+              <AttentionRow key={c.id} href={adminHref(`/admin/corporates/${c.id}`)} icon={<Building2 className="h-4 w-4" />} tone="amber" title={`${c.name} is waiting for approval`} sub={`Signed up ${timeAgo(c.createdAt)}`} />
             ))}
             {att.failed.map((b) => (
               <AttentionRow
                 key={b.id}
-                href={`/admin/bookings/${b.id}`}
+                href={adminHref(`/admin/bookings/${b.id}`)}
                 icon={<AlertTriangle className="h-4 w-4" />}
                 tone="rose"
                 title={`${b.ref} failed — check refund`}
@@ -110,10 +111,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               />
             ))}
             {att.stuck.map((b) => (
-              <AttentionRow key={b.id} href={`/admin/bookings/${b.id}`} icon={<Clock className="h-4 w-4" />} tone="sky" title={`${b.ref} stuck in payment`} sub={`Pending for ${timeAgo(b.updatedAt).replace(" ago", "")}`} />
+              <AttentionRow key={b.id} href={adminHref(`/admin/bookings/${b.id}`)} icon={<Clock className="h-4 w-4" />} tone="sky" title={`${b.ref} stuck in payment`} sub={`Pending for ${timeAgo(b.updatedAt).replace(" ago", "")}`} />
             ))}
             {att.approvals > 0 && (
-              <AttentionRow href="/admin/bookings?status=PENDING_APPROVAL" icon={<Clock className="h-4 w-4" />} tone="brand" title={`${att.approvals} corporate booking${att.approvals > 1 ? "s" : ""} awaiting approval`} sub="Approved by the company's managers" />
+              <AttentionRow href={adminHref("/admin/bookings?status=PENDING_APPROVAL")} icon={<Clock className="h-4 w-4" />} tone="brand" title={`${att.approvals} corporate booking${att.approvals > 1 ? "s" : ""} awaiting approval`} sub="Approved by the company's managers" />
             )}
             {!attentionCount && !att.approvals && <li className="px-2 py-8 text-center text-sm text-ink-400">Nothing needs your attention right now.</li>}
           </ul>
@@ -126,7 +127,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           className="lg:col-span-2"
           bodyClass="px-0 pb-2"
           action={
-            <Link href="/admin/bookings" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:text-brand-700">
+            <Link href={adminHref("/admin/bookings")} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:text-brand-700">
               View all <ArrowRight className="h-4 w-4" />
             </Link>
           }
@@ -134,7 +135,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <ul className="divide-y divide-ink-100">
             {latest.map((b) => (
               <li key={b.id}>
-                <Link href={`/admin/bookings/${b.id}`} className="flex items-center gap-3 px-5 py-3 transition hover:bg-brand-50/40">
+                <Link href={adminHref(`/admin/bookings/${b.id}`)} className="flex items-center gap-3 px-5 py-3 transition hover:bg-brand-50/40">
                   <ProductIcon product={b.product} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-ink-900">{b.title}</p>

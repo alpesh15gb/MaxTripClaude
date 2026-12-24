@@ -4,6 +4,9 @@ import { BarChart3, ShieldCheck, ShoppingCart, SlidersHorizontal } from "lucide-
 import { Logo } from "@/components/logo";
 import { currentUser } from "@/lib/auth";
 import { LoginForm } from "@/components/admin/login-form";
+import { AdminPathProvider } from "@/components/admin/admin-path";
+import { adminBase, adminHref } from "@/lib/admin/path";
+import { adminNext } from "@/lib/admin/next";
 
 export const metadata: Metadata = { title: "Admin sign in", robots: { index: false } };
 
@@ -11,14 +14,14 @@ export default async function AdminLoginPage({ searchParams }: { searchParams: P
   const u = await currentUser();
   const sp = await searchParams;
   const next = typeof sp.next === "string" ? sp.next : "";
-  if (u?.role === "ADMIN") redirect(next.startsWith("/admin") ? next : "/admin");
+  if (u?.role === "ADMIN") redirect(adminNext(next));
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1.05fr_1fr]">
       <aside className="hero-mesh relative hidden overflow-hidden lg:flex lg:flex-col lg:justify-between lg:p-12">
         <div className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-brand-500/30 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-32 left-10 h-96 w-96 rounded-full bg-accent-500/20 blur-3xl" />
-        <Logo light tagline suffix="Admin" href="/admin/login" />
+        <Logo light tagline suffix="Admin" href={adminHref("/admin/login")} />
         <div className="relative max-w-md">
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent-300">Back office</p>
           <h1 className="mt-3 text-4xl font-extrabold leading-tight tracking-tight text-white">Every booking, margin and missed sale — in one calm place.</h1>
@@ -48,11 +51,13 @@ export default async function AdminLoginPage({ searchParams }: { searchParams: P
       <main className="flex items-center justify-center px-5 py-12 sm:px-10">
         <div className="w-full max-w-sm">
           <div className="mb-10 lg:hidden">
-            <Logo tagline suffix="Admin" href="/admin/login" />
+            <Logo tagline suffix="Admin" href={adminHref("/admin/login")} />
           </div>
           <h2 className="text-2xl font-extrabold tracking-tight text-ink-900">Sign in to the admin panel</h2>
           <p className="mt-1.5 text-sm text-ink-500">Use your MaxTravel staff account.</p>
-          <LoginForm next={next} />
+          <AdminPathProvider base={adminBase()}>
+            <LoginForm next={next} />
+          </AdminPathProvider>
         </div>
       </main>
     </div>

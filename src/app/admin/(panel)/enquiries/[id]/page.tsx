@@ -11,6 +11,7 @@ import { Dl, PageHeader, Panel } from "@/components/admin/ui";
 import { EnquiryBadge } from "@/components/admin/enquiry-badge";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/format";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Enquiry" };
 
@@ -35,7 +36,7 @@ export default async function EnquiryDetail({ params }: { params: Promise<{ id: 
   return (
     <div className="animate-fade-up">
       <PageHeader
-        back={{ href: "/admin/enquiries", label: "Enquiries" }}
+        back={{ href: adminHref("/admin/enquiries"), label: "Enquiries" }}
         title={e.kind === "VISA" ? `Visa enquiry · ${e.name}` : `Tour package enquiry · ${e.name}`}
         sub={
           <>

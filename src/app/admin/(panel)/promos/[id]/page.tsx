@@ -7,6 +7,7 @@ import { deletePromoAction } from "@/lib/admin/actions/promos";
 import { ConfirmAction } from "@/components/admin/client";
 import { PageHeader } from "@/components/admin/ui";
 import { PromoForm } from "@/components/admin/promo-form";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Edit promo code" };
 
@@ -22,7 +23,7 @@ export default async function EditPromo({ params }: { params: Promise<{ id: stri
   return (
     <div className="animate-fade-up">
       <PageHeader
-        back={{ href: "/admin/promos", label: "Promo codes" }}
+        back={{ href: adminHref("/admin/promos"), label: "Promo codes" }}
         title={<span className="font-mono tracking-wider">{p.code}</span>}
         sub={`${p.usedCount.toLocaleString("en-IN")} redemptions all-time · ${orders} confirmed bookings in this system worth ${money(discount._sum.total ?? 0)} (${money(discount._sum.discount ?? 0)} given as discount)`}
         actions={

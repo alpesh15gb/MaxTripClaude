@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { money, timeAgo } from "@/lib/format";
 import { supplierMode } from "@/lib/providers";
 import { lastRun } from "@/lib/jobs";
+import { adminHref } from "@/lib/admin/path";
 
 /** One line on the dashboard: TripJack wallet, background checks, and refunds that didn't go through. */
 export function SystemStrip() {
@@ -43,7 +44,7 @@ async function RefundIssues() {
   const n = await db.payment.count({ where: { status: { in: ["SUCCESS", "CAPTURED_MISMATCH"] }, refundError: { not: null } } });
   if (!n) return null;
   return (
-    <a href="/admin/bookings?status=ATTENTION" className="inline-flex items-center gap-1.5 font-semibold text-rose-600 hover:underline">
+    <a href={adminHref("/admin/bookings?status=ATTENTION")} className="inline-flex items-center gap-1.5 font-semibold text-rose-600 hover:underline">
       <AlertTriangle className="h-4 w-4" /> {n} refund{n === 1 ? "" : "s"} didn&apos;t go through
     </a>
   );
@@ -54,7 +55,7 @@ async function ChangeRequests() {
   if (!open.length) return null;
   const n = await db.changeRequest.count({ where: { status: "OPEN" } });
   return (
-    <a href={`/admin/bookings/${open[0].bookingId}`} className="inline-flex items-center gap-1.5 font-semibold text-amber-700 hover:underline">
+    <a href={adminHref(`/admin/bookings/${open[0].bookingId}`)} className="inline-flex items-center gap-1.5 font-semibold text-amber-700 hover:underline">
       <CalendarClock className="h-4 w-4" /> {n} date change request{n === 1 ? "" : "s"} waiting
     </a>
   );

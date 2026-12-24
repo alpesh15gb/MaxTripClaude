@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { adminTwoStepOn, createSession, endTwoStep, readTwoStep, signInWithPassword, startTwoStep } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { safeNext } from "@/lib/site/safe-next";
+import { adminNext } from "@/lib/admin/next";
 import { newTotpSecret, openSecret, otpauthUri, sealSecret, totpStep } from "@/lib/totp";
 import { sendSetupCode, setupCodeOk, tellEnrolled } from "@/lib/admin/setup-code";
 import { temporaryPassword } from "@/lib/accounts";
@@ -13,11 +13,6 @@ export type LoginState =
   | { step: "code"; error?: string; next?: string }
   | { step: "setup"; secret: string; uri: string; account: string; /** Where the setup code was sent. */ sentTo: string; error?: string; next?: string }
   | null;
-
-const adminNext = (raw: string) => {
-  const next = safeNext(raw);
-  return next && /^\/admin(?:[/?#]|$)/.test(next) && !next.startsWith("/admin/login") ? next : "/admin";
-};
 
 export async function adminLoginAction(_prev: LoginState, fd: FormData): Promise<LoginState> {
   const email = String(fd.get("email") ?? "").trim();

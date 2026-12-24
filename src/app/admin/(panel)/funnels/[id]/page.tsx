@@ -10,6 +10,7 @@ import { PRODUCT_SINGULAR, STAGES, STAGE_LABEL, stageRank } from "@/lib/admin/co
 import { CopyButton } from "@/components/admin/client";
 import { Dl, PageHeader, Panel, ProductIcon, StageDots, StatusBadge } from "@/components/admin/ui";
 import { Badge } from "@/components/ui";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Journey" };
 
@@ -32,7 +33,7 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
   return (
     <div className="animate-fade-up">
       <PageHeader
-        back={{ href: "/admin/funnels", label: "Abandoned carts" }}
+        back={{ href: adminHref("/admin/funnels"), label: "Abandoned carts" }}
         title={
           <span className="flex flex-wrap items-center gap-3">
             {s.name ?? s.email ?? "Anonymous visitor"}
@@ -66,7 +67,7 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
               ]}
             />
             {booking && (
-              <Link href={`/admin/bookings/${booking.id}`} className="mt-4 flex items-center justify-between rounded-xl border border-ink-100 px-3 py-2.5 text-sm hover:bg-ink-50">
+              <Link href={adminHref(`/admin/bookings/${booking.id}`)} className="mt-4 flex items-center justify-between rounded-xl border border-ink-100 px-3 py-2.5 text-sm hover:bg-ink-50">
                 <span>
                   <span className="block font-mono font-semibold text-ink-900">{booking.ref}</span>
                   <span className="block text-xs text-ink-500">{money(booking.total)}</span>
@@ -157,7 +158,7 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
               </p>
             </div>
             {user?.role === "CUSTOMER" && (
-              <Link href={`/admin/customers/${user.id}`} className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:underline">
+              <Link href={adminHref(`/admin/customers/${user.id}`)} className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:underline">
                 Customer profile <ArrowRight className="h-4 w-4" />
               </Link>
             )}

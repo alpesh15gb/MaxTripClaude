@@ -36,6 +36,7 @@ import { Dl, PageHeader, Panel, ProductIcon, StageDots, StatusBadge } from "@/co
 import { cancelBookingAction, closeChangeRequestAction, markIssuedAction, markRefundDoneAction, quoteCancellationAction, recheckSupplierAction, refundAndCloseAction, resendConfirmationAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
 import { cancellationOf } from "@/lib/booking/cancellation";
 import { paidPending } from "@/lib/booking/service";
+import { adminHref } from "@/lib/admin/path";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   await requireAdmin();
@@ -121,7 +122,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
   return (
     <div className="animate-fade-up">
       <PageHeader
-        back={{ href: "/admin/bookings", label: "All bookings" }}
+        back={{ href: adminHref("/admin/bookings"), label: "All bookings" }}
         title={
           <span className="flex flex-wrap items-center gap-3">
             <span className="font-mono">{b.ref}</span>
@@ -389,12 +390,12 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
             {(b.company || b.user) && (
               <div className="mt-4 flex flex-wrap gap-2 text-sm">
                 {b.company && (
-                  <Link href={`/admin/corporates/${b.company.id}`} className="inline-flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 font-medium text-brand-700 hover:bg-brand-100">
+                  <Link href={adminHref(`/admin/corporates/${b.company.id}`)} className="inline-flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 font-medium text-brand-700 hover:bg-brand-100">
                     <Building2 className="h-4 w-4" /> {b.company.name} · {b.company.billingMode.toLowerCase()} billing
                   </Link>
                 )}
                 {b.user && b.user.role === "CUSTOMER" && (
-                  <Link href={`/admin/customers/${b.user.id}`} className="inline-flex items-center gap-2 rounded-xl bg-ink-50 px-3 py-2 font-medium text-ink-700 hover:bg-ink-100">
+                  <Link href={adminHref(`/admin/customers/${b.user.id}`)} className="inline-flex items-center gap-2 rounded-xl bg-ink-50 px-3 py-2 font-medium text-ink-700 hover:bg-ink-100">
                     <UserRound className="h-4 w-4" /> Booked by {b.user.name}
                   </Link>
                 )}
@@ -459,7 +460,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
             sub={journey ? `${journey.device ?? "Unknown device"} · started ${fmtDateTime(journey.startedAt)}` : undefined}
             action={
               journey && (
-                <Link href={`/admin/funnels/${journey.id}`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:text-brand-700">
+                <Link href={adminHref(`/admin/funnels/${journey.id}`)} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:text-brand-700">
                   Full journey <ArrowRight className="h-4 w-4" />
                 </Link>
               )
@@ -501,7 +502,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                     Markup
                     <span className="block text-xs font-normal text-ink-400">
                       {rule ? (
-                        <Link href={`/admin/markups/${rule.id}`} className="text-brand-600 hover:underline">
+                        <Link href={adminHref(`/admin/markups/${rule.id}`)} className="text-brand-600 hover:underline">
                           {rule.name} ({rule.markupType === "PERCENT" ? `${rule.value}%` : money(rule.value)})
                         </Link>
                       ) : b.markup ? (

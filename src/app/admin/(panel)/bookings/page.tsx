@@ -9,6 +9,7 @@ import { marginOf, PRODUCTS, PRODUCT_LABEL, signed, STATUSES } from "@/lib/admin
 import { FilterForm, PillSelect } from "@/components/admin/client";
 import { Empty, hrefWith, PageHeader, Pagination, ProductIcon, StatusBadge, Table, Td, Th, Tr } from "@/components/admin/ui";
 import { buttonClass } from "@/components/ui";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Bookings" };
 
@@ -31,7 +32,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   ]);
   const plain: Record<string, string | undefined> = { ...f };
   const filtered = Object.values(f).some(Boolean);
-  const exportHref = hrefWith("/admin/bookings/export", plain, {});
+  const exportHref = hrefWith(adminHref("/admin/bookings/export"), plain, {});
   const confirmedMargin = (agg._sum.markup ?? 0) + (agg._sum.convenienceFee ?? 0) - (agg._sum.discount ?? 0);
 
   return (
@@ -47,7 +48,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       />
 
       <div className="mb-4 rounded-2xl border border-ink-100 bg-white p-3 shadow-soft">
-        <FilterForm action="/admin/bookings">
+        <FilterForm action={adminHref("/admin/bookings")}>
           <label className="sr-only" htmlFor="bq">
             Search
           </label>
@@ -93,7 +94,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
             Apply filters
           </button>
           {filtered && (
-            <Link href="/admin/bookings" className="inline-flex h-10 items-center gap-1 rounded-full px-3 text-sm font-semibold text-ink-500 hover:bg-ink-100 hover:text-ink-800">
+            <Link href={adminHref("/admin/bookings")} className="inline-flex h-10 items-center gap-1 rounded-full px-3 text-sm font-semibold text-ink-500 hover:bg-ink-100 hover:text-ink-800">
               <X className="h-4 w-4" /> Clear
             </Link>
           )}
@@ -108,7 +109,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
             body={f.q ? `Nothing matches “${f.q}”. Try a booking ref like MT…, a PNR, an email or a 10-digit phone number.` : "Try widening the date range or clearing a filter."}
             action={
               filtered ? (
-                <Link href="/admin/bookings" className={buttonClass("outline", "sm")}>
+                <Link href={adminHref("/admin/bookings")} className={buttonClass("outline", "sm")}>
                   Clear filters
                 </Link>
               ) : undefined
@@ -121,7 +122,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           <ul className="space-y-2.5 md:hidden">
             {rows.map((b) => (
               <li key={b.id}>
-                <Link href={`/admin/bookings/${b.id}`} className="block rounded-2xl border border-ink-100 bg-white p-4 shadow-soft active:bg-ink-50">
+                <Link href={adminHref(`/admin/bookings/${b.id}`)} className="block rounded-2xl border border-ink-100 bg-white p-4 shadow-soft active:bg-ink-50">
                   <div className="flex items-start gap-3">
                     <ProductIcon product={b.product} />
                     <div className="min-w-0 flex-1">
@@ -159,13 +160,13 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
                 return (
                   <Tr key={b.id}>
                     <Td>
-                      <Link href={`/admin/bookings/${b.id}`} className="font-mono text-[13px] font-semibold text-brand-700 hover:underline">
+                      <Link href={adminHref(`/admin/bookings/${b.id}`)} className="font-mono text-[13px] font-semibold text-brand-700 hover:underline">
                         {b.ref}
                       </Link>
                       {b.pnr && <p className="mt-0.5 font-mono text-[11px] text-ink-400">PNR {b.pnr}</p>}
                     </Td>
                     <Td className="max-w-72">
-                      <Link href={`/admin/bookings/${b.id}`} className="flex items-center gap-3">
+                      <Link href={adminHref(`/admin/bookings/${b.id}`)} className="flex items-center gap-3">
                         <ProductIcon product={b.product} />
                         <span className="min-w-0">
                           <span className="block truncate font-semibold text-ink-900">{b.title}</span>
@@ -203,7 +204,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
               })}
             </tbody>
           </Table>
-          <Pagination base="/admin/bookings" sp={plain} page={page} pageSize={PAGE_SIZE} total={total} />
+          <Pagination base={adminHref("/admin/bookings")} sp={plain} page={page} pageSize={PAGE_SIZE} total={total} />
         </>
       )}
     </div>

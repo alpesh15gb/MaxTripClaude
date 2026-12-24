@@ -7,6 +7,7 @@ import { fmtDate, money, timeAgo } from "@/lib/format";
 import { pageOf, sp1, PAGE_SIZE, type SP } from "@/lib/admin/queries";
 import { FilterForm, PillSelect } from "@/components/admin/client";
 import { Empty, PageHeader, Pagination, Table, Td, Th, Tr } from "@/components/admin/ui";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Customers" };
 
@@ -55,7 +56,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
     <div className="animate-fade-up">
       <PageHeader title="Customers" sub={`${total.toLocaleString("en-IN")} B2C customers · ${money(ltv)} lifetime value · ${repeat} repeat bookers`} />
       <div className="mb-4 rounded-2xl border border-ink-100 bg-white p-3 shadow-soft">
-        <FilterForm action="/admin/customers">
+        <FilterForm action={adminHref("/admin/customers")}>
           <input name="q" defaultValue={q} placeholder="Name, email or phone…" aria-label="Search customers" className="h-10 w-full rounded-full border border-ink-200 px-4 text-sm focus:border-brand-400 focus:outline-none focus:ring-4 focus:ring-brand-500/15 sm:w-72" />
           <PillSelect name="sort" defaultValue={sort} aria-label="Sort">
             <option value="recent">Recently booked</option>
@@ -64,7 +65,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
             <option value="new">Newest sign-ups</option>
           </PillSelect>
           {q && (
-            <Link href="/admin/customers" className="inline-flex h-10 items-center gap-1 rounded-full px-3 text-sm font-semibold text-ink-500 hover:bg-ink-100">
+            <Link href={adminHref("/admin/customers")} className="inline-flex h-10 items-center gap-1 rounded-full px-3 text-sm font-semibold text-ink-500 hover:bg-ink-100">
               <X className="h-4 w-4" /> Clear
             </Link>
           )}
@@ -91,7 +92,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
               {pageRows.map((u) => (
                 <Tr key={u.id}>
                   <Td>
-                    <Link href={`/admin/customers/${u.id}`} className="flex items-center gap-3">
+                    <Link href={adminHref(`/admin/customers/${u.id}`)} className="flex items-center gap-3">
                       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">
                         {u.name
                           .split(" ")
@@ -118,7 +119,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
               ))}
             </tbody>
           </Table>
-          <Pagination base="/admin/customers" sp={{ q, sort: sort === "recent" ? undefined : sort }} page={page} pageSize={PAGE_SIZE} total={total} />
+          <Pagination base={adminHref("/admin/customers")} sp={{ q, sort: sort === "recent" ? undefined : sort }} page={page} pageSize={PAGE_SIZE} total={total} />
         </>
       )}
     </div>

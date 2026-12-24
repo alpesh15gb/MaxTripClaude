@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { adminHref } from "@/lib/admin/path";
 import { BRAND } from "@/lib/brand";
 import { addressList, sendMail } from "@/lib/email";
 
@@ -44,12 +45,13 @@ export async function alertDesk(key: string, rawSubject: string, rawLines: strin
     console.error("[alert] could not record alert", (e as Error).message);
   }
   const app = (process.env.APP_URL || "").replace(/\/$/, "");
-  const text = `${subject}\n\n${lines.join("\n")}${app ? `\n\nAdmin: ${app}/admin` : ""}`;
+  const panel = app && app + adminHref("/admin");
+  const text = `${subject}\n\n${lines.join("\n")}${panel ? `\n\nAdmin: ${panel}` : ""}`;
   await Promise.allSettled([
     sendMail(
       addressList(alertRecipient()),
       `[${BRAND.name} alert] ${subject}`,
-      `<div style="font-family:Arial,sans-serif;color:#1c1f33"><p><b>${esc(subject)}</b></p>${lines.map((l) => `<p style="margin:4px 0">${esc(l)}</p>`).join("")}${app ? `<p><a href="${esc(app)}/admin">Open admin</a></p>` : ""}</div>`,
+      `<div style="font-family:Arial,sans-serif;color:#1c1f33"><p><b>${esc(subject)}</b></p>${lines.map((l) => `<p style="margin:4px 0">${esc(l)}</p>`).join("")}${panel ? `<p><a href="${esc(panel)}">Open admin</a></p>` : ""}</div>`,
       text,
     ).then((r) => {
       if (!r.sent) console.warn("[alert] email not sent:", r.reason);

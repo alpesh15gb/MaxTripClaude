@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import { cache } from "react";
 import { db } from "@/lib/db";
 import { deriveKey } from "@/lib/secret";
+import { adminHref } from "@/lib/admin/path";
 
 export type Role = "CUSTOMER" | "ADMIN" | "CORP_ADMIN" | "CORP_APPROVER" | "CORP_TRAVELLER";
 export const CORP_ROLES: Role[] = ["CORP_ADMIN", "CORP_APPROVER", "CORP_TRAVELLER"];
@@ -78,7 +79,7 @@ export const currentUser = cache(async () => {
 
 export async function requireAdmin() {
   const u = await currentUser();
-  if (!u || u.role !== "ADMIN") redirect("/admin/login");
+  if (!u || u.role !== "ADMIN") redirect(adminHref("/admin/login"));
   return u;
 }
 
@@ -140,7 +141,7 @@ export const adminTwoStepOn = () => (process.env.ADMIN_2FA || "required").toLowe
 export async function startTwoStep(u: { id: string; credentialsVersion: number }, stage: "code" | "setup") {
   // Signed with its own key: this cookie only proves the password, so it must never pass as a session.
   const token = await new SignJWT({ uid: u.id, cv: u.credentialsVersion, stage, k: "2step" }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("10m").sign(deriveKey("two-step"));
-  (await cookies()).set(TWO_STEP_COOKIE, token, { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/admin", maxAge: 600 });
+  (await cookies()).set(TWO_STEP_COOKIE, token, { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: adminHref("/admin"), maxAge: 600 });
 }
 
 export async function readTwoStep(): Promise<{ uid: string; cv: number; stage: "code" | "setup" } | null> {
@@ -156,5 +157,5 @@ export async function readTwoStep(): Promise<{ uid: string; cv: number; stage: "
 }
 
 export async function endTwoStep() {
-  (await cookies()).delete({ name: TWO_STEP_COOKIE, path: "/admin" });
+  (await cookies()).delete({ name: TWO_STEP_COOKIE, path: adminHref("/admin") });
 }

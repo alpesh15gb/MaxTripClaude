@@ -10,6 +10,7 @@ import { pct, PRODUCTS, PRODUCT_LABEL, STAGES, STAGE_LABEL } from "@/lib/admin/c
 import { FunnelChart } from "@/components/admin/charts";
 import { CopyButton, FilterForm, PillSelect } from "@/components/admin/client";
 import { Empty, Kpi, PageHeader, Pagination, Panel, ProductIcon, StageDots, Table, Td, Th, Tr } from "@/components/admin/ui";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Abandoned carts & funnels" };
 
@@ -61,7 +62,7 @@ export default async function FunnelsPage({ searchParams }: { searchParams: Prom
       </div>
 
       <div className="mt-5 rounded-2xl border border-ink-100 bg-white p-3 shadow-soft">
-        <FilterForm action="/admin/funnels">
+        <FilterForm action={adminHref("/admin/funnels")}>
           <PillSelect name="range" defaultValue={String(days)} active={days !== 30} aria-label="Period">
             <option value="1">Today</option>
             <option value="7">Last 7 days</option>
@@ -90,7 +91,7 @@ export default async function FunnelsPage({ searchParams }: { searchParams: Prom
             <option value="no">Anonymous only</option>
           </PillSelect>
           {filtered && (
-            <Link href="/admin/funnels" className="inline-flex h-10 items-center gap-1 rounded-full px-3 text-sm font-semibold text-ink-500 hover:bg-ink-100 hover:text-ink-800">
+            <Link href={adminHref("/admin/funnels")} className="inline-flex h-10 items-center gap-1 rounded-full px-3 text-sm font-semibold text-ink-500 hover:bg-ink-100 hover:text-ink-800">
               <X className="h-4 w-4" /> Clear
             </Link>
           )}
@@ -117,7 +118,7 @@ export default async function FunnelsPage({ searchParams }: { searchParams: Prom
           <ul className="space-y-2.5 md:hidden">
             {rows.map((s) => (
               <li key={s.id} className="rounded-2xl border border-ink-100 bg-white p-4 shadow-soft">
-                <Link href={`/admin/funnels/${s.id}`} className="flex items-start gap-3">
+                <Link href={adminHref(`/admin/funnels/${s.id}`)} className="flex items-start gap-3">
                   <ProductIcon product={s.product} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-ink-900">{s.name ?? s.email ?? "Anonymous visitor"}</p>
@@ -191,7 +192,7 @@ export default async function FunnelsPage({ searchParams }: { searchParams: Prom
                     </Td>
                     <Td right>
                       <span className="inline-flex items-center gap-2">
-                        <Link href={`/admin/funnels/${s.id}`} className="inline-flex h-9 items-center whitespace-nowrap rounded-xl px-2.5 text-xs font-semibold text-brand-700 hover:bg-brand-50">
+                        <Link href={adminHref(`/admin/funnels/${s.id}`)} className="inline-flex h-9 items-center whitespace-nowrap rounded-xl px-2.5 text-xs font-semibold text-brand-700 hover:bg-brand-50">
                           View journey
                         </Link>
                         <CopyButton text={recoveryMessage(s, settings["brand.supportPhone"])} label="Copy message" toastText="Recovery message copied — paste it into WhatsApp or email" />
@@ -202,7 +203,7 @@ export default async function FunnelsPage({ searchParams }: { searchParams: Prom
               })}
             </tbody>
           </Table>
-          <Pagination base="/admin/funnels" sp={plain} page={page} pageSize={PAGE_SIZE} total={total} />
+          <Pagination base={adminHref("/admin/funnels")} sp={plain} page={page} pageSize={PAGE_SIZE} total={total} />
         </>
       )}
     </div>

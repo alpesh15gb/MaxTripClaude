@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/admin/ui";
 import { RuleForm } from "@/components/admin/markup-forms";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "New markup rule" };
 
@@ -12,7 +13,7 @@ export default async function NewRule({ searchParams }: { searchParams: Promise<
   const product = ["FLIGHT", "HOTEL", "CAB", "INSURANCE"].includes(sp.product ?? "") ? sp.product! : "FLIGHT";
   return (
     <div className="animate-fade-up">
-      <PageHeader back={{ href: "/admin/markups", label: "Margins & markups" }} title="New markup rule" sub="Rules apply to new searches immediately." />
+      <PageHeader back={{ href: adminHref("/admin/markups"), label: "Margins & markups" }} title="New markup rule" sub="Rules apply to new searches immediately." />
       <RuleForm
         companies={companies}
         initial={{ name: "", product, channel: "ALL", companyId: "", airline: "", origin: "", destination: "", cabin: "", domestic: "ANY", city: "", minStars: "", markupType: "PERCENT", value: "", minAmount: "", maxAmount: "", priority: "0", active: true }}

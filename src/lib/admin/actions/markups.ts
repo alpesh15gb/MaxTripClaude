@@ -9,6 +9,7 @@ import { isDomestic } from "@/lib/providers/mock/data";
 import { audit, saveSettings } from "../audit";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 import { FEE_KEYS } from "../constants";
+import { adminHref } from "@/lib/admin/path";
 
 export type FormState = { ok?: boolean; message?: string; errors?: Record<string, string> } | null;
 type R = { ok: boolean; message?: string } | null;
@@ -104,7 +105,7 @@ export async function saveRuleAction(_p: FormState, fd: FormData): Promise<FormS
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
-  redirect("/admin/markups?saved=1");
+  redirect(adminHref("/admin/markups?saved=1"));
 }
 
 export async function toggleRuleAction(_p: R, fd: FormData): Promise<R> {
@@ -136,7 +137,7 @@ export async function deleteRuleAction(_p: R, fd: FormData): Promise<R> {
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
-  redirect("/admin/markups");
+  redirect(adminHref("/admin/markups"));
 }
 
 export async function saveFeesAction(_p: FormState, fd: FormData): Promise<FormState> {

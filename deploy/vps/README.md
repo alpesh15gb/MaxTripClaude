@@ -92,6 +92,12 @@ the key, `/opt/maxtravel-v2/secrets/data-key`, and records stored earlier are en
   `RAZORPAY_KEY_SECRET=...`), then run `build` again. They win over the old app's values. Keep the
   file root-only: `sudo chmod 600 /opt/maxtravel-v2/secrets/extra.env`.
   `APP_URL` is `https://maxtravel.in`. The new app gets a new sign-in secret.
+- **Admin at your own address.** Bots try `/admin` on every site. To move the panel, put
+  `ADMIN_PATH=/your-word` in `extra.env` (small letters, numbers and hyphens, and not a page the site already
+  has) and run `build`. `/admin` then says "page not found". Don't write the address in this repository, which
+  is public. It only cuts down the noise: the password and the phone code are what protect the panel.
+  `admin-check` shows the address in use. To go back to `/admin`, delete the line and build again, or run
+  `previous` straight after the build that moved it.
 - **Which TripJack server, and Razorpay test or live.** The new app uses the same environment as the
   old keys. `check` shows what it found, for example "TripJack test server" or "Razorpay in test mode".
   If the old settings don't say which TripJack server, it uses the test server and tells you; add

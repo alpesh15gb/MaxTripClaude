@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { fmtDate, money } from "@/lib/format";
 import { marginOf, PRODUCT_LABEL, signed, STAGE_LABEL } from "@/lib/admin/constants";
 import { Dl, Kpi, PageHeader, Panel, ProductIcon, StageDots, StatusBadge, Table, Td, Th, Tr } from "@/components/admin/ui";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Customer" };
 
@@ -25,7 +26,7 @@ export default async function CustomerDetail({ params }: { params: Promise<{ id:
 
   return (
     <div className="animate-fade-up">
-      <PageHeader back={{ href: "/admin/customers", label: "Customers" }} title={u.name} sub={`Customer since ${fmtDate(u.createdAt, { day: "numeric", month: "long", year: "numeric" })}`} />
+      <PageHeader back={{ href: adminHref("/admin/customers"), label: "Customers" }} title={u.name} sub={`Customer since ${fmtDate(u.createdAt, { day: "numeric", month: "long", year: "numeric" })}`} />
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Kpi label="Lifetime value" value={money(ltv)} sub={`${confirmed.length} confirmed`} />
         <Kpi label="Margin earned" value={signed(margin)} />
@@ -51,7 +52,7 @@ export default async function CustomerDetail({ params }: { params: Promise<{ id:
                 {bookings.map((b) => (
                   <Tr key={b.id}>
                     <Td>
-                      <Link href={`/admin/bookings/${b.id}`} className="flex items-center gap-3">
+                      <Link href={adminHref(`/admin/bookings/${b.id}`)} className="flex items-center gap-3">
                         <ProductIcon product={b.product} />
                         <span className="min-w-0">
                           <span className="block truncate font-semibold text-ink-900">{b.title}</span>
@@ -104,7 +105,7 @@ export default async function CustomerDetail({ params }: { params: Promise<{ id:
               <ul className="-mx-2 space-y-1">
                 {journeys.map((j) => (
                   <li key={j.id}>
-                    <Link href={`/admin/funnels/${j.id}`} className="block rounded-xl px-2 py-2 hover:bg-ink-50">
+                    <Link href={adminHref(`/admin/funnels/${j.id}`)} className="block rounded-xl px-2 py-2 hover:bg-ink-50">
                       <span className="block truncate text-sm font-semibold text-ink-900">{j.itemLabel ?? j.searchLabel ?? PRODUCT_LABEL[j.product]}</span>
                       <span className="mt-1 flex items-center gap-2 text-xs text-ink-500">
                         <StageDots stage={j.stage} /> {STAGE_LABEL[j.stage]}

@@ -3,7 +3,7 @@
 Travel booking platform for MaxTravel: a customer website, an admin panel and a corporate portal in one Next.js app.
 
 - **Customer site** (`/`): flights (one way and round trip), hotels, cabs and travel insurance, with checkout, promo codes, GST details, payment, booking page, invoice and "My trips".
-- **Admin panel** (`/admin`): dashboard, all bookings (filters, CSV export, cancel and refund, retry supplier, resend confirmation), abandoned carts and funnels (where each shopper left off, with a copy-ready recovery message), promo codes, markup rules with a price tester, convenience fees and GST, customers, corporate accounts (approve sign-ups, wallet top-ups, credit limits), settings.
+- **Admin panel** (`/admin`, or the address set in `ADMIN_PATH`): dashboard, all bookings (filters, CSV export, cancel and refund, retry supplier, resend confirmation), abandoned carts and funnels (where each shopper left off, with a copy-ready recovery message), promo codes, markup rules with a price tester, convenience fees and GST, customers, corporate accounts (approve sign-ups, wallet top-ups, credit limits), settings.
 - **Corporate portal** (`/corporate`): company sign-up, travel policy, employees (single and bulk import), approvals, bookings on behalf of employees, wallet or credit billing, reports with CSV export.
 
 Suppliers: **TripJack** for flights, hotels, cabs and **TripSafe** travel insurance, all on one API key, and **Razorpay** for payments. Everything also runs in a built-in **sandbox mode** with realistic data, so the whole app works before API keys arrive.

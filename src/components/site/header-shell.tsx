@@ -15,6 +15,8 @@ export interface HeaderUser {
   email: string;
   role: string;
   corporate: boolean;
+  /** Only filled in for admins, so the panel's address never reaches anyone else. */
+  adminHref?: string;
   companyName: string | null;
 }
 

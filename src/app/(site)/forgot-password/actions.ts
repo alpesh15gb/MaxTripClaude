@@ -1,5 +1,6 @@
 "use server";
 import { redirect } from "next/navigation";
+import { adminHref } from "@/lib/admin/path";
 import { createSession } from "@/lib/auth";
 import { requestPasswordReset, resetPassword } from "@/lib/password-reset";
 
@@ -22,5 +23,5 @@ export async function resetPasswordAction(_prev: ResetState, fd: FormData): Prom
     await createSession(r.user);
     redirect("/trips");
   }
-  redirect(r.user.role === "ADMIN" ? "/admin/login" : r.user.role.startsWith("CORP") ? "/corporate/login?reset=1" : "/login?reset=1");
+  redirect(r.user.role === "ADMIN" ? adminHref("/admin/login") : r.user.role.startsWith("CORP") ? "/corporate/login?reset=1" : "/login?reset=1");
 }

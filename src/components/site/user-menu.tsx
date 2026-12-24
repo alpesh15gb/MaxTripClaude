@@ -76,7 +76,7 @@ export function UserMenu({ user, dark }: { user: HeaderUser | null; dark: boolea
           <MenuLink href="/trips" icon={<Luggage className="h-4 w-4" />}>My trips</MenuLink>
           <MenuLink href="/account" icon={<UserRound className="h-4 w-4" />}>Account</MenuLink>
           {user.corporate && <MenuLink href="/corporate" icon={<Briefcase className="h-4 w-4" />}>Corporate portal</MenuLink>}
-          {user.role === "ADMIN" && <MenuLink href="/admin" icon={<LayoutDashboard className="h-4 w-4" />}>Admin panel</MenuLink>}
+          {user.adminHref && <MenuLink href={user.adminHref} icon={<LayoutDashboard className="h-4 w-4" />}>Admin panel</MenuLink>}
           <div className="my-1 h-px bg-ink-100" />
           <form action={logoutAction}>
             <input type="hidden" name="next" value="/" />

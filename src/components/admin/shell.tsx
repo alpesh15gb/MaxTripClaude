@@ -19,6 +19,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { useAdminHref } from "@/components/admin/admin-path";
 import { Logo } from "@/components/logo";
 import { cn } from "@/lib/format";
 import { logoutAction } from "@/app/actions/auth";
@@ -33,46 +34,50 @@ interface Counts {
 
 type NavItem = { href: string; label: string; icon: typeof LayoutDashboard; count?: number; tone?: "accent" | "rose" | "amber"; hint?: string };
 
-function navGroups(c: Counts): { title: string; items: NavItem[] }[] {
+function navGroups(c: Counts, adminHref: (path: string) => string): { title: string; items: NavItem[] }[] {
   return [
     {
       title: "Overview",
       items: [
-        { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
-        { href: "/admin/bookings", label: "Bookings", icon: Ticket, count: c.attention, tone: "rose", hint: "need attention" },
-        { href: "/admin/enquiries", label: "Enquiries", icon: Inbox, count: c.newEnquiries, tone: "accent", hint: "new" },
-        { href: "/admin/funnels", label: "Abandoned carts", icon: ShoppingCart, count: c.abandonedToday, tone: "accent", hint: "abandoned today" },
+        { href: adminHref("/admin"), label: "Dashboard", icon: LayoutDashboard },
+        { href: adminHref("/admin/bookings"), label: "Bookings", icon: Ticket, count: c.attention, tone: "rose", hint: "need attention" },
+        { href: adminHref("/admin/enquiries"), label: "Enquiries", icon: Inbox, count: c.newEnquiries, tone: "accent", hint: "new" },
+        { href: adminHref("/admin/funnels"), label: "Abandoned carts", icon: ShoppingCart, count: c.abandonedToday, tone: "accent", hint: "abandoned today" },
       ],
     },
     {
       title: "Revenue",
       items: [
-        { href: "/admin/promos", label: "Promo codes", icon: BadgePercent },
-        { href: "/admin/markups", label: "Margins & markups", icon: SlidersHorizontal },
-        { href: "/admin/insurance", label: "Insurance rates", icon: ShieldCheck },
+        { href: adminHref("/admin/promos"), label: "Promo codes", icon: BadgePercent },
+        { href: adminHref("/admin/markups"), label: "Margins & markups", icon: SlidersHorizontal },
+        { href: adminHref("/admin/insurance"), label: "Insurance rates", icon: ShieldCheck },
       ],
     },
     {
       title: "Accounts",
       items: [
-        { href: "/admin/customers", label: "Customers", icon: Users },
-        { href: "/admin/corporates", label: "Corporates", icon: Building2, count: c.pendingCompanies, tone: "amber", hint: "pending approval" },
+        { href: adminHref("/admin/customers"), label: "Customers", icon: Users },
+        { href: adminHref("/admin/corporates"), label: "Corporates", icon: Building2, count: c.pendingCompanies, tone: "amber", hint: "pending approval" },
       ],
     },
-    { title: "System", items: [{ href: "/admin/settings", label: "Settings", icon: Settings }] },
+    { title: "System", items: [{ href: adminHref("/admin/settings"), label: "Settings", icon: Settings }] },
   ];
 }
 
 function Sidebar({ counts, onNavigate }: { counts: Counts; onNavigate?: () => void }) {
   const path = usePathname();
-  const active = (href: string) => (href === "/admin" ? path === "/admin" : path === href || path.startsWith(href + "/"));
+  const adminHref = useAdminHref();
+  const home = adminHref("/admin");
+  // While the server draws the page, the address can still be the one the middleware passed on.
+  const here = path === "/admin" || path.startsWith("/admin/") ? adminHref(path) : path;
+  const active = (href: string) => (href === home ? here === home : here === href || here.startsWith(href + "/"));
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-16 items-center px-5">
-        <Logo light suffix="Admin" href="/admin" />
+        <Logo light suffix="Admin" href={adminHref("/admin")} />
       </div>
       <nav className="scrollbar-none flex-1 overflow-y-auto px-3 pb-6 pt-2" aria-label="Admin">
-        {navGroups(counts).map((g) => (
+        {navGroups(counts, adminHref).map((g) => (
           <div key={g.title} className="mt-5 first:mt-2">
             <p className="px-3 pb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-ink-500">{g.title}</p>
             <ul className="space-y-0.5">
@@ -122,6 +127,7 @@ function Sidebar({ counts, onNavigate }: { counts: Counts; onNavigate?: () => vo
 
 export function AdminShell({ user, counts, children }: { user: { name: string; email: string }; counts: Counts; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const adminHref = useAdminHref();
   const path = usePathname();
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
@@ -163,7 +169,7 @@ export function AdminShell({ user, counts, children }: { user: { name: string; e
             <button onClick={() => setOpen(true)} className="grid h-11 w-11 place-items-center rounded-xl text-ink-600 hover:bg-ink-100 lg:hidden" aria-label="Open menu">
               <Menu className="h-5 w-5" />
             </button>
-            <form action="/admin/bookings" method="get" role="search" className="relative max-w-xl flex-1">
+            <form action={adminHref("/admin/bookings")} method="get" role="search" className="relative max-w-xl flex-1">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
               <label htmlFor="admin-q" className="sr-only">
                 Search bookings
@@ -191,14 +197,14 @@ export function AdminShell({ user, counts, children }: { user: { name: string; e
                   <p className="truncate text-xs text-ink-500">{user.email}</p>
                 </div>
                 <div className="my-1 h-px bg-ink-100" />
-                <Link href="/admin/settings" className="flex h-10 items-center gap-2.5 rounded-xl px-3 text-sm text-ink-700 hover:bg-ink-50">
+                <Link href={adminHref("/admin/settings")} className="flex h-10 items-center gap-2.5 rounded-xl px-3 text-sm text-ink-700 hover:bg-ink-50">
                   <Settings className="h-4 w-4 text-ink-400" /> Settings
                 </Link>
                 <Link href="/" className="flex h-10 items-center gap-2.5 rounded-xl px-3 text-sm text-ink-700 hover:bg-ink-50">
                   <Search className="h-4 w-4 text-ink-400" /> View customer site
                 </Link>
                 <form action={logoutAction}>
-                  <input type="hidden" name="next" value="/admin/login" />
+                  <input type="hidden" name="next" value={adminHref("/admin/login")} />
                   <button type="submit" className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-rose-600 hover:bg-rose-50">
                     <LogOut className="h-4 w-4" /> Log out
                   </button>

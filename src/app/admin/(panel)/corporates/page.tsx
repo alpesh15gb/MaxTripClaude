@@ -7,6 +7,7 @@ import { sp1, type SP } from "@/lib/admin/queries";
 import { FilterForm, PillSelect } from "@/components/admin/client";
 import { Empty, PageHeader, Progress, Table, Td, Th, Tr } from "@/components/admin/ui";
 import { Badge } from "@/components/ui";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Corporates" };
 
@@ -32,7 +33,7 @@ export default async function CorporatesPage({ searchParams }: { searchParams: P
     <div className="animate-fade-up">
       <PageHeader title="Corporates" sub={`${companies.length} companies${pending ? ` · ${pending} waiting for approval` : ""}`} />
       <div className="mb-4 rounded-2xl border border-ink-100 bg-white p-3 shadow-soft">
-        <FilterForm action="/admin/corporates">
+        <FilterForm action={adminHref("/admin/corporates")}>
           <PillSelect name="status" defaultValue={status ?? ""} active={!!status} aria-label="Status">
             <option value="">All statuses</option>
             <option value="PENDING">Pending approval</option>
@@ -64,7 +65,7 @@ export default async function CorporatesPage({ searchParams }: { searchParams: P
               return (
                 <Tr key={c.id} className={cn(c.status === "PENDING" && "bg-amber-50/40")}>
                   <Td>
-                    <Link href={`/admin/corporates/${c.id}`} className="flex items-center gap-3">
+                    <Link href={adminHref(`/admin/corporates/${c.id}`)} className="flex items-center gap-3">
                       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-sm font-bold text-white">{c.name.slice(0, 1)}</span>
                       <span className="min-w-0">
                         <span className="block truncate font-semibold text-ink-900 hover:text-brand-700">{c.name}</span>

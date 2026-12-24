@@ -21,8 +21,6 @@ const nextConfig: NextConfig = {
   images: { remotePatterns: [] },
   headers: async () => [
     { source: "/:path*", headers: securityHeaders },
-    // Kept out of search engines here rather than in robots.txt, which would tell everyone the address.
-    { source: "/admin/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
   ],
 };
 export default nextConfig;

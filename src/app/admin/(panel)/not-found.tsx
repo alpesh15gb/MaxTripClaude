@@ -1,5 +1,6 @@
 import { SearchX } from "lucide-react";
 import { LinkButton } from "@/components/ui";
+import { adminHref } from "@/lib/admin/path";
 
 export default function NotFound() {
   return (
@@ -9,7 +10,7 @@ export default function NotFound() {
       </span>
       <h1 className="mt-4 text-lg font-bold text-ink-900">We couldn&apos;t find that</h1>
       <p className="mt-1 text-sm text-ink-500">It may have been deleted, or the link is wrong.</p>
-      <LinkButton href="/admin" className="mt-5">
+      <LinkButton href={adminHref("/admin")} className="mt-5">
         Back to dashboard
       </LinkButton>
     </div>

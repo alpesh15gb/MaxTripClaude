@@ -237,7 +237,7 @@ TUNING_KEYS = ("SEARCH_BACKGROUND", "SEARCH_BACKGROUND_PER_DAY", "SEARCH_PERSIST
                "SEARCH_WARM_ROUTES", "SEARCH_WARM_DAYS", "SEARCH_CALENDAR_FILL", "FLIGHT_INSURANCE", "ENQUIRY_NOTIFY_EMAIL",
                "ALERT_EMAIL", "ALERT_WEBHOOK_URL", "WALLET_ALERT_BELOW", "TRIPJACK_BALANCE_PATH", "JOBS", "JOBS_EVERY_SECONDS",
                "SELLER_LEGAL_NAME", "SELLER_GSTIN", "SELLER_PAN", "SELLER_CIN", "GRIEVANCE_OFFICER", "GRIEVANCE_EMAIL",
-               "SEARCH_LIMIT_PER_MIN", "ADMIN_2FA", "GA_MEASUREMENT_ID", "GOOGLE_SITE_VERIFICATION", "GOOGLE_BUSINESS_URL",
+               "SEARCH_LIMIT_PER_MIN", "ADMIN_2FA", "ADMIN_PATH", "GA_MEASUREMENT_ID", "GOOGLE_SITE_VERIFICATION", "GOOGLE_BUSINESS_URL",
                "CHATWOOT_URL", "CHATWOOT_WEBSITE_TOKEN",
                "SMS_PROVIDER", "MSG91_AUTH_KEY", "MSG91_SENDER_ID", "MSG91_OTP_TEMPLATE_ID", "MSG91_BOOKING_TEMPLATE_ID",
                "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_BOOKING_TEMPLATE", "WHATSAPP_TEMPLATE_LANG", "OTP_LOGIN", "LEGAL_PAGES_APPROVED", "AIRLINE_LOGO_URL", "KEYS_ENCRYPTION_KEY")
@@ -820,7 +820,37 @@ verify_others() {
 # ---------------------------------------------------------------------------------------------------------
 health_paths() {
   local d; d="$(date -u -d '+14 days' +%Y-%m-%d)"
-  printf '%s\n' "/" "/api/health" "/flights?from=DEL&to=BOM&date=$d" "/hotels" "/cabs" "/insurance" "/login" "/admin/login" "/corporate/login"
+  printf '%s\n' "/" "/api/health" "/flights?from=DEL&to=BOM&date=$d" "/hotels" "/cabs" "/insurance" "/login" "${1:-/admin}/login" "/corporate/login"
+}
+
+# ---------------- The admin panel's address ----------------
+# ADMIN_PATH in extra.env moves the panel from /admin to an address of your own. Prints that address, or /admin.
+admin_wanted() {
+  local v; v="$(extra_get ADMIN_PATH | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  while [[ "$v" == /* ]]; do v="${v#/}"; done
+  while [[ "$v" == */ ]]; do v="${v%/}"; done
+  printf '/%s' "${v:-admin}"
+}
+# Asked before a build, so a value the app would ignore is noticed while nothing has changed yet.
+admin_path_ok() {
+  local v; v="$(admin_wanted)"; v="${v#/}"
+  [[ "$v" =~ ^[a-z0-9][a-z0-9-]{1,63}$ ]] || return 1
+  # The same list as src/lib/admin/path.ts: addresses the site already uses.
+  case "$v" in
+    about|account|airline-logo|api|booking|brand|cabs|chat-config|checkout|contact|corporate|destination-photo|fees|flights|forgot-password|hotels|insurance|login|pay|pricing|privacy|refund-policy|reset-password|shipping-policy|signup|terms|tours|trips|visa) return 1 ;;
+  esac
+}
+# Where the version answering on this port has its panel. Asked rather than assumed: an earlier version doesn't
+# know ADMIN_PATH and stays at /admin, and a changed extra.env only counts after the next build.
+admin_base_on() {
+  local port="$1" p ours
+  # The running app's own setting first: extra.env may have changed since it was built.
+  ours="$(docker exec "${PROJECT}-app-1" printenv ADMIN_PATH 2>/dev/null | tr -d '/[:space:]' || true)"
+  for p in "${ours:+/$ours}" "$(admin_wanted)" /admin; do
+    [[ -n "$p" ]] || continue
+    if [[ "$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 60 "http://127.0.0.1:$port$p/login" || true)" == 200 ]]; then printf '%s' "$p"; return 0; fi
+  done
+  printf '/admin'
 }
 wait_http() {
   local url="$1"
@@ -833,9 +863,10 @@ wait_http() {
 health_check() {
   local port="$1" p code fails=0
   while IFS= read -r p; do
-    code="$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 90 "http://127.0.0.1:$port$p" || echo 000)"
+    # Asked the way nginx asks: over https, which the app builds its own addresses from.
+    code="$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 90 -H 'X-Forwarded-Proto: https' "http://127.0.0.1:$port$p" || echo 000)"
     if [[ "$code" == 200 ]]; then ok "$p -> 200"; else bad "$p -> $code"; fails=$((fails + 1)); fi
-  done < <(health_paths)
+  done < <(health_paths "$(admin_base_on "$port")")
   [[ $fails -eq 0 ]]
 }
 site_fetch() {  # site_fetch OUTFILE [PATH] -> prints http code for https://DOMAIN/PATH through nginx on this server
@@ -949,6 +980,7 @@ cmd_build() {
   discover
   script_is_current
   env_preview
+  admin_path_ok || die "ADMIN_PATH in $SECRETS/extra.env can't be used. Use one word of small letters, numbers and hyphens that isn't a page of the site already, for example ADMIN_PATH=/my-desk. Nothing was changed."
   local blockers_ok=1 b
   for b in "${BLOCKERS[@]}"; do
     case "$b" in "no nginx file"*|"more than one nginx"*) warn "$b (needed for cutover, not for build)" ;; *) bad "$b"; blockers_ok=0 ;; esac
@@ -1181,6 +1213,15 @@ EOF
     : >"$STATE_DIR/data-key-noted"
   fi
   say ""
+  local panel; panel="$(admin_base_on "$NEW_PORT")"
+  if [[ "$panel" != "$(admin_wanted)" ]]; then
+    warn "the admin panel is still at $panel: this version of the code doesn't know the ADMIN_PATH setting"
+  elif [[ "$panel" != /admin ]]; then
+    ok "admin sign-in: https://$DOMAIN$panel/login (the old /admin address says page not found)"
+    if [[ "$LIVE" == new && "$(site_fetch "$TMPD/panel" "$panel/login")" != 200 ]]; then
+      warn "that address doesn't answer through nginx yet. To have /admin back, run: sudo bash $0 previous"
+    fi
+  fi
   if [[ "$LIVE" == new ]]; then
     say "${B}$DOMAIN now runs this new version.${N} The previous one ($PREV_IMAGE) is kept."
   else
@@ -1749,10 +1790,11 @@ cmd_clear_demo() {
 # ---------------- New admin password ----------------
 # The address where the new app's admin sign-in can be reached right now, or nothing.
 admin_login_url() {
-  if [[ "${LIVE:-old}" == new ]]; then printf 'https://%s/admin/login' "$DOMAIN"
+  local p; p="$(admin_base_on "$NEW_PORT")"
+  if [[ "${LIVE:-old}" == new ]]; then printf 'https://%s%s/login' "$DOMAIN" "$p"
   elif [[ "${STAGED:-0}" == 1 && -n "${STAGE_HOST:-}" ]]; then
     local s=http; [[ -f /etc/letsencrypt/live/maxtravel-v2-stage/fullchain.pem ]] && s=https
-    printf '%s://%s/admin/login' "$s" "$STAGE_HOST"
+    printf '%s://%s%s/login' "$s" "$STAGE_HOST" "$p"
   fi
 }
 

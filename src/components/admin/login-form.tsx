@@ -1,6 +1,7 @@
 "use client";
 import { useActionState, useState } from "react";
 import { Eye, EyeOff, KeyRound, Lock, Mail, Smartphone } from "lucide-react";
+import { useAdminHref } from "@/components/admin/admin-path";
 import { Alert, Field, inputClass } from "@/components/ui";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { adminCodeAction, adminLoginAction, type LoginState } from "@/lib/admin/actions/auth";
@@ -55,13 +56,14 @@ export function LoginForm({ next }: { next: string }) {
 
 function CodeForm({ first, next }: { first: Exclude<LoginState, null>; next: string }) {
   const [state, action] = useActionState<LoginState, FormData>(adminCodeAction, first);
+  const adminHref = useAdminHref();
   const s = state ?? first;
   const setup = s.step === "setup" ? s : first.step === "setup" ? first : null;
   if (!s.step && s.error) {
     return (
       <div className="mt-8 space-y-4">
         <Alert tone="error">{s.error}</Alert>
-        <a href="/admin/login" className="text-sm font-semibold text-brand-600 hover:underline">Sign in again</a>
+        <a href={adminHref("/admin/login")} className="text-sm font-semibold text-brand-600 hover:underline">Sign in again</a>
       </div>
     );
   }

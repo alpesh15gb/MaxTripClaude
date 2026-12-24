@@ -9,6 +9,7 @@ import { ENQUIRY_STATUSES, ENQUIRY_STATUS_LABEL, type EnquiryStatus } from "@/li
 import { FilterForm, PillSelect } from "@/components/admin/client";
 import { Empty, PageHeader, Pagination, Table, Td, Th, Tr } from "@/components/admin/ui";
 import { EnquiryBadge } from "@/components/admin/enquiry-badge";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Enquiries" };
 
@@ -36,7 +37,7 @@ export default async function EnquiriesPage({ searchParams }: { searchParams: Pr
     <div className="animate-fade-up">
       <PageHeader title="Enquiries" sub={`Tour package and visa requests from the website · ${c.NEW ?? 0} new, ${(c.CONTACTED ?? 0) + (c.QUOTED ?? 0)} in progress`} />
       <div className="mb-4 rounded-2xl border border-ink-100 bg-white p-3 shadow-soft">
-        <FilterForm action="/admin/enquiries">
+        <FilterForm action={adminHref("/admin/enquiries")}>
           <input name="q" defaultValue={q} placeholder="Name, phone, email, place or reference…" aria-label="Search enquiries" className="h-10 w-full rounded-full border border-ink-200 px-4 text-sm focus:border-brand-400 focus:outline-none focus:ring-4 focus:ring-brand-500/15 sm:w-80" />
           <PillSelect name="kind" defaultValue={kind ?? ""} aria-label="Type">
             <option value="">Tours and visas</option>
@@ -53,7 +54,7 @@ export default async function EnquiriesPage({ searchParams }: { searchParams: Pr
             <option value="ALL">All</option>
           </PillSelect>
           {(q || kind || sp1(sp, "status")) && (
-            <Link href="/admin/enquiries" className="inline-flex h-10 items-center gap-1 rounded-full px-3 text-sm font-semibold text-ink-500 hover:bg-ink-100">
+            <Link href={adminHref("/admin/enquiries")} className="inline-flex h-10 items-center gap-1 rounded-full px-3 text-sm font-semibold text-ink-500 hover:bg-ink-100">
               <X className="h-4 w-4" /> Clear
             </Link>
           )}
@@ -79,7 +80,7 @@ export default async function EnquiriesPage({ searchParams }: { searchParams: Pr
               {rows.map((e) => (
                 <Tr key={e.id}>
                   <Td>
-                    <Link href={`/admin/enquiries/${e.id}`} className="flex items-center gap-3">
+                    <Link href={adminHref(`/admin/enquiries/${e.id}`)} className="flex items-center gap-3">
                       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">
                         {e.kind === "VISA" ? <Stamp className="h-4 w-4" /> : <TreePalm className="h-4 w-4" />}
                       </span>
@@ -106,7 +107,7 @@ export default async function EnquiriesPage({ searchParams }: { searchParams: Pr
               ))}
             </tbody>
           </Table>
-          <Pagination base="/admin/enquiries" sp={params} page={page} pageSize={PAGE_SIZE} total={total} />
+          <Pagination base={adminHref("/admin/enquiries")} sp={params} page={page} pageSize={PAGE_SIZE} total={total} />
         </>
       )}
     </div>

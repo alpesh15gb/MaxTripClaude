@@ -8,6 +8,7 @@ import { deletePromoAction, togglePromoAction } from "@/lib/admin/actions/promos
 import { ActionForm, ConfirmAction } from "@/components/admin/client";
 import { Empty, PageHeader, Progress, ProductIcon, Table, Td, Th, Tr } from "@/components/admin/ui";
 import { Alert, Badge, LinkButton } from "@/components/ui";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Promo codes" };
 
@@ -32,7 +33,7 @@ export default async function PromosPage({ searchParams }: { searchParams: Promi
         title="Promo codes"
         sub={`${promos.length} codes · ${live} live right now`}
         actions={
-          <LinkButton href="/admin/promos/new" size="sm">
+          <LinkButton href={adminHref("/admin/promos/new")} size="sm">
             <Plus className="h-4 w-4" /> New promo code
           </LinkButton>
         }
@@ -44,7 +45,7 @@ export default async function PromosPage({ searchParams }: { searchParams: Promi
       )}
       {promos.length === 0 ? (
         <div className="rounded-2xl border border-ink-100 bg-white shadow-soft">
-          <Empty icon={<BadgePercent className="h-6 w-6" />} title="No promo codes yet" body="Create a code to offer discounts at checkout." action={<LinkButton href="/admin/promos/new" size="sm">New promo code</LinkButton>} />
+          <Empty icon={<BadgePercent className="h-6 w-6" />} title="No promo codes yet" body="Create a code to offer discounts at checkout." action={<LinkButton href={adminHref("/admin/promos/new")} size="sm">New promo code</LinkButton>} />
         </div>
       ) : (
         <Table minWidth={1100}>
@@ -70,7 +71,7 @@ export default async function PromosPage({ searchParams }: { searchParams: Promi
               return (
                 <Tr key={p.id}>
                   <Td className="max-w-64">
-                    <Link href={`/admin/promos/${p.id}`} className="font-mono text-[13px] font-bold tracking-wider text-brand-700 hover:underline">
+                    <Link href={adminHref(`/admin/promos/${p.id}`)} className="font-mono text-[13px] font-bold tracking-wider text-brand-700 hover:underline">
                       {p.code}
                     </Link>
                     <span className="block truncate text-xs text-ink-500">{p.title}</span>
@@ -122,7 +123,7 @@ export default async function PromosPage({ searchParams }: { searchParams: Promi
                   </Td>
                   <Td right>
                     <span className="inline-flex items-center gap-1">
-                      <Link href={`/admin/promos/${p.id}`} className="grid h-9 w-9 place-items-center rounded-lg text-ink-500 hover:bg-ink-100 hover:text-ink-900" aria-label={`Edit ${p.code}`}>
+                      <Link href={adminHref(`/admin/promos/${p.id}`)} className="grid h-9 w-9 place-items-center rounded-lg text-ink-500 hover:bg-ink-100 hover:text-ink-900" aria-label={`Edit ${p.code}`}>
                         <Pencil className="h-4 w-4" />
                       </Link>
                       <ConfirmAction

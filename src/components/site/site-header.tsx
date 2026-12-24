@@ -1,4 +1,5 @@
 import { currentUser, CORP_ROLES, type Role } from "@/lib/auth";
+import { adminHref } from "@/lib/admin/path";
 import { HeaderShell, type HeaderUser } from "./header-shell";
 
 export async function SiteHeader() {
@@ -9,6 +10,7 @@ export async function SiteHeader() {
         email: u.email,
         role: u.role,
         corporate: CORP_ROLES.includes(u.role as Role) && !!u.companyId,
+        adminHref: u.role === "ADMIN" ? adminHref("/admin") : undefined,
         companyName: u.company?.name ?? null,
       }
     : null;

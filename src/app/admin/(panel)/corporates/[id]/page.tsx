@@ -10,6 +10,7 @@ import { ConfirmAction } from "@/components/admin/client";
 import { BillingForm, WalletTopUpForm } from "@/components/admin/corporate-forms";
 import { Dl, Kpi, PageHeader, Panel, ProductIcon, Progress, StatusBadge } from "@/components/admin/ui";
 import { Badge } from "@/components/ui";
+import { adminHref } from "@/lib/admin/path";
 
 export const metadata = { title: "Company" };
 
@@ -38,7 +39,7 @@ export default async function CompanyDetail({ params }: { params: Promise<{ id: 
   return (
     <div className="animate-fade-up">
       <PageHeader
-        back={{ href: "/admin/corporates", label: "Corporates" }}
+        back={{ href: adminHref("/admin/corporates"), label: "Corporates" }}
         title={
           <span className="flex flex-wrap items-center gap-3">
             {c.name}
@@ -98,14 +99,14 @@ export default async function CompanyDetail({ params }: { params: Promise<{ id: 
 
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
         <div className="space-y-5 xl:col-span-2">
-          <Panel title="Recent bookings" bodyClass="px-0 pb-1" action={<Link href={`/admin/bookings?company=${c.id}`} className="text-sm font-semibold text-brand-600 hover:text-brand-700">View all</Link>}>
+          <Panel title="Recent bookings" bodyClass="px-0 pb-1" action={<Link href={adminHref(`/admin/bookings?company=${c.id}`)} className="text-sm font-semibold text-brand-600 hover:text-brand-700">View all</Link>}>
             {bookings.length === 0 ? (
               <p className="px-5 pb-4 text-sm text-ink-400">No bookings yet.</p>
             ) : (
               <ul className="divide-y divide-ink-100 border-t border-ink-100">
                 {bookings.map((b) => (
                   <li key={b.id}>
-                    <Link href={`/admin/bookings/${b.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-brand-50/40">
+                    <Link href={adminHref(`/admin/bookings/${b.id}`)} className="flex items-center gap-3 px-5 py-3 hover:bg-brand-50/40">
                       <ProductIcon product={b.product} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-ink-900">{b.title}</span>

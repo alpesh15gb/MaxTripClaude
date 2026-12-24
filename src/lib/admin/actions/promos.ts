@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { audit } from "../audit";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
+import { adminHref } from "@/lib/admin/path";
 
 export type FormState = { ok?: boolean; message?: string; errors?: Record<string, string> } | null;
 type R = { ok: boolean; message?: string } | null;
@@ -105,7 +106,7 @@ export async function savePromoAction(_p: FormState, fd: FormData): Promise<Form
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
-  redirect(`/admin/promos?saved=${encodeURIComponent(String(fd.get("code") ?? "").toUpperCase())}`);
+  redirect(adminHref(`/admin/promos?saved=${encodeURIComponent(String(fd.get("code") ?? "").toUpperCase())}`));
 }
 
 export async function togglePromoAction(_p: R, fd: FormData): Promise<R> {
@@ -139,5 +140,5 @@ export async function deletePromoAction(_p: R, fd: FormData): Promise<R> {
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
-  redirect("/admin/promos");
+  redirect(adminHref("/admin/promos"));
 }
