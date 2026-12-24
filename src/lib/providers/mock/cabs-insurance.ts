@@ -52,7 +52,7 @@ export const mockCabs: CabProvider = {
         returnFare: round ? leg : undefined,
         distanceKm: km,
         durationMin: Math.round(legKm * (q.tripType === "AIRPORT" ? 2.4 : 1.35)),
-        rating: Math.round((4.2 + r() * 0.7) * 10) / 10,
+        rating: (r(), undefined), // no invented ratings
         freeCancelHours: h,
         cancellation: policy(h),
         waitingTime: q.tripType === "AIRPORT" ? "60 min free waiting at the airport" : "30 min free waiting",

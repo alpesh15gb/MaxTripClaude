@@ -16,7 +16,7 @@ import { hotelDetail } from "@/lib/search/hotels";
 import type { HotelSearch } from "@/lib/providers/types";
 import { CITY_BY_CODE } from "@/lib/providers/mock/data";
 import { hotelSearchUrl, parseHotelSearch } from "@/lib/search-params";
-import { priceList } from "@/lib/pricing";
+import { feeNote, priceList } from "@/lib/pricing";
 import { currentActor } from "@/app/actions/booking";
 import { fmtDate, money, nightsBetween } from "@/lib/format";
 
@@ -94,6 +94,7 @@ export default async function HotelDetailPage(p: Props) {
   const roomsCount = q.rooms.length;
   const guests = q.rooms.reduce((a, r) => a + r.adults + r.children, 0);
   const actor = await currentActor();
+  const fees = await feeNote("HOTEL", actor.channel);
   const totals = await priceList(
     h.rooms,
     (r) => r.total,
@@ -272,7 +273,7 @@ export default async function HotelDetailPage(p: Props) {
                 Select a room
               </a>
               <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-ink-500">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> No booking fees hidden at the end
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> {fees}
               </p>
             </div>
           </aside>

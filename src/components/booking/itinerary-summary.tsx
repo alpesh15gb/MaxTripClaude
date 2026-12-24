@@ -168,7 +168,7 @@ function CabSummary({ it }: { it: CabIt }) {
         <div className="grid w-28 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-50 to-white p-2 sm:w-36">
           {c.image ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={c.image} alt="" className="h-16 w-auto object-contain" />
+            <img src={c.image} alt={c.model} className="h-16 w-auto object-contain" />
           ) : (
             <CabArt category={c.category} />
           )}

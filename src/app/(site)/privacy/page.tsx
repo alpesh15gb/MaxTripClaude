@@ -1,13 +1,17 @@
 import type { Metadata } from "next";
-import { ContactBlock, LegalPage } from "@/components/legal/legal-page";
+import { ContactBlock, GrievanceBlock, LegalPage } from "@/components/legal/legal-page";
 import { chatConfig } from "@/lib/chat";
 import { sellerDetails } from "@/lib/legal/seller";
+import { RETENTION_KEYS, retentionDays } from "@/lib/legal/retention-days";
+import { analyticsId } from "@/lib/site/cookie-choice";
 
 export const metadata: Metadata = { title: "Privacy policy", description: "How Max Travel collects, uses and protects your personal data, and the rights you have over it." };
 
 export default async function PrivacyPage() {
   const s = await sellerDetails();
-  const analytics = Boolean(process.env.GA_MEASUREMENT_ID);
+  const analytics = analyticsId() !== null;
+  const idDays = retentionDays(s.settings[RETENTION_KEYS.travellerIds]);
+  const enquiryDays = retentionDays(s.settings[RETENTION_KEYS.enquiries]);
   const chat = chatConfig() !== null;
   return (
     <LegalPage
@@ -16,7 +20,7 @@ export default async function PrivacyPage() {
       intro={
         <>
           <p>
-            This policy explains what personal data {s.legalName} collects when you use this website, why, who we share it with and the rights you have. It follows India&apos;s Digital Personal Data Protection Act, 2023 and the Information Technology Act, 2000.
+            This policy explains what personal data {s.legalName} collects when you use this website, why, who we share it with and the rights you have. It is written around India&apos;s Digital Personal Data Protection Act, 2023 and the Information Technology Act, 2000.
           </p>
           <p>We are the data fiduciary for the data described here. You can reach us at <a href={`mailto:${s.grievanceEmail}`} className="font-semibold text-brand-700">{s.grievanceEmail}</a>.</p>
         </>
@@ -27,8 +31,10 @@ export default async function PrivacyPage() {
           body: (
             <ul>
               <li><strong>Account details:</strong> your name, email address, mobile number and a scrambled (hashed) form of your password.</li>
-              <li><strong>Traveller details:</strong> names, gender, date of birth and, for international trips, passport details, nationality and expiry, for everyone on the booking. Give us another person&apos;s details only if they have agreed.</li>
+              <li><strong>Traveller details:</strong> names, gender, date of birth and, for international trips, passport details, nationality and expiry, for everyone on the booking. We ask for birth dates and passport details only when the airline or insurer needs them. Give us another person&apos;s details only if they have agreed.</li>
               <li><strong>Booking details:</strong> what you booked, when and for how much, and the messages between you and our desk.</li>
+              <li><strong>Enquiry details:</strong> for tours and visas, your name, mobile number, email, trip plans, and for visas your nationality and whether you hold a passport. We don&apos;t ask for documents on the website.</li>
+              <li><strong>Company details:</strong> for business accounts, the company&apos;s name, GSTIN and address, and the names, work email addresses and phone numbers of the people who use the account.</li>
               <li><strong>Payment details:</strong> Razorpay handles your card, UPI or bank details. We receive only the payment reference, the method type and whether it succeeded.</li>
               {chat && <li><strong>Chat messages:</strong> what you write or attach in our website chat, the email address you give there, and the page you were on. The chat runs on our own server.</li>}
               <li><strong>Usage details:</strong> searches you run, pages you visit, your device and browser, and your network address, used to keep the site working and secure.</li>
@@ -41,7 +47,8 @@ export default async function PrivacyPage() {
             <ul>
               <li>To make, change and cancel your bookings and send you tickets, vouchers and updates about your trip.</li>
               <li>To take payments, issue refunds and keep the invoices and records that tax law requires.</li>
-              <li>To answer your questions and complaints.</li>
+              <li>To answer your questions and complaints, and to reply to tour and visa enquiries.</li>
+              <li>To contact you about a booking you started and didn&apos;t finish. Tell us if you don&apos;t want this.</li>
               <li>To keep accounts safe, such as limiting repeated sign-in attempts and preventing fraud.</li>
               <li>To understand which routes and pages are used, so we can improve the site.</li>
               <li>To send offers, only if you have agreed. You can stop them at any time.</li>
@@ -58,7 +65,7 @@ export default async function PrivacyPage() {
                 <li>Our technology and booking partners, which connect us to those providers.</li>
                 <li>Razorpay, to take payments and make refunds.</li>
                 <li>Our email{process.env.SMS_PROVIDER || process.env.WHATSAPP_TOKEN ? ", SMS and WhatsApp" : ""} providers, to send you messages about your booking.</li>
-                {analytics && <li>Google Analytics, which receives information about how the site is used.</li>}
+                {analytics && <li>Google Analytics, which receives information about how the site is used, only if you accept its cookies.</li>}
                 <li>Government and law enforcement bodies, when the law requires it.</li>
               </ul>
               <p>Some providers, such as airlines and hotels abroad, are outside India. We share data with them only to deliver your booking. We do not sell your personal data.</p>
@@ -70,8 +77,15 @@ export default async function PrivacyPage() {
           body: (
             <ul>
               <li>Booking and payment records, for as long as tax and accounting law requires, usually up to 8 years.</li>
-              <li>Your account, until you ask us to close it.</li>
-              <li>Search and usage records, for up to 12 months.</li>
+              {idDays ? (
+                <li>Passport details and birth dates on a booking, until {idDays} days after the trip ends. We delete them from bookings that were never paid for after the same time.</li>
+              ) : (
+                <li>Passport details and birth dates, with the booking they were given for. You can ask us to delete them once the trip is over.</li>
+              )}
+              <li>Your account and the travellers you saved in it, until you remove them or ask us to close the account.</li>
+              <li>Tour and visa enquiries, {enquiryDays ? `until ${enquiryDays} days after we last worked on them` : "until you ask us to delete them"}.</li>
+              <li>Search and usage records, for about 6 months after your last visit.</li>
+              <li>Records of the consent you gave, for as long as we hold the details it covers.</li>
             </ul>
           ),
         },
@@ -93,15 +107,16 @@ export default async function PrivacyPage() {
         },
         {
           title: "Cookies",
+          id: "cookies",
           body: (
             <>
-              <p>We use a small number of cookies:</p>
+              <p>These cookies are needed for the site to work, or for something you asked for:</p>
               <ul>
                 <li>A sign-in cookie that keeps you logged in.</li>
-                <li>A visitor cookie that remembers your recent searches and helps us limit automated searching.</li>
-                {analytics && <li>Google Analytics cookies that count visits and pages.</li>}
+                <li>A visitor cookie, kept for a year, that lets you open a booking you made without an account and helps us limit automated searching. We also use it to see where people stop in a booking.</li>
                 {chat && <li>A chat cookie, set only if you open the chat, that brings back your conversation.</li>}
               </ul>
+              {analytics && <p>Google Analytics cookies, which count visits and pages, are optional. They are set only if you accept them, and you can change your mind with &quot;Cookie settings&quot; at the foot of any page.</p>}
               <p>You can block cookies in your browser, but signing in and booking won&apos;t work without the first one.</p>
             </>
           ),
@@ -118,9 +133,7 @@ export default async function PrivacyPage() {
           title: "Grievance officer and contact",
           body: (
             <>
-              <p>
-                Our grievance officer{s.grievanceName ? ` is ${s.grievanceName} and` : ""} can be reached at <a href={`mailto:${s.grievanceEmail}`}>{s.grievanceEmail}</a>. We acknowledge complaints within 48 hours and aim to resolve them within one month.
-              </p>
+              <GrievanceBlock s={s} />
               <ContactBlock s={s} />
               <p>We may update this policy. The date at the top shows the latest version, and we will tell you by email about important changes.</p>
             </>

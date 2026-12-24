@@ -4,10 +4,12 @@ import { Logo } from "@/components/logo";
 import { getSettings } from "@/lib/pricing";
 import { BRAND, altEmailFor, telHref } from "@/lib/brand";
 import { LEGAL_PAGES, legalFrom } from "@/lib/legal/seller";
+import { analyticsId } from "@/lib/site/cookie-choice";
+import { CookieSettingsButton } from "./cookie-consent";
 
 const COLS = [
   { title: "Book", links: [["Flights", "/flights"], ["Hotels", "/hotels"], ["Cabs", "/cabs"], ["Travel insurance", "/insurance"], ["Tour packages", "/tours"], ["Visa help", "/visa"]] },
-  { title: "Your account", links: [["My trips", "/trips"], ["Account", "/account"], ["Log in", "/login"], ["Contact us", "/contact"]] },
+  { title: "Your account", links: [["My trips", "/trips"], ["Account", "/account"], ["Log in", "/login"], ["About us", "/about"], ["Contact us", "/contact"]] },
   { title: "Business", links: [["Corporate travel", "/corporate"], ["Register your company", "/corporate/register"], ["Corporate login", "/corporate/login"]] },
 ] as const;
 
@@ -22,7 +24,7 @@ export async function SiteFooter() {
       <div className="container-page grid grid-cols-2 gap-x-6 gap-y-10 py-12 md:grid-cols-[1.4fr_repeat(3,1fr)]">
         <div className="col-span-2 md:col-span-1">
           <Logo tagline />
-          <p className="mt-4 max-w-xs text-sm leading-relaxed text-ink-500">Flights, hotels, cabs and travel insurance with clear prices and instant confirmation, from a travel agency you can walk into in Secunderabad.</p>
+          <p className="mt-4 max-w-xs text-sm leading-relaxed text-ink-500">Flights, hotels, cabs and travel insurance with clear prices, from a travel agency you can walk into in Secunderabad.</p>
           <div className="mt-5 space-y-2 text-sm">
             <a href={telHref(phone)} className="flex items-center gap-2.5 font-semibold text-ink-800 hover:text-brand-700">
               <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-600"><Headset className="h-4 w-4" aria-hidden /></span>
@@ -70,10 +72,19 @@ export async function SiteFooter() {
           {LEGAL_PAGES.map(([label, href]) => (
             <Link key={href} href={href} className="font-semibold text-ink-600 hover:text-brand-700">{label}</Link>
           ))}
+          {analyticsId() && <CookieSettingsButton className="font-semibold text-ink-600 hover:text-brand-700" />}
         </nav>
         <div className="container-page flex flex-col gap-3 py-5 text-xs text-ink-500 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
-            <p>© {new Date().getFullYear()} {`${legal.legalName?.trim() && legal.legalName.trim() !== BRAND.name ? `${legal.legalName.trim()} (trading as ${BRAND.name.trim()})` : BRAND.name.trim()}, Secunderabad.`} All prices in INR, inclusive of taxes and fees shown at checkout.</p>
+            <p>© {new Date().getFullYear()} {`${legal.legalName?.trim() && legal.legalName.trim() !== BRAND.name ? `${legal.legalName.trim()} (trading as ${BRAND.name.trim()})` : BRAND.name.trim()}, Secunderabad.`}{legal.address && ` Registered office: ${legal.address}.`}</p>
+            <p>All prices are in Indian rupees and include taxes. A booking fee, if any, is shown with the results and before you pay.</p>
+            {legal.grievanceName && (
+              <p>
+                {legal.grievanceTitle && !/grievance/i.test(legal.grievanceTitle) ? `Grievance officer: ${legal.grievanceName}, ${legal.grievanceTitle}` : `Grievance officer: ${legal.grievanceName}`} ·{" "}
+                <a href={`mailto:${legal.grievanceEmail || email}`} className="hover:text-brand-700">{legal.grievanceEmail || email}</a> ·{" "}
+                <a href={telHref(legal.grievancePhone || phone)} className="hover:text-brand-700">{legal.grievancePhone || phone}</a> · {legal.grievanceHours || BRAND.hours}
+              </p>
+            )}
             {(legal.gstin || legal.cin) && (
               <p>{[legal.gstin && `GSTIN ${legal.gstin}`, legal.cin && `CIN ${legal.cin}`].filter(Boolean).join(" · ")}</p>
             )}

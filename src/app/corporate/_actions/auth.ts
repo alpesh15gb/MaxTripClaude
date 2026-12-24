@@ -8,6 +8,7 @@ import { signupLimit } from "@/lib/auth-throttle";
 import { emailEnabled } from "@/lib/email";
 import { mayMail, sendAlreadyRegistered, sendCompanyLink } from "@/lib/password-reset";
 import { db } from "@/lib/db";
+import { consentStamp } from "@/lib/legal/version";
 
 export type LoginState = { error?: string; email?: string } | undefined;
 
@@ -42,14 +43,12 @@ export type RegisterState =
   | undefined;
 
 const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
-const PAN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 
 const registerSchema = z
   .object({
     companyName: z.string().trim().min(2, "Enter your company's name.").max(120),
     legalName: z.string().trim().min(2, "Enter the registered legal name.").max(160),
     gstin: z.string().trim().toUpperCase().regex(GSTIN, "GSTIN should be 15 characters, e.g. 29ABCDE1234F1Z5."),
-    pan: z.string().trim().toUpperCase().regex(PAN, "PAN should be 10 characters, e.g. ABCDE1234F."),
     address: z.string().trim().min(5, "Enter the registered address.").max(300),
     city: z.string().trim().min(2, "Enter the city.").max(80),
     state: z.string().trim().min(2, "Choose the state.").max(80),
@@ -60,14 +59,13 @@ const registerSchema = z
       .transform((s) => s.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, ""))
       .pipe(z.string().regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number.")),
     password: z.string().max(100),
-    spend: z.enum(["UNDER_1L", "1L_5L", "5L_20L", "OVER_20L"], { message: "Choose your expected monthly spend." }),
+    spend: z.enum(["", "UNDER_1L", "1L_5L", "5L_20L", "OVER_20L"], { message: "Choose a range, or leave it empty." }),
     billing: z.enum(["WALLET", "CREDIT"], { message: "Choose a billing preference." }),
     terms: z.literal("on", { message: "Please accept the terms to continue." }),
-  })
-  .refine((v) => v.gstin.slice(2, 12) === v.pan, { message: "The PAN should match characters 3–12 of your GSTIN.", path: ["pan"] });
+  });
 
 export async function corporateRegisterAction(_: RegisterState, fd: FormData): Promise<RegisterState> {
-  const raw = Object.fromEntries(["companyName", "legalName", "gstin", "pan", "address", "city", "state", "adminName", "email", "mobile", "password", "spend", "billing", "terms"].map((k) => [k, String(fd.get(k) ?? "")]));
+  const raw = Object.fromEntries(["companyName", "legalName", "gstin", "address", "city", "state", "adminName", "email", "mobile", "password", "spend", "billing", "terms"].map((k) => [k, String(fd.get(k) ?? "")]));
   const values = { ...raw, password: "" };
   const parsed = registerSchema.safeParse(raw);
   if (!parsed.success) {
@@ -106,7 +104,7 @@ export async function corporateRegisterAction(_: RegisterState, fd: FormData): P
         name: v.companyName,
         legalName: v.legalName,
         gstin: v.gstin,
-        pan: v.pan,
+        pan: v.gstin.slice(2, 12), // a GSTIN contains the PAN, so the form doesn't ask for it
         address: v.address,
         city: v.city,
         state: v.state,
@@ -119,11 +117,11 @@ export async function corporateRegisterAction(_: RegisterState, fd: FormData): P
       },
     });
     await tx.travelPolicy.create({ data: { companyId: company.id } });
-    const admin = { name: v.adminName, phone: v.mobile, role: "CORP_ADMIN", companyId: company.id, passwordHash, emailPending: true };
+    const admin = { name: v.adminName, phone: v.mobile, role: "CORP_ADMIN", companyId: company.id, passwordHash, emailPending: true, ...consentStamp() };
     const user = existing ? await tx.user.update({ where: { id: existing.id }, data: admin }) : await tx.user.create({ data: { ...admin, email: v.email } });
     // Sign-up answers with no column of their own, for MaxTravel's verification team.
     await tx.setting.create({
-      data: { key: `corp.signup.${company.id}`, value: JSON.stringify({ expectedMonthlySpend: v.spend, billingPreference: v.billing, submittedAt: new Date().toISOString() }) },
+      data: { key: `corp.signup.${company.id}`, value: JSON.stringify({ expectedMonthlySpend: v.spend || undefined, billingPreference: v.billing, submittedAt: new Date().toISOString() }) },
     });
     return user;
   });

@@ -45,7 +45,7 @@ async function redirectOf(p: Promise<unknown>) {
 }
 const tokenIn = (s: string) => /token=([\w-]+)/.exec(s)![1];
 const find = (email: string) => db.user.findUnique({ where: { email } });
-const signup = (email: string, mobile = "9876500001") => signupAction(undefined, fd({ name: "New Person", email, mobile, password: "attacker-password" }));
+const signup = (email: string, mobile = "9876500001") => signupAction(undefined, fd({ name: "New Person", email, mobile, password: "attacker-password", consent: "on" }));
 let n = 0;
 async function company() {
   const c = await db.company.create({ data: { name: `Links ${++n}`, contactEmail: "x@links.test", status: "ACTIVE", billingMode: "WALLET" } });
@@ -81,7 +81,7 @@ describe("opening an account with email on", () => {
   });
 
   it("lets a company confirm its email before it can be approved", async () => {
-    const reg = { companyName: "Reg Co", legalName: "Reg Co Pvt", gstin: "29ABCDE1234F1Z5", pan: "ABCDE1234F", address: "1 Main Road", city: "Pune", state: "Maharashtra", adminName: "Reg Admin", email: "reg@links.test", mobile: "9876500002", password: "", spend: "UNDER_1L", billing: "WALLET", terms: "on" };
+    const reg = { companyName: "Reg Co", legalName: "Reg Co Pvt", gstin: "29ABCDE1234F1Z5", address: "1 Main Road", city: "Pune", state: "Maharashtra", adminName: "Reg Admin", email: "reg@links.test", mobile: "9876500002", password: "", spend: "UNDER_1L", billing: "WALLET", terms: "on" };
     expect(await corporateRegisterAction(undefined, fd(reg))).toMatchObject({ ok: true, confirm: true });
     const u = (await find("reg@links.test"))!;
     const boss = await db.user.create({ data: { email: "staff@links.test", name: "Staff", role: "ADMIN" } });

@@ -10,6 +10,10 @@ export const LEGAL_KEYS = {
   cin: "legal.cin",
   grievanceName: "legal.grievanceName",
   grievanceEmail: "legal.grievanceEmail",
+  address: "legal.address",
+  grievanceTitle: "legal.grievanceTitle",
+  grievancePhone: "legal.grievancePhone",
+  grievanceHours: "legal.grievanceHours",
   approved: "legal.pagesApproved",
 } as const;
 
@@ -20,6 +24,10 @@ const ENV_FALLBACK: Record<keyof typeof LEGAL_KEYS, string> = {
   cin: "SELLER_CIN",
   grievanceName: "GRIEVANCE_OFFICER",
   grievanceEmail: "GRIEVANCE_EMAIL",
+  address: "SELLER_ADDRESS",
+  grievanceTitle: "GRIEVANCE_TITLE",
+  grievancePhone: "GRIEVANCE_PHONE",
+  grievanceHours: "GRIEVANCE_HOURS",
   approved: "LEGAL_PAGES_APPROVED",
 };
 
@@ -34,6 +42,10 @@ export function legalFrom(s: Record<string, string | undefined>, env: Record<str
     cin: upper(pick("cin")),
     grievanceName: pick("grievanceName"),
     grievanceEmail: pick("grievanceEmail"),
+    address: pick("address"),
+    grievanceTitle: pick("grievanceTitle"),
+    grievancePhone: pick("grievancePhone"),
+    grievanceHours: pick("grievanceHours"),
     approved: pick("approved") === "yes",
   };
 }
@@ -44,6 +56,7 @@ export async function sellerDetails() {
   const s = await getSettings().catch(() => ({}) as Record<string, string>);
   const l = legalFrom(s);
   const email = s["brand.supportEmail"] ?? BRAND.email;
+  const phone = s["brand.supportPhone"] ?? BRAND.phone;
   return {
     tradingName: BRAND.name,
     legalName: l.legalName || BRAND.name,
@@ -51,11 +64,16 @@ export async function sellerDetails() {
     pan: l.pan,
     cin: l.cin,
     address: BRAND.address.join(", "),
-    phone: s["brand.supportPhone"] ?? BRAND.phone,
+    /** The registered office, when it was entered and isn't the shop address above. */
+    registeredAddress: l.address,
+    phone,
     email,
     hours: BRAND.hours,
     grievanceName: l.grievanceName,
+    grievanceTitle: l.grievanceTitle || "Grievance officer",
     grievanceEmail: l.grievanceEmail || email,
+    grievancePhone: l.grievancePhone || phone,
+    grievanceHours: l.grievanceHours || BRAND.hours,
     approved: l.approved,
     settings: s,
   };
@@ -67,12 +85,12 @@ export async function legalApproved() {
   return legalFrom(s).approved;
 }
 
-export const LEGAL_UPDATED = "18 December 2026";
+export { LEGAL_UPDATED } from "./version";
 
 export const LEGAL_PAGES = [
   ["Terms of use", "/terms"],
   ["Privacy policy", "/privacy"],
   ["Cancellation and refunds", "/refund-policy"],
   ["Ticket delivery", "/shipping-policy"],
-  ["Fees and charges", "/fees"],
+  ["Pricing and fees", "/fees"],
 ] as const;

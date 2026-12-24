@@ -35,6 +35,9 @@ model User {
   credentialsVersion Int @default(0)
   // Set once a code sent to `phone` was entered. Only a verified number can be used to sign in.
   phoneVerifiedAt DateTime?
+  // When this person ticked the terms and privacy box, and the date of the policy they agreed to.
+  consentAt      DateTime?
+  consentVersion String?
   // The person hasn't opened the link sent to this address yet, so nothing shows the address is theirs.
   emailPending  Boolean   @default(false)
   // A password somebody else chose or saw: it only opens the "choose your own" step, until it expires.
@@ -164,6 +167,9 @@ model Booking {
   refundVerifiedBy String?
   // Cancellation in progress or done: JSON {state, at, by, quote, amendmentId, supplierRefund, refund, ...}
   cancellation     String?
+  // When the buyer ticked the terms and privacy box at checkout, and the date of the policy.
+  consentAt        DateTime?
+  consentVersion   String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   payments         Payment[]
@@ -374,7 +380,10 @@ model Enquiry {
   summary   String
   notes     String   @default("[]") // JSON [{at, by, text}]
   userId    String?
+  // No longer filled: the abuse limit keeps addresses in memory only.
   ip        String?
+  consentAt      DateTime?
+  consentVersion String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

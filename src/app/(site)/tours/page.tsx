@@ -22,7 +22,7 @@ const IDEAS = [
 function Ideas() {
   return (
     <section aria-labelledby="ideas">
-      <h2 id="ideas" className="text-xl font-extrabold tracking-tight text-ink-900 sm:text-2xl">Popular holiday ideas</h2>
+      <h2 id="ideas" className="text-xl font-extrabold tracking-tight text-ink-900 sm:text-2xl">Holiday ideas</h2>
       <p className="mt-1 text-sm text-ink-500">Pick one to start your enquiry. We shape the plan and price around your dates.</p>
       <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {IDEAS.map(({ d, n, icon: I, t, s }) => (
@@ -73,7 +73,7 @@ export default function ToursPage({ searchParams }: { searchParams: SP }) {
       sub="Tell us where and when. Our travel desk builds a plan with flights, hotels and sightseeing, and calls you with a price."
       steps={[
         { t: "Send this form", d: "It takes about a minute." },
-        { t: "We call you back", d: "A travel expert talks through what you'd like, usually within a few working hours." },
+        { t: "We call you back", d: "Our desk talks through what you'd like, usually within a few working hours." },
         { t: "Get your plan and price", d: "A day-by-day plan on WhatsApp or email. Change anything until it feels right." },
         { t: "Book when you're ready", d: "Pay a deposit to confirm. No charge for the plan itself." },
       ]}

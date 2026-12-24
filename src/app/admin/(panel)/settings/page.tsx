@@ -12,6 +12,7 @@ import { BrandForm } from "@/components/admin/brand-form";
 import { LegalForm } from "@/components/admin/legal-form";
 import { TestEmailButton } from "@/components/admin/test-email-button";
 import { LEGAL_KEYS } from "@/lib/legal/seller";
+import { RETENTION_KEYS } from "@/lib/legal/retention-days";
 import { ApiKeysForm } from "@/components/admin/api-keys-form";
 import { keyStatus } from "@/lib/api-keys/runtime";
 import { adminTwoStepOn, currentUser, requireAdmin } from "@/lib/auth";
@@ -58,6 +59,10 @@ export default async function SettingsPage() {
     cin: process.env.SELLER_CIN?.trim(),
     grievanceName: process.env.GRIEVANCE_OFFICER?.trim(),
     grievanceEmail: process.env.GRIEVANCE_EMAIL?.trim(),
+    address: process.env.SELLER_ADDRESS?.trim(),
+    grievanceTitle: process.env.GRIEVANCE_TITLE?.trim(),
+    grievancePhone: process.env.GRIEVANCE_PHONE?.trim(),
+    grievanceHours: process.env.GRIEVANCE_HOURS?.trim(),
   };
   const saved = (k: keyof typeof LEGAL_KEYS) => settings[LEGAL_KEYS[k]] ?? "";
   const legalValues = {
@@ -67,6 +72,12 @@ export default async function SettingsPage() {
     cin: saved("cin"),
     grievanceName: saved("grievanceName"),
     grievanceEmail: saved("grievanceEmail"),
+    address: saved("address"),
+    grievanceTitle: saved("grievanceTitle"),
+    grievancePhone: saved("grievancePhone"),
+    grievanceHours: saved("grievanceHours"),
+    travellerIdDays: settings[RETENTION_KEYS.travellerIds] ?? "",
+    enquiryDays: settings[RETENTION_KEYS.enquiries] ?? "",
     approved: saved("approved") === "yes" || process.env.LEGAL_PAGES_APPROVED === "yes",
   };
   const hasGstin = !!(legalValues.gstin || legalEnv.gstin);
@@ -137,6 +148,7 @@ export default async function SettingsPage() {
     { t: "Email (SMTP_URL) set so customers get tickets and receipts", ok: smtp },
     { t: "Company name and GSTIN added below, so invoices print as GST tax invoices", ok: hasGstin && !!(legalValues.legalName || legalEnv.legalName) },
     { t: "Grievance officer named below", ok: !!(legalValues.grievanceName || legalEnv.grievanceName) },
+    { t: "How long to keep passport details and enquiries decided below", ok: !!legalValues.travellerIdDays && !!legalValues.enquiryDays },
     { t: "Policy pages reviewed and marked approved below", ok: legalValues.approved },
   ];
   const done = checklist.filter((c) => c.ok).length;

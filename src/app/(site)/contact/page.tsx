@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { AtSign, Clock, Headset, Mail, MapPin, Navigation, Star } from "lucide-react";
 import { BRAND, altEmailFor, telHref } from "@/lib/brand";
-import { getSettings } from "@/lib/pricing";
+import { GrievanceBlock } from "@/components/legal/legal-page";
+import { sellerDetails } from "@/lib/legal/seller";
 
 export const metadata: Metadata = {
   title: "Contact us",
@@ -17,9 +18,8 @@ function googleReviewUrl(): string | null {
 
 export default async function ContactPage() {
   const googleReview = googleReviewUrl();
-  const s = await getSettings().catch(() => ({}) as Record<string, string>);
-  const phone = s["brand.supportPhone"] ?? BRAND.phone;
-  const email = s["brand.supportEmail"] ?? BRAND.email;
+  const s = await sellerDetails();
+  const { phone, email } = s;
   const alt = altEmailFor(email);
   const rows: { icon: React.ReactNode; label: string; value: string; href?: string; external?: boolean }[] = [
     { icon: <Headset className="h-5 w-5" />, label: "Call us", value: phone, href: telHref(phone) },
@@ -62,16 +62,17 @@ export default async function ContactPage() {
             <MapPin className="h-5 w-5 text-brand-600" aria-hidden /> Our office
           </h2>
           <address className="mt-3 not-italic leading-relaxed text-ink-700">
-            <span className="font-semibold text-ink-900">{BRAND.name}</span>
+            <span className="font-semibold text-ink-900">{s.legalName}</span>
             {BRAND.address.map((l) => (
               <span key={l} className="block">{l}</span>
             ))}
+            {s.registeredAddress && <span className="mt-2 block text-sm">Registered office: {s.registeredAddress}</span>}
           </address>
           <a href={BRAND.mapsUrl} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex h-11 items-center gap-2 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700">
             <Navigation className="h-4 w-4" aria-hidden /> Get directions
           </a>
           <p className="mt-5 flex items-center gap-1.5 text-sm text-ink-500">
-            <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden /> {BRAND.rating.value.toFixed(1)} on {BRAND.rating.source}
+            <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden /> {BRAND.rating.value.toFixed(1)} on {BRAND.rating.source} from {BRAND.rating.count} reviews ({BRAND.rating.asOf})
           </p>
           {googleReview ? (
             <a href={googleReview} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm font-semibold text-brand-700 hover:underline">
@@ -116,6 +117,11 @@ export default async function ContactPage() {
           ))}
         </ul>
         <p className="mt-4 text-sm text-ink-500">Booked online? Quote your booking reference when you call so we can find it quickly.</p>
+      </section>
+
+      <section id="grievance" className="mt-5 scroll-mt-24 rounded-2xl border border-ink-100 bg-white p-6 leading-relaxed text-ink-700 shadow-soft [&_a]:font-semibold [&_a]:text-brand-700">
+        <h2 className="mb-3 font-bold text-ink-900">Complaints and grievances</h2>
+        <GrievanceBlock s={s} />
       </section>
     </div>
   );

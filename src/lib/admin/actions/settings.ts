@@ -6,6 +6,7 @@ import { saveSettings } from "../audit";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 import { checkLegal } from "@/lib/legal/validate";
 import { LEGAL_KEYS } from "@/lib/legal/seller";
+import { RETENTION_KEYS } from "@/lib/legal/retention-days";
 
 export type FormState = { ok?: boolean; message?: string; errors?: Record<string, string> } | null;
 
@@ -44,6 +45,12 @@ export async function saveLegalAction(_p: FormState, fd: FormData): Promise<Form
       [LEGAL_KEYS.cin]: d.cin,
       [LEGAL_KEYS.grievanceName]: d.grievanceName,
       [LEGAL_KEYS.grievanceEmail]: d.grievanceEmail,
+      [LEGAL_KEYS.address]: d.address,
+      [LEGAL_KEYS.grievanceTitle]: d.grievanceTitle,
+      [LEGAL_KEYS.grievancePhone]: d.grievancePhone,
+      [LEGAL_KEYS.grievanceHours]: d.grievanceHours,
+      [RETENTION_KEYS.travellerIds]: d.travellerIdDays,
+      [RETENTION_KEYS.enquiries]: d.enquiryDays,
       [LEGAL_KEYS.approved]: d.approved ? "yes" : "",
     };
     // An empty field removes the saved value, so the extra.env value (if any) shows through again.

@@ -8,7 +8,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(siteUrl()),
     title: { default: "MaxTravel · Flights, Hotels, Cabs & Travel Insurance", template: "%s · MaxTravel" },
-    description: "Book flights, hotels, cabs and travel insurance in minutes with MaxTravel. Clear prices, instant confirmation, and a real travel desk in Secunderabad.",
+    description: "Book flights, hotels, cabs and travel insurance with MaxTravel. Clear prices, e-tickets by email, and a real travel desk in Secunderabad.",
     ...(google ? { verification: { google } } : {}),
   };
 }

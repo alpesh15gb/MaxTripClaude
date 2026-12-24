@@ -10,6 +10,7 @@ import { alertDesk } from "@/lib/alerts";
 import { allow } from "@/lib/rate-limit";
 import { getSettings } from "@/lib/pricing";
 import { fmtDate } from "@/lib/format";
+import { CONSENT_NEEDED, consentStamp } from "@/lib/legal/version";
 
 import { BUDGETS, HOTEL_TYPES, VISA_PURPOSES } from "@/lib/enquiry-options";
 export { ENQUIRY_STATUSES, ENQUIRY_STATUS_LABEL, type EnquiryStatus } from "@/lib/enquiry-options";
@@ -24,7 +25,8 @@ const optText = (max: number) => z.string().trim().max(max).optional().transform
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date");
 const count = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
 
-const contact = { name, phone, email, city: optText(60), notes: optText(1000) };
+const consent = z.literal("on", { message: CONSENT_NEEDED });
+const contact = { consent, name, phone, email, city: optText(60), notes: optText(1000) };
 
 export const tourSchema = z
   .object({
@@ -49,7 +51,7 @@ export const visaSchema = z.object({
   purpose: z.enum(VISA_PURPOSES),
   date: day.optional().or(z.literal("").transform(() => undefined)),
   travellers: count(1, 20),
-  nationality: z.string().trim().min(2).max(40).default("Indian"),
+  nationality: z.string().trim().min(2, "Which passport do you hold?").max(40),
   passport: z.enum(["yes", "no", "expiring"]).default("yes"),
   ...contact,
 });
@@ -109,7 +111,7 @@ export const TOO_MANY_ENQUIRIES = "You've sent a few enquiries already. Please c
 
 export type EnquiryResult = { ok: true; ref: string; kind: "TOUR" | "VISA" } | { ok: false; errors: Record<string, string>; message?: string };
 
-export async function createEnquiry(raw: Record<string, unknown>, meta: { ip?: string; userId?: string | null }): Promise<EnquiryResult> {
+export async function createEnquiry(raw: Record<string, unknown>, meta: { userId?: string | null }): Promise<EnquiryResult> {
   const schema = raw.kind === "VISA" ? visaSchema : tourSchema;
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
@@ -118,12 +120,12 @@ export async function createEnquiry(raw: Record<string, unknown>, meta: { ip?: s
     return { ok: false, errors, message: "Please check the highlighted fields." };
   }
   const e = parsed.data as EnquiryInput;
-  const { name: n, phone: p, email: m, city, ...rest } = e;
+  const { name: n, phone: p, email: m, city, consent: _agreed, ...rest } = e;
   // Counted in the database, so a new network address or a restart doesn't start again from zero.
   if ((await db.enquiry.count({ where: { email: m, createdAt: { gt: new Date(Date.now() - 24 * HOUR) } } })) >= PER_EMAIL_DAY) return { ok: false, errors: {}, message: TOO_MANY_ENQUIRIES };
   const lastHour = await db.enquiry.count({ where: { createdAt: { gt: new Date(Date.now() - HOUR) } } });
   const row = await db.enquiry.create({
-    data: { ref: newRef(e.kind), kind: e.kind, name: n, phone: p, email: m, city, details: JSON.stringify(rest), summary: summarise(e), userId: meta.userId ?? undefined, ip: meta.ip },
+    data: { ref: newRef(e.kind), kind: e.kind, name: n, phone: p, email: m, city, details: JSON.stringify(rest), summary: summarise(e), userId: meta.userId ?? undefined, ...consentStamp() },
   });
   if (lastHour >= MAIL_PER_HOUR) {
     await alertDesk("enquiry-flood", "Unusually many enquiries", [`More than ${MAIL_PER_HOUR} enquiries came in within an hour, so their emails are paused.`, "They are all listed in Admin > Enquiries."], { everyMinutes: 60 }).catch(() => {});

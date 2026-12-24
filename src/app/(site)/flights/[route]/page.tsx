@@ -10,6 +10,7 @@ import { fareCalendar } from "@/lib/search/fare-calendar";
 import { flightSearchUrl } from "@/lib/search-params";
 import { addDays, fmtDate, money, toDay } from "@/lib/format";
 import { BRAND } from "@/lib/brand";
+import { feeNote } from "@/lib/pricing";
 
 export const revalidate = 1800;
 
@@ -40,6 +41,7 @@ export default async function RoutePage({ params }: P) {
   const low = priced.length ? Math.min(...priced.map((d) => d.price)) : null;
   const airlines = [...new Set(priced.map((d) => d.airline).filter(Boolean) as string[])].map((c) => AIRLINE_BY_CODE[c]?.name ?? c);
   const search = (date: string) => flightSearchUrl({ from: r.from, to: r.to, date, pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" });
+  const fees = await feeNote("FLIGHT", "B2C");
   const others = POPULAR_ROUTES.filter(([a, b]) => !(a === r.from && b === r.to)).slice(0, 12);
 
   return (
@@ -78,7 +80,7 @@ export default async function RoutePage({ params }: P) {
                   </li>
                 ))}
               </ul>
-              <p className="mt-3 text-xs text-ink-500">One adult, one way, economy, from fares seen in recent searches. Prices change; you see the live fare when you search.</p>
+              <p className="mt-3 text-xs text-ink-500">One adult, one way, economy, from fares seen in recent searches. {fees}. Prices change; you see the live fare when you search.</p>
             </>
           ) : (
             <p className="mt-3 text-sm text-ink-600">

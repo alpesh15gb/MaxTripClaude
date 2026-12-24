@@ -8,6 +8,7 @@ import { emailEnabled } from "@/lib/email";
 import { mayMail, sendAlreadyRegistered, sendSignupLink } from "@/lib/password-reset";
 import { db } from "@/lib/db";
 import { safeNext } from "@/lib/site/safe-next";
+import { CONSENT_NEEDED, consentGiven, consentStamp } from "@/lib/legal/version";
 
 export type AuthState = { error?: string; /** The address a link went to, if it can be used. */ sent?: string; fields?: Record<string, string> } | undefined;
 
@@ -38,6 +39,7 @@ export async function signupAction(_prev: AuthState, fd: FormData): Promise<Auth
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { error: "Enter a valid email address.", fields };
   if (!/^[6-9]\d{9}$/.test(mobile)) return { error: "Enter a valid 10-digit Indian mobile number.", fields };
   if (!byEmail && (password.length < 8 || password.length > 200)) return { error: "Use at least 8 characters for your password.", fields };
+  if (!consentGiven(fd)) return { error: CONSENT_NEEDED, fields };
   const limited = await signupLimit();
   if (limited) return { error: limited, fields };
   if (byEmail) {
@@ -52,7 +54,7 @@ export async function signupAction(_prev: AuthState, fd: FormData): Promise<Auth
   }
   const exists = await db.user.findUnique({ where: { email } });
   if (exists) return { error: "An account with this email already exists. Log in instead.", fields };
-  const user = await db.user.create({ data: { name, email, phone: mobile, passwordHash: await hashPassword(password), role: "CUSTOMER", emailPending: true } });
+  const user = await db.user.create({ data: { name, email, phone: mobile, passwordHash: await hashPassword(password), role: "CUSTOMER", emailPending: true, ...consentStamp() } });
   await createSession(user);
   redirect(safeNext(fd.get("next")) ?? "/");
 }

@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
 import { useActionState } from "react";
-import { BadgeCheck, Building2, CircleCheck, Mail, UserRound, Wallet } from "lucide-react";
+import { BadgeCheck, Building2, CircleCheck, UserRound, Wallet } from "lucide-react";
 import { Alert, Field, Input, Select, Textarea } from "@/components/ui";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { cn } from "@/lib/format";
+import { PrivacyLink, TermsLink } from "@/components/legal/consent-box";
 import { corporateRegisterAction, type RegisterState } from "@/app/corporate/_actions/auth";
 
 const STATES = [
@@ -47,7 +48,7 @@ export function CorporateRegisterForm({ byEmail }: { /** The password is chosen 
         <ol className="mx-auto mt-8 max-w-md space-y-4 text-left">
           {[
             ...(state.confirm ? [{ t: "Open the link we've emailed you", b: `Check ${state.email} and choose your password. We can't approve the company before that.` }] : []),
-            { t: "We verify your GSTIN and PAN", b: "Usually within one working day." },
+            { t: "We verify your GSTIN", b: "Usually within one working day." },
             { t: "We email you at " + state.email, b: "Once approved, you can sign in straight away." },
             { t: "Set up your workspace", b: "Add employees, choose approvers and tune your travel policy. Then start booking." },
           ].map((s, i) => (
@@ -80,11 +81,8 @@ export function CorporateRegisterForm({ byEmail }: { /** The password is chosen 
         <Field label="Legal name" error={err("legalName")}>
           <Input name="legalName" required placeholder="Acme Technologies Private Limited" defaultValue={val.legalName} className={inv("legalName")} />
         </Field>
-        <Field label="GSTIN" error={err("gstin")} hint="15 characters, e.g. 29ABCDE1234F1Z5">
+        <Field label="GSTIN" error={err("gstin")} hint="15 characters, e.g. 29ABCDE1234F1Z5" className="sm:col-span-2">
           <Input name="gstin" required maxLength={15} placeholder="29ABCDE1234F1Z5" defaultValue={val.gstin} className={cn("uppercase tracking-wider", inv("gstin"))} />
-        </Field>
-        <Field label="PAN" error={err("pan")} hint="10 characters, e.g. ABCDE1234F">
-          <Input name="pan" required maxLength={10} placeholder="ABCDE1234F" defaultValue={val.pan} className={cn("uppercase tracking-wider", inv("pan"))} />
         </Field>
         <Field label="Registered address" error={err("address")} className="sm:col-span-2">
           <Textarea name="address" required rows={2} placeholder="Floor, building, street, area" defaultValue={val.address} className={cn("min-h-20", inv("address"))} autoComplete="street-address" />
@@ -127,9 +125,9 @@ export function CorporateRegisterForm({ byEmail }: { /** The password is chosen 
       </Section>
 
       <Section icon={<Wallet className="h-5 w-5" />} title="Travel & billing" sub="Helps us set up the right account for you.">
-        <Field label="Expected monthly travel spend" error={err("spend")}>
-          <Select name="spend" required defaultValue={val.spend ?? ""} className={inv("spend")}>
-            <option value="" disabled>
+        <Field label="Expected monthly travel spend" error={err("spend")} hint="Optional">
+          <Select name="spend" defaultValue={val.spend ?? ""} className={inv("spend")}>
+            <option value="">
               Choose a range
             </option>
             {SPEND.map((s) => (
@@ -162,7 +160,7 @@ export function CorporateRegisterForm({ byEmail }: { /** The password is chosen 
       <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
         <label className="flex cursor-pointer items-start gap-3 text-sm text-ink-700">
           <input type="checkbox" name="terms" className="mt-0.5 h-4 w-4 shrink-0 accent-brand-600" defaultChecked={val.terms === "on"} />
-          <span>I confirm I&apos;m authorised to open a business account for this company and agree to MaxTravel&apos;s business terms.</span>
+          <span>I confirm I&apos;m authorised to open a business account for this company and agree to MaxTravel&apos;s <TermsLink /> and to these details being used as the <PrivacyLink /> explains.</span>
         </label>
         {err("terms") && <p className="mt-1.5 text-xs font-medium text-rose-600">{err("terms")}</p>}
         <SubmitButton size="lg" className="mt-5 h-12 w-full" pendingText="Creating your account…">
@@ -170,8 +168,6 @@ export function CorporateRegisterForm({ byEmail }: { /** The password is chosen 
         </SubmitButton>
         <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-ink-500">
           <BadgeCheck className="h-3.5 w-3.5 text-emerald-600" /> Free to open · Verified within one working day
-          <span className="mx-1 text-ink-300">·</span>
-          <Mail className="h-3.5 w-3.5" /> We never share your details
         </p>
       </div>
     </form>

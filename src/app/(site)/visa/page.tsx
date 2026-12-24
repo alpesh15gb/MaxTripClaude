@@ -35,7 +35,7 @@ export default function VisaPage({ searchParams }: { searchParams: SP }) {
           </h2>
           <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-ink-600">
             <li>Most countries want a passport valid for 6 months after you return.</li>
-            <li>The embassy or consulate decides every visa. We help you prepare the strongest application.</li>
+            <li>The embassy or consulate decides every visa. We help you prepare the application.</li>
             <li>Government visa fees are separate from our service fee, and we tell you both upfront.</li>
           </ul>
         </div>

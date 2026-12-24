@@ -318,7 +318,7 @@ function HotelCard({ x, query, nights }: { x: PricedHotel; query: string; nights
       className="group relative flex flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift sm:flex-row">
       {/* The hotel name's link stretches over the whole card, so the photo needs no link of its own. */}
       <div className="relative h-48 shrink-0 overflow-hidden sm:h-auto sm:w-64 lg:w-72">
-        <Picture src={h.image} variant={h.art} alt="" className="h-full w-full transition duration-500 group-hover:scale-[1.03]" />
+        <Picture src={h.image} variant={h.art} alt={`${h.name}, ${h.city}`} className="h-full w-full transition duration-500 group-hover:scale-[1.03]" />
         <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-ink-800 shadow-sm backdrop-blur">{h.propertyType}</span>
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 sm:p-5 md:flex-row md:gap-5">

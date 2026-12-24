@@ -15,6 +15,12 @@ describe("company and legal details", () => {
     expect(checkLegal({}).ok).toBe(true);
   });
 
+  it("takes the address, grievance officer and how long to keep details, and refuses unsafe days", () => {
+    const good = checkLegal({ address: "1 Main Road", grievanceTitle: "Manager", grievancePhone: "+91 98765 43210", grievanceHours: "10 to 6", travellerIdDays: "90", enquiryDays: "" });
+    expect(good).toMatchObject({ ok: true, data: { address: "1 Main Road", grievancePhone: "+91 98765 43210", travellerIdDays: "90", enquiryDays: "" } });
+    expect(checkLegal({ travellerIdDays: "5", grievancePhone: "call us" })).toMatchObject({ ok: false, errors: { travellerIdDays: expect.any(String), grievancePhone: expect.any(String) } });
+  });
+
   it("rejects bad formats and a PAN that doesn't match the GSTIN", () => {
     const bad = checkLegal({ gstin: "36ABCDE1234F1", pan: "ABC", cin: "123", grievanceEmail: "nope" });
     expect(bad.ok).toBe(false);

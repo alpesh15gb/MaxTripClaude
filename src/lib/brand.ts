@@ -25,7 +25,8 @@ export const BRAND = {
   stateCode: "36",
   mapsUrl: "https://www.google.com/maps/search/?api=1&query=Max+Travel+Golden+Hawk+Building+Ramgopalpet+Secunderabad",
   instagram: { handle: "@maxtravel.in", url: "https://www.instagram.com/maxtravel.in/" },
-  rating: { value: 5.0, count: 27, source: "Google" },
+  /** Read from the Google listing on 13 Dec 2026. Update all three together. */
+  rating: { value: 5.0, count: 27, source: "Google", asOf: "December 2026" },
   services: ["Flight booking", "Hotel reservations", "Holiday packages", "Bus tickets", "Visa assistance"],
 } as const;
 

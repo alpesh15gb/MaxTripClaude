@@ -9,7 +9,7 @@ import { StartBookingButton } from "@/components/checkout/start-booking-button";
 import { EmptyState, LinkButton } from "@/components/ui";
 import { cabs, type CabOption, type CabSearch } from "@/lib/providers";
 import { parseCabSearch } from "@/lib/search-params";
-import { priceList } from "@/lib/pricing";
+import { feeNote, priceList } from "@/lib/pricing";
 import { currentActor } from "@/app/actions/booking";
 import { track } from "@/lib/funnel";
 import { placeName } from "@/lib/booking/service";
@@ -43,6 +43,7 @@ export default async function CabsPage({ searchParams }: { searchParams: SP }) {
     () => ({ product: "CAB", channel: actor.channel, companyId: actor.companyId, city: q.from }),
   );
   const items = list.map((c, i) => ({ c, price: prices[i] })).sort((a, b) => a.price - b.price);
+  const fees = await feeNote("CAB", actor.channel);
   const route = `${place(q.from)}${q.to ? ` → ${place(q.to)}` : ""}`;
   if (!error) await track({ product: "CAB", stage: "RESULTS", search: q, searchLabel: `${TRIP_LABEL[q.tripType]} · ${route} · ${fmtDate(q.date)} ${q.time}`, userId: actor.userId, detail: `${items.length} results` });
   const first = items[0]?.c;
@@ -58,6 +59,7 @@ export default async function CabsPage({ searchParams }: { searchParams: SP }) {
           <EmptyState icon={<Car className="h-6 w-6" />} title="No cabs available" body={error ?? "Try a different pickup time or trip type."} action={<LinkButton href="/cabs" variant="secondary">New search</LinkButton>} />
         ) : (
           <>
+            <p className="mb-3 text-sm font-medium text-ink-600">{fees}</p>
             <TripSummary q={q} route={route} km={first?.distanceKm} min={first?.durationMin} />
             <ul className="mt-5 space-y-4">
               {items.map(({ c, price }, i) => (
@@ -106,7 +108,7 @@ function CabCard({ c, price, searchJson, cheapest }: { c: CabOption; price: numb
     <article className="overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft transition hover:shadow-lift">
       <div className="grid md:grid-cols-[220px_1fr_200px]">
         <div className={cn("relative flex items-center justify-center bg-gradient-to-br p-5", CAB_TINT[c.category])}>
-          {cheapest && <span className="absolute left-3 top-3 rounded-full bg-accent-500 px-2.5 py-0.5 text-[11px] font-bold text-white">Best value</span>}
+          {cheapest && <span className="absolute left-3 top-3 rounded-full bg-accent-500 px-2.5 py-0.5 text-[11px] font-bold text-white">Lowest price</span>}
           {c.image ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={c.image} alt={`${title}: ${c.model}`} loading="lazy" className="h-28 w-auto max-w-full object-contain md:h-32" />
@@ -205,7 +207,7 @@ function Landing() {
             Reliable rides, <span className="text-accent-300">fixed fares</span>
           </>
         }
-        sub="Airport transfers, outstation trips and local hourly rides from our trusted cab partners, with fares fixed when you book."
+        sub="Airport transfers, outstation trips and local hourly rides from cab partners, with fares fixed when you book."
       >
         <CabSearchForm />
       </ProductHero>

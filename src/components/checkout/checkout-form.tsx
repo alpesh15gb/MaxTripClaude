@@ -14,6 +14,7 @@ import { PromoBox, type PromoChip } from "./promo-box";
 import type { CustomerPrice } from "@/lib/booking/customer-price";
 import { TripCover, type CoverProps } from "./trip-cover";
 import { SeatPicker } from "./seat-picker";
+import { ConsentBox, PrivacyLink, TermsLink } from "@/components/legal/consent-box";
 
 export interface CheckoutPrices extends CustomerPrice {
   promoCode: string | null;
@@ -126,7 +127,7 @@ export function CheckoutForm(props: {
   const [gst, setGst] = useState<GstForm>(props.initialGst ?? { number: "", name: "", email: "", phone: "", address: "" });
   const [travellerUserId, setTravellerUserId] = useState<string>(corporate?.defaultTravellerId ?? "");
   const [payByCard, setPayByCard] = useState(false);
-  const [saveOn, setSaveOn] = useState(true);
+  const [saveOn, setSaveOn] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showFare, setShowFare] = useState(false);
   const [state, formAction, pending] = useActionState<ActionState, FormData>(submitCheckoutAction, undefined);
@@ -231,7 +232,9 @@ export function CheckoutForm(props: {
 
   function onSubmit(ev: React.FormEvent<HTMLFormElement>) {
     ev.preventDefault();
+    const fd = new FormData(ev.currentTarget);
     const e = validate();
+    if (fd.get("consent") !== "on") e.consent = "Please tick this box to continue";
     setErrors(e);
     const keys = Object.keys(e);
     if (keys.length) {
@@ -240,7 +243,6 @@ export function CheckoutForm(props: {
       el?.focus({ preventScroll: true });
       return;
     }
-    const fd = new FormData(ev.currentTarget);
     startTransition(() => formAction(fd));
   }
 
@@ -606,11 +608,12 @@ export function CheckoutForm(props: {
 
         {it.kind === "FLIGHT" && <FareRulesBox bookingId={bookingId} refundable={it.refundable} />}
 
-        <p className="px-1 text-xs text-ink-500">
-          By continuing you agree to MaxTravel&apos;s{" "}
-          <a href="/terms" target="_blank" className="font-semibold text-ink-700 underline">terms</a> and{" "}
-          <a href="/refund-policy" target="_blank" className="font-semibold text-ink-700 underline">cancellation policy</a>, and the {it.kind === "FLIGHT" ? "airline's fare rules" : it.kind === "HOTEL" ? "property's policies" : it.kind === "CAB" ? "partner's ride policy" : "insurer's policy wording"}.
-        </p>
+        <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
+          <ConsentBox error={errors.consent} onChange={() => clearErr("consent")}>
+            I agree to MaxTravel&apos;s <TermsLink />,{" "}
+            <a href="/refund-policy" target="_blank" rel="noopener" className="font-semibold text-ink-800 underline underline-offset-2 hover:text-brand-700">cancellation policy</a> and the {it.kind === "FLIGHT" ? "airline's fare rules" : it.kind === "HOTEL" ? "property's policies" : it.kind === "CAB" ? "partner's ride policy" : "insurer's policy wording"}, and to these details being used and shared to make this booking, as the <PrivacyLink /> explains. If I&apos;m booking for others, they have agreed too.
+          </ConsentBox>
+        </div>
       </form>
       </div>
 
@@ -634,7 +637,7 @@ export function CheckoutForm(props: {
             <ShieldCheck className="h-5 w-5 text-emerald-600" /> Secure payment via Razorpay
           </li>
           <li className="flex flex-col items-center gap-1.5 rounded-xl bg-white p-3 ring-1 ring-ink-100">
-            <Zap className="h-5 w-5 text-accent-500" /> Instant confirmation
+            <Zap className="h-5 w-5 text-accent-500" /> Tickets by email
           </li>
           <li className="flex flex-col items-center gap-1.5 rounded-xl bg-white p-3 ring-1 ring-ink-100">
             <Headset className="h-5 w-5 text-brand-600" /> Help 9 AM–9 PM

@@ -282,7 +282,7 @@ export function CabSearchForm({ initial, compact }: { initial?: Partial<CabSearc
       <div className="mb-4">{typeControl}</div>
       {tiles}
       <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs font-medium text-ink-500">Verified drivers · All-inclusive fares · Book at least 2 hours before pickup</p>
+        <p className="text-xs font-medium text-ink-500">What each fare includes is listed on the cab · Book at least 2 hours before pickup</p>
         <SearchButton pending={pending} className="w-full sm:w-auto sm:min-w-48">
           Search cabs
         </SearchButton>

@@ -137,7 +137,7 @@ function Landing() {
       </ProductHero>
       <section className="container-page -mt-10 relative">
         <div className="rounded-3xl border border-ink-100 bg-white p-5 shadow-soft sm:p-8">
-          <SectionTitle eyebrow="Trending" title="Popular hotel destinations" sub="Tap a city to see this week's best stays." />
+          <SectionTitle eyebrow="Stays" title="Hotels by city" sub="Tap a city to see rooms and prices." />
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {popular.map((c) => (
               <li key={c.code}>

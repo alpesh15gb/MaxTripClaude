@@ -19,7 +19,7 @@ export function ProductHero({ eyebrow, title, sub, children, icon }: { eyebrow: 
         <div className="relative mt-6 sm:mt-7">{children}</div>
         <ul className="mt-8 grid grid-cols-2 gap-x-3 gap-y-2.5 text-[13px] leading-snug text-white/85 sm:flex sm:flex-wrap sm:gap-6 sm:text-sm">
           <li className="flex items-start gap-2"><BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent-300" aria-hidden /> No hidden charges</li>
-          <li className="flex items-start gap-2"><Zap className="mt-0.5 h-4 w-4 shrink-0 text-accent-300" aria-hidden /> Instant confirmation</li>
+          <li className="flex items-start gap-2"><Zap className="mt-0.5 h-4 w-4 shrink-0 text-accent-300" aria-hidden /> Tickets by email</li>
           <li className="flex items-start gap-2"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent-300" aria-hidden /> Secure payments</li>
           <li className="flex items-start gap-2"><Headset className="mt-0.5 h-4 w-4 shrink-0 text-accent-300" aria-hidden /> Support 9 AM–9 PM daily</li>
         </ul>

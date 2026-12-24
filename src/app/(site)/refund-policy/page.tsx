@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ContactBlock, LegalPage } from "@/components/legal/legal-page";
+import { ContactBlock, GrievanceBlock, LegalPage } from "@/components/legal/legal-page";
 import { sellerDetails } from "@/lib/legal/seller";
 
 export const metadata: Metadata = { title: "Cancellation and refunds", description: "How to cancel a Max Travel booking, what you get back and how long refunds take." };
@@ -42,7 +42,7 @@ export default async function RefundPolicyPage() {
                 <li><strong>Travel insurance premium,</strong> once the policy has been issued, unless the insurer allows it to be cancelled.</li>
                 {ourFee > 0 ? <li><strong>Our cancellation charge</strong> of {inr(ourFee)} per booking, plus GST.</li> : <li>We do not add a cancellation charge of our own.</li>}
               </ul>
-              <p>Non-refundable fares and rooms return nothing except, for flights, the airport taxes the airline agrees to refund.</p>
+              <p>Non-refundable rooms return nothing. On a non-refundable flight you still get back the statutory taxes and airport fees (UDF, ADF and PSF), and the same applies if you didn&apos;t travel.</p>
             </>
           ),
         },
@@ -53,6 +53,8 @@ export default async function RefundPolicyPage() {
               <li>The airline sets the cancellation fee, which depends on the fare type and how close to departure you cancel. We show the fare rules before you pay.</li>
               <li>The figure we show when you cancel is the airline&apos;s quote. The final refund follows the amount the airline settles, which is usually the same.</li>
               <li><strong>If the airline cancels your flight</strong> or changes it by a lot, you can take the airline&apos;s alternative or a full refund of the fare.</li>
+              <li><strong>Within 48 hours of booking,</strong> India&apos;s aviation rules ask airlines to let you cancel or change without their charge, with exceptions for flights that leave soon. Call us in that time and we will ask the airline. Our booking fee still applies.</li>
+              <li>The airline can&apos;t charge more than the basic fare plus fuel surcharge for cancelling.</li>
               <li>For partial cancellations, such as one traveller out of three, the airline&apos;s fee applies to the travellers you cancel.</li>
             </ul>
           ),
@@ -79,8 +81,8 @@ export default async function RefundPolicyPage() {
           title: "When you get the money",
           body: (
             <ul>
-              <li>We start your refund as soon as the service provider confirms the cancellation. For most bookings that is the same day; some airlines take a few days.</li>
-              <li>Refunds go back the way you paid. Banks usually show them within 5 to 7 working days of us starting the refund. UPI and wallet refunds are often faster.</li>
+              <li>We start your refund as soon as the service provider confirms the cancellation. For most bookings that is the same day. India&apos;s aviation rules give airlines up to 14 working days for tickets bought through an agent.</li>
+              <li>Refunds go back the way you paid. Banks usually show them within 5 to 7 working days of us starting the refund, so a flight refund should reach you within about 21 working days of cancelling, and usually much sooner. UPI and wallet refunds are often faster.</li>
               <li>If a payment went through but your booking couldn&apos;t be confirmed, we refund the full amount automatically.</li>
               <li>We email you when a refund starts, with the amount.</li>
             </ul>
@@ -90,8 +92,10 @@ export default async function RefundPolicyPage() {
           title: "Questions about a refund",
           body: (
             <>
-              <p>If a refund hasn&apos;t reached you after 10 working days, write to us with your booking reference and we will send you the bank reference to trace it.</p>
+              <p>If a refund hasn&apos;t reached you 10 working days after we email that it has started, write to us with your booking reference and we will send you the bank reference to trace it.</p>
               <ContactBlock s={s} />
+              <p>Still not settled? Write to our grievance officer:</p>
+              <GrievanceBlock s={s} />
             </>
           ),
         },
