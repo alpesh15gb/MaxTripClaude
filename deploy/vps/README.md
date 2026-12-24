@@ -33,6 +33,12 @@ sudo bash maxtravel-docker.sh rollback  # maxtravel.in back on the old app in se
 sudo bash maxtravel-docker.sh status    # what is live right now
 ```
 
+If a later build turns out badly, go back to the version before it. The database isn't changed:
+
+```bash
+sudo bash maxtravel-docker.sh previous  # run it again to return to the newer version
+```
+
 Optional, before step 3: `sudo bash maxtravel-docker.sh stage` shows the new app at a test address
 (`maxtravel-v2.<server-ip>.sslip.io`) with a new nginx file of its own; `unstage` removes it.
 It asks before getting a Let's Encrypt certificate with your existing certbot account. Without

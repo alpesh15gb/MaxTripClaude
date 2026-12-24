@@ -6,6 +6,7 @@
 #   sudo bash maxtravel-docker.sh stage      optional: show the new app at a test address
 #   sudo bash maxtravel-docker.sh cutover    back up, then point maxtravel.in at the new app
 #   sudo bash maxtravel-docker.sh rollback   point maxtravel.in back at the old app
+#   sudo bash maxtravel-docker.sh previous   go back to the version before the last build (run it again to return)
 #   sudo bash maxtravel-docker.sh status     where things stand
 #   sudo bash maxtravel-docker.sh unstage    remove the test address
 #   sudo bash maxtravel-docker.sh stop       stop the new app (only while maxtravel.in is on the old one)
@@ -55,7 +56,7 @@ MODE="check"
 if [[ $# -gt 0 && "$1" != -* ]]; then MODE="$1"; shift; fi
 
 usage() {
-  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 Options:
@@ -1429,6 +1430,37 @@ cmd_rollback() {
   say "  or stop it with: sudo bash $0 stop"
 }
 
+# After a build that turns out badly: start the version before it, which build keeps. The database is not
+# changed, so bookings made since stay. rollback is different: it goes back to the old app.
+cmd_previous() {
+  need_root; load_state
+  need_built
+  local now="$IMAGE" want="${PREV_IMAGE:-}" id
+  [[ "$want" == maxtravel-v2-app:* && "$want" != "$now" ]] || die "there is no earlier version to go back to. Nothing was changed."
+  docker image inspect "$want" >/dev/null 2>&1 || die "the earlier version ($want) is no longer on this server. Nothing was changed."
+  [[ "$(grep -cF "\"$now\"" "$COMPOSE")" == 1 ]] || die "$COMPOSE doesn't name the running version ($now) once, so I can't switch it safely. Nothing was changed."
+  id="$(docker run --rm --network none "$want" head -c 100 .next/BUILD_ID 2>/dev/null || true)"
+  [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || die "couldn't read the earlier version's build number. Nothing was changed."
+  head1 "Go back one version"
+  say "  Running now: $now"
+  say "  Going to:    $want"
+  say "  The database, settings and bookings stay as they are. The site is away for a few seconds."
+  confirm "Start the earlier version?" || die "stopped. Nothing was changed."
+  cp -p "$COMPOSE" "$COMPOSE.prev"
+  sed -i "s#\"$now\"#\"$want\"#" "$COMPOSE"
+  if ! dc up -d --no-deps app >/dev/null 2>&1 || ! wait_http "http://127.0.0.1:$NEW_PORT/" || ! health_check "$NEW_PORT"; then
+    mv "$COMPOSE.prev" "$COMPOSE"
+    dc up -d --no-deps app >/dev/null 2>&1 && wait_http "http://127.0.0.1:$NEW_PORT/" \
+      || die "the earlier version failed the checks above, and $now didn't come back up either. See: sudo docker logs --tail 50 ${PROJECT}-app-1"
+    die "the earlier version failed the checks above, so $now is running again."
+  fi
+  rm -f "$COMPOSE.prev"
+  PREV_IMAGE="$now"; IMAGE="$want"; BUILD_ID="$id"; BUILT_AT="${want#*:}"
+  save_state
+  say ""
+  say "${B}The app is back on $want.${N} Run the same command again to return to $now."
+}
+
 cmd_stop() {
   need_root; write_helper; load_state
   [[ -f "$COMPOSE" ]] || { ok "the new app isn't set up"; return 0; }
@@ -1836,6 +1868,7 @@ main() {
     unstage) start_log; cmd_unstage ;;
     cutover) start_log; cmd_cutover ;;
     rollback) start_log; cmd_rollback ;;
+    previous) start_log; cmd_previous ;;
     stop) start_log; cmd_stop ;;
     status) start_log; cmd_status ;;
     backup) cmd_backup ;;
