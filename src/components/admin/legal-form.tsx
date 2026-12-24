@@ -41,11 +41,11 @@ export function LegalForm({ values, fromEnv }: { values: LegalValues; fromEnv: P
             hint={!values[f.name] && fromEnv[f.name] ? `Using ${fromEnv[f.name]} from extra.env until you save one here.` : f.hint}
             className={f.wide ? "sm:col-span-2" : undefined}
           >
-            <Input name={f.name} type={f.type ?? "text"} defaultValue={values[f.name]} placeholder={f.placeholder} className={f.mono ? "font-mono uppercase" : undefined} autoComplete="off" />
+            <Input name={f.name} type={f.type ?? "text"} defaultValue={state?.typed?.[f.name] ?? values[f.name]} placeholder={f.placeholder} className={f.mono ? "font-mono uppercase" : undefined} autoComplete="off" />
           </Field>
         ))}
       </div>
-      <Checkbox name="approved" defaultChecked={values.approved} label="I've reviewed the policy pages. Remove the “Draft for review” note from them." />
+      <Checkbox name="approved" key={state?.typed ? `typed-${state.typed.approved}` : "saved"} defaultChecked={state?.typed ? state.typed.approved === "on" : values.approved} label="I've reviewed the policy pages. Remove the “Draft for review” note from them." />
       <SubmitButton size="sm" pendingText="Saving…">
         Save company details
       </SubmitButton>

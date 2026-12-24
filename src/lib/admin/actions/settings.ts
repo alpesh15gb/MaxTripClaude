@@ -8,7 +8,7 @@ import { checkLegal } from "@/lib/legal/validate";
 import { LEGAL_KEYS } from "@/lib/legal/seller";
 import { RETENTION_KEYS } from "@/lib/legal/retention-days";
 
-export type FormState = { ok?: boolean; message?: string; errors?: Record<string, string> } | null;
+export type FormState = { ok?: boolean; message?: string; errors?: Record<string, string>; /** What was typed, so a mistake in one field doesn't clear the others. */ typed?: Record<string, string> } | null;
 
 const Schema = z.object({
   phone: z.string().trim().regex(/^\+?[0-9][0-9\s-]{8,17}$/, "Enter a phone number, e.g. +91 70950 18018"),
@@ -33,10 +33,11 @@ export async function saveBrandAction(_p: FormState, fd: FormData): Promise<Form
 }
 
 export async function saveLegalAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const typed = Object.fromEntries([...fd].filter((e): e is [string, string] => typeof e[1] === "string" && !e[0].startsWith("$")));
   try {
     const admin = await assertAdmin();
     const r = checkLegal(Object.fromEntries(fd.entries()));
-    if (!r.ok) return { ok: false, errors: r.errors };
+    if (!r.ok) return { ok: false, errors: r.errors, message: "Nothing was saved. Please check the marked fields.", typed };
     const d = r.data;
     const values: Record<string, string> = {
       [LEGAL_KEYS.legalName]: d.legalName,
@@ -59,7 +60,7 @@ export async function saveLegalAction(_p: FormState, fd: FormData): Promise<Form
     revalidatePath("/", "layout");
     return { ok: true, message: "Company details saved. They show on invoices, the footer and the policy pages." };
   } catch (e) {
-    return { ok: false, message: errMsg(e) };
+    return { ok: false, message: errMsg(e), typed };
   }
 }
 
