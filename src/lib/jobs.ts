@@ -6,6 +6,7 @@ import { recheckPendingBookings } from "@/lib/booking/service";
 import { progressCancellations } from "@/lib/booking/cancellation";
 import { supplierMode } from "@/lib/providers";
 import { pruneFunnel } from "@/lib/funnel";
+import { applyRetention } from "@/lib/retention";
 
 // Background work while the server runs: paid bookings still waiting on the supplier, cancellations
 // still with the airline, the TripJack wallet, and old sign-in codes. Started from instrumentation.ts.
@@ -36,6 +37,13 @@ export async function runJobsOnce() {
   if (supplierMode() === "TRIPJACK" && Date.now() - lastWalletCheck > 30 * 60_000) {
     lastWalletCheck = Date.now();
     await checkWallet().catch((e) => notes.push(`wallet error: ${(e as Error).message}`));
+  }
+  try {
+    const r = await applyRetention();
+    if (r.ids) notes.push(`passport details removed from ${r.ids} old bookings`);
+    if (r.enquiries) notes.push(`${r.enquiries} old enquiries deleted`);
+  } catch (e) {
+    notes.push(`retention error: ${(e as Error).message}`);
   }
   const now = new Date();
   await Promise.allSettled([

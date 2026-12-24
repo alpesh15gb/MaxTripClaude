@@ -35,7 +35,7 @@ function hotelsForCity(cityCode: string): HotelSummary[] {
     } while (used.has(name));
     used.add(name);
     const stars = pick(r, [2, 3, 3, 3, 4, 4, 4, 5, 5]);
-    const rating = Math.min(4.9, Math.round((3.4 + r() * 1.3 + (stars - 3) * 0.12) * 10) / 10);
+    r(); // was a made-up guest rating; the draw stays so the rest of each sample hotel is unchanged
     const base = (intl ? 5200 : 1400) * Math.pow(1.62, stars - 2) * (0.75 + r() * 0.6);
     const area = pick(r, city.areas);
     const amen = [...AMENITIES].sort(() => r() - 0.5).slice(0, between(r, 5, 10));
@@ -49,8 +49,9 @@ function hotelsForCity(cityCode: string): HotelSummary[] {
       id: `${cityCode}-${i + 1}`,
       name: name.replace("Hotel Hotel", "Hotel"),
       stars,
-      rating,
-      reviews: between(r, 40, 4200),
+      // No invented guest ratings or review counts, even in the sandbox: the site is public.
+      rating: 0,
+      reviews: (r(), 0),
       area,
       city: city.name,
       address: `${between(r, 1, 240)}, ${area}, ${city.name}`,

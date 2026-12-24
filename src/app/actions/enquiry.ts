@@ -16,7 +16,7 @@ export async function sendEnquiry(_prev: EnquiryState, form: FormData): Promise<
   const user = await currentUser().catch(() => null);
   const raw: Record<string, unknown> = { ...values, flexible: values.flexible === "on", flights: values.flights === "on" };
   try {
-    const res = await createEnquiry(raw, { ip, userId: user?.id ?? null });
+    const res = await createEnquiry(raw, { userId: user?.id ?? null });
     return res.ok ? res : { ...res, values };
   } catch (e) {
     console.error("[enquiry]", e);

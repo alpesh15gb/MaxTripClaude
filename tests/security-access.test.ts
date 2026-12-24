@@ -171,12 +171,15 @@ describe("company bookings", () => {
     expect(await canAccessBooking(b)).toBe(true);
   });
 
-  const submit = (id: string, travellerUserId: string) => redirectOf(submitCheckoutAction(undefined, fd({ bookingId: id, travellerUserId, payload: JSON.stringify({ travellers: [traveller], contact }) })));
+  const submit = (id: string, travellerUserId: string) => redirectOf(submitCheckoutAction(undefined, fd({ bookingId: id, travellerUserId, payload: JSON.stringify({ travellers: [traveller], contact }), consent: "on" })));
 
   it("let only admins and approvers choose who travels, from active colleagues", async () => {
     await createSession(emp);
     const mine = await corpDraft(emp);
+    const unticked = await submitCheckoutAction(undefined, fd({ bookingId: mine.id, travellerUserId: colleague.id, payload: JSON.stringify({ travellers: [traveller], contact }) }));
+    expect(unticked).toMatchObject({ error: expect.stringMatching(/tick the box/) });
     expect(await submit(mine.id, colleague.id)).toBe(`/booking/${mine.id}`);
+    expect((await db.booking.findUniqueOrThrow({ where: { id: mine.id } })).consentAt).toBeInstanceOf(Date);
     expect((await fresh(mine.id)).travellerUserId).toBe(emp.id);
 
     await createSession(boss);
@@ -232,7 +235,7 @@ describe("sign-in and sign-up limits", () => {
 
   it("limits new accounts from one address", async () => {
     ip.value = "203.0.113.8";
-    const join = (i: number) => signupAction(undefined, fd({ name: "New Person", email: emp.email, mobile: "9876543210", password: `password-${i}` }));
+    const join = (i: number) => signupAction(undefined, fd({ name: "New Person", email: emp.email, mobile: "9876543210", password: `password-${i}`, consent: "on" }));
     for (let i = 0; i < 10; i++) expect((await join(i))?.error).toMatch(/already exists/);
     expect((await join(11))?.error).toMatch(/Too many attempts/);
   });

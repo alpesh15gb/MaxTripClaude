@@ -11,7 +11,7 @@ import { StartBookingButton } from "@/components/checkout/start-booking-button";
 import { EmptyState, LinkButton } from "@/components/ui";
 import type { InsurancePlan } from "@/lib/providers";
 import { parseInsuranceSearch } from "@/lib/search-params";
-import { priceList } from "@/lib/pricing";
+import { feeNote, priceList } from "@/lib/pricing";
 import { currentActor } from "@/app/actions/booking";
 import { track } from "@/lib/funnel";
 import { cn, fmtDate, money, parseDay } from "@/lib/format";
@@ -33,6 +33,7 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
     error = searchError(e, "We couldn't get insurance plans just now. Please try again in a moment.");
   }
   const actor = await currentActor();
+  const fees = await feeNote("INSURANCE", actor.channel);
   const prices = await priceList(plans, (p) => p.premium, () => ({ product: "INSURANCE", channel: actor.channel, companyId: actor.companyId }));
   const days = Math.max(1, Math.round((parseDay(q.endDate).getTime() - parseDay(q.startDate).getTime()) / 86400000) + 1);
   if (!error) await track({
@@ -64,6 +65,7 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
               <div>
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-accent-600">{plans[0]?.product ?? "International trip"}</p>
                 <h1 className="text-xl font-extrabold tracking-tight text-ink-900 sm:text-2xl">Plans for your trip to {q.destination}</h1>
+                <p className="mt-1 text-sm text-ink-600">{fees}</p>
               </div>
               <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-600">
                 <span className="flex items-center gap-1.5"><CalendarDays className="h-4 w-4 text-ink-400" /> {fmtDate(q.startDate)} – {fmtDate(q.endDate)} · {days} day{days > 1 ? "s" : ""}</span>

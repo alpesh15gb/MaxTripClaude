@@ -8,6 +8,7 @@ import { Alert, Checkbox, Field, Input, Select, Textarea } from "@/components/ui
 import { SubmitButton } from "@/components/ui/submit-button";
 import { BUDGETS, HOTEL_TYPES, TOUR_IDEAS, VISA_COUNTRIES, VISA_PURPOSES } from "@/lib/enquiry-options";
 import { cn } from "@/lib/format";
+import { ConsentBox, PrivacyLink, TermsLink } from "@/components/legal/consent-box";
 
 export interface EnquiryPrefill {
   name?: string;
@@ -207,13 +208,16 @@ export function EnquiryForm({ kind, prefill, deskPhone, deskTel, today }: { kind
             </Field>
           </div>
           {kind === "VISA" && (
-            <Field label="Your city" error={err("city")}>
-              <Input name="city" defaultValue={v("city", "Hyderabad")} autoComplete="address-level2" />
+            <Field label="Your city" hint="Optional. Some countries take applications by where you live." error={err("city")}>
+              <Input name="city" defaultValue={v("city")} autoComplete="address-level2" />
             </Field>
           )}
         </section>
 
-        <div className="space-y-3">
+        <div className="space-y-4">
+          <ConsentBox error={err("consent")} defaultChecked={v("consent") === "on"}>
+            I agree to Max Travel using these details to contact me about this enquiry, as the <PrivacyLink /> explains, and to the <TermsLink />.
+          </ConsentBox>
           <SubmitButton size="lg" className="w-full" pendingText="Sending…">
             {kind === "TOUR" ? "Get my holiday plan" : "Get visa help"}
           </SubmitButton>

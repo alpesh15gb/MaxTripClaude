@@ -100,7 +100,7 @@ function buildFares(r: () => number, base: number, q: FlightSearch, airline: Air
       refundable: k.ref,
       cabinBaggage: q.cabin === "BUSINESS" || q.cabin === "FIRST" ? "2 x 7 kg" : "7 kg",
       checkinBaggage: q.cabin === "BUSINESS" ? "35 kg" : q.cabin === "FIRST" ? "40 kg" : k.chk,
-      seatsLeft: r() > 0.6 ? between(r, 1, 9) : undefined,
+      seatsLeft: (r() > 0.6 && r(), undefined), // no made-up "seats left"; the draws keep the other sample values the same
       mealIncluded: k.meal,
       changeFee: k.ref ? (i === 2 ? 0 : 2250) : 3250,
       cancelFee: k.ref ? (i === 2 ? 0 : 3000) : undefined,

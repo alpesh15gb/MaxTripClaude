@@ -82,7 +82,7 @@ export function crossSellFor(it: Itinerary): Offer[] {
     });
   } else {
     out.push({ href: "/hotels", icon: BedDouble, title: "Find a stay", body: "Hotels with free cancellation.", tone: "bg-brand-50 text-brand-600" });
-    out.push({ href: "/flights", icon: Plane, title: "Book a flight", body: "Low fares, instant e-tickets.", tone: "bg-accent-50 text-accent-600" });
+    out.push({ href: "/flights", icon: Plane, title: "Book a flight", body: "Compare fares and airlines.", tone: "bg-accent-50 text-accent-600" });
   }
   return out.slice(0, 3);
 }

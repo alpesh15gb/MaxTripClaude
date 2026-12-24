@@ -28,6 +28,7 @@ import { allow, allowAddress } from "@/lib/rate-limit";
 import { currentVisitor, takeLiveSearch } from "@/lib/search/limit";
 import { SupplierError } from "@/lib/providers/types";
 import { saveTravellers } from "@/lib/saved-travellers";
+import { CONSENT_NEEDED, consentGiven, consentStamp } from "@/lib/legal/version";
 
 export type ActionState = { error?: string; ok?: boolean; message?: string } | undefined;
 
@@ -167,6 +168,7 @@ export async function submitCheckoutAction(_prev: ActionState, fd: FormData): Pr
     if (!(await allowCheckout(b))) return { error: TOO_MANY };
     const input = parseCheckout(String(fd.get("payload")));
     if (!input) return { error: "Something in these details couldn't be read. Please check the names, dates and contact details and try again." };
+    if (!consentGiven(fd)) return { error: CONSENT_NEEDED };
     const travellerUserId = fd.get("travellerUserId") ? String(fd.get("travellerUserId")) : null;
     // Who travels decides who approves, so only the company's admins and approvers may choose someone else.
     if (travellerUserId && b.companyId && travellerUserId !== b.travellerUserId) {
@@ -175,6 +177,7 @@ export async function submitCheckoutAction(_prev: ActionState, fd: FormData): Pr
       if (emp) await db.booking.updateMany({ where: { id: b.id, status: { in: ["DRAFT", "PAYMENT_FAILED", "PENDING_PAYMENT"] }, payments: { none: { status: "SUCCESS" } } }, data: { travellerUserId: emp.id, approvedAt: null, approvedById: null, approvalNote: null } }); // someone else travelling needs a new approval
     }
     const saved = await saveDetails(bookingId, input);
+    await db.booking.update({ where: { id: bookingId }, data: consentStamp() });
     const user = await currentUser();
     if (fd.get("saveTravellers") === "1") {
       if (user) await saveTravellers(user.id, input.travellers).catch((e) => console.warn("[saved-travellers]", (e as Error).message));

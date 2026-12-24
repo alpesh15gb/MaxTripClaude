@@ -20,13 +20,14 @@ import { SearchTabs } from "@/components/search/search-tabs";
 import { CopyCode } from "@/components/site/copy-code";
 import { SectionTitle } from "@/components/ui";
 import { db } from "@/lib/db";
-import { addDays, money, toDay } from "@/lib/format";
+import { addDays, fmtDate, money, toDay } from "@/lib/format";
 import { supplierMode } from "@/lib/providers";
 import { cachedCalendar, searchFlights } from "@/lib/search/flights";
 import { SearchLink } from "@/components/search/prefetch-link";
 import { airportOf } from "@/lib/airports";
 import { CITIES, isDomestic } from "@/lib/providers/mock/data";
-import { priceList } from "@/lib/pricing";
+import { feeNote, priceList } from "@/lib/pricing";
+import { BRAND } from "@/lib/brand";
 import { flightSearchUrl, hotelSearchUrl } from "@/lib/search-params";
 import { currentActor } from "@/app/actions/booking";
 
@@ -93,7 +94,7 @@ const OFFER_STYLE = [
 ];
 
 export default async function Home() {
-  const [promos, routes] = await Promise.all([offers(), routeFares()]);
+  const [promos, routes, fees] = await Promise.all([offers(), routeFares(), currentActor().then((a) => feeNote("FLIGHT", a.channel))]);
   const inDate = toDay(addDays(new Date(), 14));
   const outDate = toDay(addDays(new Date(), 16));
   const destinations = CITIES.filter((c) => c.popular).slice(0, 9);
@@ -109,9 +110,9 @@ export default async function Home() {
             Flights · Hotels · Cabs · Insurance · Holidays · Visa
           </p>
           <h1 className="mt-5 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight text-balance sm:text-5xl lg:text-6xl">
-            Go further. <span className="bg-gradient-to-r from-accent-300 to-accent-500 bg-clip-text text-transparent">Pay less.</span> Book in a minute.
+            Go further. <span className="bg-gradient-to-r from-accent-300 to-accent-500 bg-clip-text text-transparent">Clear prices.</span> Easy booking.
           </h1>
-          <p className="mt-4 max-w-xl text-base text-white/75 sm:text-lg">Real-time fares from every major airline, handpicked stays and verified cabs, with the full price shown upfront.</p>
+          <p className="mt-4 max-w-xl text-base text-white/75 sm:text-lg">Flights, hotels, cabs and travel insurance in one place, with taxes included and our booking fee shown upfront.</p>
         </div>
       </section>
 
@@ -119,7 +120,7 @@ export default async function Home() {
         <SearchTabs defaultTab="flights" className="animate-fade-up" />
         <ul className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
-            { icon: <Zap className="h-4 w-4" />, t: "Instant confirmation", s: "E-tickets in seconds" },
+            { icon: <Zap className="h-4 w-4" />, t: "E-tickets by email", s: "Usually within minutes" },
             { icon: <ReceiptText className="h-4 w-4" />, t: "No hidden charges", s: "Taxes & fees shown upfront" },
             { icon: <Lock className="h-4 w-4" />, t: "Secure payments", s: "Powered by Razorpay" },
             { icon: <Headset className="h-4 w-4" />, t: "Real travel desk", s: "Secunderabad, 9 AM–9 PM" },
@@ -162,9 +163,9 @@ export default async function Home() {
       {/* Popular routes */}
       <section className="container-page mt-16" aria-labelledby="routes">
         <SectionTitle
-          eyebrow="Fly for less"
+          eyebrow="Flights"
           title={<span id="routes">Popular flight routes</span>}
-          sub={routes.some((r) => r.price != null) ? "Lowest one-way fares for next week." : "Tap a route to see next week's fares."}
+          sub={routes.some((r) => r.price != null) ? `One-way fares for ${fmtDate(routes[0].date)}, one adult. ${fees}.` : "Tap a route to see next week's fares."}
           action={
             <Link href="/flights" className="hidden items-center gap-1 text-sm font-bold text-brand-700 hover:text-brand-800 sm:inline-flex">
               Search all flights <ArrowRight className="h-4 w-4" />
@@ -212,7 +213,7 @@ export default async function Home() {
 
       {/* Destinations */}
       <section className="container-page mt-16" aria-labelledby="dest">
-        <SectionTitle eyebrow="Trending stays" title={<span id="dest">Where India is travelling</span>} sub="Handpicked hotels in the season's most loved places." />
+        <SectionTitle eyebrow="Stays" title={<span id="dest">Hotels by city</span>} sub="Pick a city to see rooms and prices." />
         <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {destinations.map((c, i) => (
             <li key={c.code} className={i === 0 ? "col-span-2 row-span-2 lg:col-span-2" : ""}>
@@ -266,8 +267,8 @@ export default async function Home() {
         <SectionTitle eyebrow="Why MaxTravel" title={<span id="why">Travel booking, minus the stress</span>} />
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { icon: <ReceiptText className="h-5 w-5" />, t: "The price you see is the price you pay", s: "Every tax and fee is shown before you pay. No surprises at the last step." },
-            { icon: <Zap className="h-5 w-5" />, t: "Fast, live inventory", s: "Fares and rooms come straight from airlines and hotels, so what you book is really available." },
+            { icon: <ReceiptText className="h-5 w-5" />, t: "No hidden charges", s: "Prices include taxes. Our booking fee is shown with the results and itemised before you pay." },
+            { icon: <Zap className="h-5 w-5" />, t: "Checked before you pay", s: "We check the price and availability again at checkout, and show you any change first." },
             { icon: <BadgeCheck className="h-5 w-5" />, t: "Easy changes & refunds", s: "Cancel or change from My trips. Refunds go back to your original payment method." },
             { icon: <Headset className="h-5 w-5" />, t: "People you can call or visit", s: "Our desk in Ramgopalpet, Secunderabad picks up from 9 AM to 9 PM, all 7 days." },
           ].map((x) => (
@@ -289,8 +290,8 @@ export default async function Home() {
               <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-accent-200 ring-1 ring-white/15">
                 <BriefcaseBusiness className="h-3.5 w-3.5" aria-hidden /> MaxTravel for Business
               </p>
-              <h2 id="corp" className="mt-4 text-2xl font-extrabold tracking-tight sm:text-4xl">Corporate travel your finance team will love</h2>
-              <p className="mt-3 max-w-xl text-white/75">Travel policies, approvals, a company wallet and GST invoices in one place. Your team books in minutes, you stay in control.</p>
+              <h2 id="corp" className="mt-4 text-2xl font-extrabold tracking-tight sm:text-4xl">Corporate travel, approvals and bills in one place</h2>
+              <p className="mt-3 max-w-xl text-white/75">Travel policies, approvals, a company wallet and an invoice for every booking. Your team books, you stay in control.</p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <Link href="/corporate/register" className="inline-flex h-12 items-center gap-2 rounded-xl bg-white px-5 text-sm font-bold text-ink-900 hover:bg-white/90">
                   Register your company <ArrowRight className="h-4 w-4" />
@@ -305,7 +306,7 @@ export default async function Home() {
                 { icon: <BadgeCheck className="h-5 w-5" />, t: "Policy & approvals" },
                 { icon: <Wallet className="h-5 w-5" />, t: "Company wallet & credit" },
                 { icon: <ReceiptText className="h-5 w-5" />, t: "GST invoices" },
-                { icon: <BadgePercent className="h-5 w-5" />, t: "Negotiated fares" },
+                { icon: <BadgePercent className="h-5 w-5" />, t: "Trip reports" },
               ].map((x) => (
                 <li key={x.t} className="rounded-2xl bg-white/10 p-4 ring-1 ring-white/10 backdrop-blur">
                   <span className="text-accent-300">{x.icon}</span>
@@ -321,11 +322,11 @@ export default async function Home() {
       <section className="container-page mt-16" aria-label="MaxTravel in numbers">
         <ul className="grid grid-cols-2 divide-ink-100 rounded-3xl border border-ink-100 bg-white shadow-soft sm:grid-cols-4 sm:divide-x">
           {[
-            // Factual product promises. The rating is Max Travel's Google listing as of Dec 2026; update it as reviews grow.
+            // Facts only. The rating comes from brand.ts, with the number of reviews and when it was read.
             { v: "4-in-1", s: "Flights, hotels, cabs & insurance" },
             { v: "₹0", s: "Hidden charges at checkout" },
-            { v: "GST", s: "Invoices for every booking" },
-            { v: "5.0★", s: "Google rating for our Secunderabad desk" },
+            { v: "Invoice", s: "With every booking" },
+            { v: `${BRAND.rating.value.toFixed(1)}★`, s: `Google rating from ${BRAND.rating.count} reviews, ${BRAND.rating.asOf}` },
           ].map((x) => (
             <li key={x.s} className="px-5 py-6 text-center">
               <p className="inline-flex items-center gap-1.5 text-2xl font-extrabold tracking-tight text-ink-900 sm:text-3xl">

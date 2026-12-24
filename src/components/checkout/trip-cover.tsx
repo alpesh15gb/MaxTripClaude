@@ -63,7 +63,7 @@ export function TripCover({
                 <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                   <span className="font-bold text-ink-900">
                     {o.name}
-                    {o.recommended && offers.length > 1 && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">Popular</span>}
+                    {o.recommended && offers.length > 1 && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">Recommended</span>}
                   </span>
                   <span className="text-sm font-extrabold text-ink-900 tabular">
                     {money(o.price)} <span className="font-medium text-ink-500">{pax > 1 ? `for ${pax} travellers` : "for 1 traveller"}</span>

@@ -57,7 +57,7 @@ export default function CorporateRegisterPage() {
                 <BadgeCheck className="h-4 w-4 text-emerald-600" /> What you&apos;ll need
               </p>
               <ul className="mt-3 list-disc space-y-1.5 pl-5 text-ink-600">
-                <li>Company GSTIN and PAN</li>
+                <li>Company GSTIN</li>
                 <li>Registered address</li>
                 <li>Your work email and mobile</li>
               </ul>

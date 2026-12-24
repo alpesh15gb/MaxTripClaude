@@ -125,7 +125,7 @@ export function PhotoViewer({ photos, name, start, onClose }: { photos: HotelPho
           {photos.map((t, n) => (
             <button key={t.url} data-i={n} type="button" onClick={() => setI(n)} className={`h-16 w-24 shrink-0 overflow-hidden rounded-lg ring-2 ${n === i ? "ring-white" : "opacity-60 ring-transparent hover:opacity-100"}`} aria-label={`Photo ${n + 1}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={t.thumb} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+              <img src={t.thumb} alt={t.caption || `${name} photo ${n + 1}`} loading="lazy" decoding="async" className="h-full w-full object-cover" />
             </button>
           ))}
         </div>

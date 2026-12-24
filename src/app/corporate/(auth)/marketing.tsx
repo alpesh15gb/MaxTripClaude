@@ -4,7 +4,7 @@ import { BizLogoLight } from "@/components/corporate/biz-logo";
 const POINTS = [
   { icon: Scale, title: "Policy control", body: "Set cabin, fare and hotel limits once. Every booking is checked automatically." },
   { icon: ClipboardCheck, title: "Approvals that move", body: "Out-of-policy trips go to the right manager, who approves in one click." },
-  { icon: FileText, title: "GST invoices", body: "A GST-compliant invoice for every booking, ready for your finance team." },
+  { icon: FileText, title: "GST invoices", body: "An invoice for every booking, with your GSTIN on it." },
   { icon: Landmark, title: "Consolidated billing", body: "One prepaid wallet or credit line for the whole company. No personal cards." },
 ];
 
@@ -31,7 +31,7 @@ export function MarketingPanel() {
         </ul>
       </div>
       <p className="relative flex items-center gap-2 text-sm text-white/60">
-        <BadgeCheck className="h-4 w-4 text-emerald-300" /> Dedicated account manager · Travel desk 9 AM–9 PM daily
+        <BadgeCheck className="h-4 w-4 text-emerald-300" /> Travel desk open 9 AM–9 PM daily
       </p>
     </div>
   );

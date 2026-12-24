@@ -5,6 +5,7 @@ import { hashPassword } from "@/lib/auth";
 import { tempPassword } from "@/lib/corporate/data";
 import { emailEnabled } from "@/lib/email";
 import { issuePasswordLink } from "@/lib/password-reset";
+import { consentStamp } from "@/lib/legal/version";
 
 // Accounts somebody else opens for a person. With email on, that person gets a link and nobody else ever
 // holds a password. Without email a temporary password is shown once; it only opens the "choose your own"
@@ -38,7 +39,7 @@ export const isTaken = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequ
 /** Opens a personal account that waits for its owner to follow the emailed link. */
 export async function pendingCustomer(email: string, name: string, phone: string) {
   try {
-    return await db.user.create({ data: { email, name, phone, role: "CUSTOMER", emailPending: true } });
+    return await db.user.create({ data: { email, name, phone, role: "CUSTOMER", emailPending: true, ...consentStamp() } });
   } catch (e) {
     if (isTaken(e)) return db.user.findUniqueOrThrow({ where: { email } });
     throw e;

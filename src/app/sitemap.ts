@@ -16,6 +16,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ["/tours", 0.7, "weekly"],
     ["/visa", 0.7, "weekly"],
     ["/corporate", 0.5, "monthly"],
+    ["/about", 0.5, "monthly"],
     ["/contact", 0.6, "monthly"],
     ["/terms", 0.3, "yearly"],
     ["/privacy", 0.3, "yearly"],

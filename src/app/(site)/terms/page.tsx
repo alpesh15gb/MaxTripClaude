@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ContactBlock, LegalPage } from "@/components/legal/legal-page";
+import { ContactBlock, GrievanceBlock, LegalPage } from "@/components/legal/legal-page";
 import { sellerDetails } from "@/lib/legal/seller";
 
 export const metadata: Metadata = { title: "Terms of use", description: "The terms for using MaxTravel and booking flights, hotels, cabs and travel insurance with Max Travel." };
@@ -16,7 +16,7 @@ export default async function TermsPage() {
           <p>
             These terms apply when you use this website or book through it. The website is run by {s.legalName} (&quot;Max Travel&quot;, &quot;we&quot;, &quot;us&quot;), a travel agency at {s.address}.
           </p>
-          <p>By searching, creating an account or making a booking you agree to these terms. Please read them with our <Link href="/refund-policy" className="font-semibold text-brand-700">cancellation and refund policy</Link> and our <Link href="/privacy" className="font-semibold text-brand-700">privacy policy</Link>.</p>
+          <p>You agree to these terms when you create an account, send an enquiry or make a booking. Please read them with our <Link href="/refund-policy" className="font-semibold text-brand-700">cancellation and refund policy</Link> and our <Link href="/privacy" className="font-semibold text-brand-700">privacy policy</Link>.</p>
         </>
       }
       sections={[
@@ -64,7 +64,7 @@ export default async function TermsPage() {
             <ul>
               <li>Enter names exactly as they appear on the ID or passport each traveller will carry. Airlines may refuse boarding or charge for name corrections.</li>
               <li>You are responsible for valid ID, passports, visas, health requirements and any permits needed for your trip. Our visa help is advice and paperwork support; the decision rests with the embassy or authority.</li>
-              <li>Reach the airport, hotel or pick-up point in good time. A missed flight or no-show is treated as the service provider&apos;s rules say and is usually not refundable.</li>
+              <li>Reach the airport, hotel or pick-up point in good time. A missed flight or no-show is treated as the service provider&apos;s rules say. The fare is usually not refundable, but on flights you can still claim the airport taxes and fees.</li>
             </ul>
           ),
         },
@@ -112,9 +112,8 @@ export default async function TermsPage() {
           title: "Complaints and contact",
           body: (
             <>
-              <p>
-                Write to us first and we will reply within 48 hours. If you are not satisfied, write to our grievance officer{s.grievanceName ? `, ${s.grievanceName},` : ""} at <a href={`mailto:${s.grievanceEmail}`}>{s.grievanceEmail}</a>. We acknowledge complaints within 48 hours and aim to resolve them within one month.
-              </p>
+              <p>Write to us first and we will reply within 48 hours. If you are not satisfied, write to our grievance officer:</p>
+              <GrievanceBlock s={s} />
               <ContactBlock s={s} />
               <p>We may update these terms. The date at the top shows the latest version. The terms in force when you booked apply to that booking.</p>
             </>

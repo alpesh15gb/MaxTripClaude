@@ -29,8 +29,7 @@ export function LogoMark({ className, light }: { className?: string; light?: boo
       src={light ? "/brand/maxtravel-mark-white.png" : "/brand/maxtravel-mark.png"}
       width={233}
       height={233}
-      alt=""
-      aria-hidden
+      alt="MaxTravel"
       className={cn("object-contain", className ?? "h-9 w-9")}
       draggable={false}
     />

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ContactBlock, LegalPage } from "@/components/legal/legal-page";
 import { sellerDetails } from "@/lib/legal/seller";
 
-export const metadata: Metadata = { title: "Fees and charges", description: "Max Travel's booking fees, GST and cancellation charges, in full." };
+export const metadata: Metadata = { title: "Pricing and fees", description: "How Max Travel's prices work: booking fees, GST and cancellation charges, in full." };
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
@@ -21,8 +21,8 @@ export default async function FeesPage() {
   return (
     <LegalPage
       path="/fees"
-      title="Fees and charges"
-      intro={<p>Every price on this site includes the airline&apos;s, hotel&apos;s or operator&apos;s taxes. The only extra is our booking fee, shown before you pay. Nothing is added after that.</p>}
+      title="Pricing and fees"
+      intro={<p>Prices for flights, hotels and cabs change with demand, so you see the live price when you search. That price is in Indian rupees and includes taxes and our service charge. The only extra we add is the booking fee below, shown with the results and again before you pay. Tour packages and visa help are quoted by our desk before you commit to anything.</p>}
       sections={[
         {
           title: "Booking fee",
@@ -71,7 +71,7 @@ export default async function FeesPage() {
           title: "Invoices",
           body: (
             <>
-              <p>We email a GST invoice for our fee with every booking. Business customers can add their GSTIN at checkout.</p>
+              <p>We email an invoice with every booking. Business customers can add their GSTIN at checkout.</p>
               <ContactBlock s={s} />
             </>
           ),
