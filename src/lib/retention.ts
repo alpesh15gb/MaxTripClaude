@@ -21,21 +21,23 @@ export async function clearTravellerIds(days: number, now = Date.now()) {
         { OR: [{ endDate: { lt: old } }, { endDate: null, travelDate: { lt: old } }, { status: { in: UNPAID }, updatedAt: { lt: old } }] },
       ],
     },
-    select: { id: true, travellers: true, updatedAt: true },
+    select: { id: true },
     take: BATCH,
   });
   let cleared = 0;
-  for (const b of rows) {
+  for (const { id } of rows) {
+    const b = await db.booking.findUnique({ where: { id } });
+    if (!b) continue;
     let list: unknown;
     try {
       list = JSON.parse(b.travellers);
     } catch {
-      continue;
+      continue; // not a list, or encrypted with a key this server doesn't have
     }
     if (!Array.isArray(list)) continue;
     const travellers = JSON.stringify(list.map((t) => ({ ...t, passportNo: undefined, passportExpiry: undefined, dob: undefined })));
     // Only if nobody changed the booking meanwhile, and without making it look recently changed.
-    cleared += (await db.booking.updateMany({ where: { id: b.id, travellers: b.travellers }, data: { travellers, updatedAt: b.updatedAt } })).count;
+    cleared += (await db.booking.updateMany({ where: { id: b.id, updatedAt: b.updatedAt }, data: { travellers, updatedAt: b.updatedAt } })).count;
   }
   return cleared;
 }

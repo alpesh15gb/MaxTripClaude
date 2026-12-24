@@ -432,6 +432,8 @@ def compose(env_json, secrets, image, port, out, db_mem, app_mem, subnet=""):
     env = json.load(open(env_json))
     dbpw = open(os.path.join(secrets, "db-password")).read().strip()
     env["AUTH_SECRET"] = open(os.path.join(secrets, "auth-secret")).read().strip()
+    data_key = os.path.join(secrets, "data-key")
+    if os.path.exists(data_key): env["DATA_ENCRYPTION_KEY"] = open(data_key).read().strip()
     env["DATABASE_URL"] = "postgresql://maxtravel:%s@db:5432/maxtravel?schema=public" % dbpw
     esc = lambda v: str(v).replace("$", "$$")
     labels = {"in.maxtravel.deploy": "maxtravel-v2"}
@@ -979,6 +981,8 @@ cmd_build() {
   chown 1000:1000 "$BASE_DIR/cache/npm"
   [[ -s "$SECRETS/db-password" ]] || openssl rand -hex 24 >"$SECRETS/db-password"
   [[ -s "$SECRETS/auth-secret" ]] || openssl rand -base64 48 | tr -d '\n' >"$SECRETS/auth-secret"
+  # Locks passport details and birth dates in the database. Never replaced once made: without it they can't be read.
+  [[ -s "$SECRETS/data-key" ]] || { openssl rand -base64 48 | tr -d '\n' >"$SECRETS/data-key"; }
   rm -rf "$SECRETS/pem.new"; mkdir -p "$SECRETS/pem.new"
   py envmap "$TMPD/old.json" "$SECRETS/pem.new" "https://$DOMAIN" write "$TRIPJACK_URL" "$PAYGLOCAL_URL" "$SECRETS/extra.env" >/dev/null
   mv "$SECRETS/pem.new/app-env.json" "$SECRETS/app-env.json.new"
@@ -1003,6 +1007,11 @@ cmd_build() {
     rm -rf "$rel/.git"
   fi
   [[ -f "$rel/package.json" && -f "$rel/prisma/schema.prisma" ]] || die "that code doesn't look like MaxTravel (no package.json or prisma/schema.prisma)."
+  # Asked now: after the first builder run, root doesn't look inside the release folder any more.
+  local locks=0; [[ -f "$rel/scripts/traveller-data.mjs" ]] && locks=1
+  if [[ $locks == 0 && -n "${IMAGE:-}" ]] && locks_details "$IMAGE"; then
+    abort_build "this older code can't read the encrypted passport details. To go back a version use: sudo bash $0 previous"
+  fi
   py pgschema "$rel/prisma/schema.prisma" "$rel/prisma/postgres/schema.prisma"
   # The Dockerfile stays outside the release folder, where package code could rewrite it.
   local dockerfile="$TMPD/Dockerfile"
@@ -1114,10 +1123,18 @@ EOF
   DOCKER_BUILDKIT=$kit docker build -q --label "$OWNER_LABEL" -f "$dockerfile" -t "$image" "$rel" >/dev/null || { abort_build "building the app image failed."; }
   ok "image $image ($(docker image inspect -f '{{.Size}}' "$image" | awk '{printf "%.0f MB", $1/1048576}'))"
 
+  if [[ $locks == 1 ]]; then
+    dc run --rm --no-deps -T app node scripts/traveller-data.mjs check >"$TMPD/details.txt" 2>&1 </dev/null || {
+      tail -3 "$TMPD/details.txt" | sed 's/^/    /'
+      abort_build "the encrypted passport details can't be read with $SECRETS/data-key. Put the saved copy of that key back and build again."; }
+    ok "passport details: $(tail -1 "$TMPD/details.txt")"
+  fi
+
   head1 "8. Trial run and health check"
   local cport=3300; while port_busy "$cport"; do cport=$((cport + 1)); done
   docker rm -f "${PROJECT}-candidate" >/dev/null 2>&1 || true
-  dc run -d --no-deps --name "${PROJECT}-candidate" -p "127.0.0.1:$cport:3000" app >>"$blog" 2>&1 || { tail -5 "$blog"; abort_build "the trial run didn't start."; }
+  # Without background jobs: this trial must not change bookings, or encrypt records the running version still reads.
+  dc run -d --no-deps -e JOBS=off --name "${PROJECT}-candidate" -p "127.0.0.1:$cport:3000" app >>"$blog" 2>&1 || { tail -5 "$blog"; abort_build "the trial run didn't start."; }
   if ! wait_http "http://127.0.0.1:$cport/" || ! health_check "$cport"; then
     docker logs --tail 30 "${PROJECT}-candidate" 2>&1 | sed 's/^/    /'
     docker rm -f "${PROJECT}-candidate" >/dev/null
@@ -1136,7 +1153,11 @@ EOF
   head1 "9. Start"
   dc up -d --no-deps app >>"$blog" 2>&1
   if ! wait_http "http://127.0.0.1:$NEW_PORT/" || ! health_check "$NEW_PORT" >/dev/null; then
-    if [[ -n "${IMAGE:-}" ]]; then restore_compose; dc up -d --no-deps app >/dev/null 2>&1; warn "went back to the previous image $IMAGE"; else dc stop app >/dev/null 2>&1; fi
+    if [[ -n "${IMAGE:-}" ]]; then
+      if [[ $locks == 1 ]] && ! locks_details "$IMAGE"; then
+        unlock_details || warn "couldn't decrypt the passport details for the earlier version; bookings changed in the last minute may not open until the next build"
+      fi
+      restore_compose; dc up -d --no-deps app >/dev/null 2>&1; warn "went back to the previous image $IMAGE"; else dc stop app >/dev/null 2>&1; fi
     abort_build "the app didn't come up on port $NEW_PORT."
   fi
   ok "new app running: http://127.0.0.1:$NEW_PORT (container ${PROJECT}-app-1)"
@@ -1152,6 +1173,13 @@ EOF
   ls -1dt "$BASE_DIR"/releases/* 2>/dev/null | tail -n +4 | xargs -r rm -rf
   save_state
   verify_others "$before"
+  if [[ $locks == 1 && ! -f "$STATE_DIR/data-key-noted" ]]; then
+    say ""
+    warn "passport details are now encrypted with a key of their own: $SECRETS/data-key"
+    say "  Copy it to your password manager, not next to the backups. Without it, those details can't be read again."
+    say "  Show it with: sudo cat $SECRETS/data-key"
+    : >"$STATE_DIR/data-key-noted"
+  fi
   say ""
   if [[ "$LIVE" == new ]]; then
     say "${B}$DOMAIN now runs this new version.${N} The previous one ($PREV_IMAGE) is kept."
@@ -1160,6 +1188,15 @@ EOF
     say "  Optional test address: sudo bash $0 stage"
     say "  Switch $DOMAIN:        sudo bash $0 cutover"
   fi
+}
+
+# Versions from before encryption show locked passport details as gibberish and would send them to the airline.
+locks_details() { docker run --rm --network none "$1" test -f scripts/traveller-data.mjs >/dev/null 2>&1; }
+
+unlock_details() {  # stop the app and decrypt the details, with the version the compose file names
+  dc stop app >/dev/null 2>&1 || return 1
+  dc run --rm --no-deps -T app node scripts/traveller-data.mjs open >"$TMPD/details.txt" 2>&1 </dev/null || { tail -3 "$TMPD/details.txt" | sed 's/^/    /'; return 1; }
+  ok "passport details: $(tail -1 "$TMPD/details.txt")"
 }
 
 abort_build() {  # undo a failed build: previous compose file, no half-built image or release folder
@@ -1430,8 +1467,9 @@ cmd_rollback() {
   say "  or stop it with: sudo bash $0 stop"
 }
 
-# After a build that turns out badly: start the version before it, which build keeps. The database is not
-# changed, so bookings made since stay. rollback is different: it goes back to the old app.
+# After a build that turns out badly: start the version before it, which build keeps. Bookings made since stay.
+# Only one thing in the database changes: a version from before encryption gets the passport details decrypted,
+# and they are encrypted again within minutes of returning to the newer one. rollback is different: it goes back to the old app.
 cmd_previous() {
   need_root; load_state
   need_built
@@ -1444,8 +1482,17 @@ cmd_previous() {
   head1 "Go back one version"
   say "  Running now: $now"
   say "  Going to:    $want"
-  say "  The database, settings and bookings stay as they are. The site is away for a few seconds."
+  local unlock=0
+  if locks_details "$now" && ! locks_details "$want"; then
+    unlock=1
+    say "  Bookings and settings stay. The earlier version can't read encrypted passport details, so they are"
+    say "  decrypted first and stay readable in the database until you return to the newer version."
+  else say "  The database, settings and bookings stay as they are. The site is away for a few seconds."; fi
   confirm "Start the earlier version?" || die "stopped. Nothing was changed."
+  if [[ $unlock == 1 ]] && ! unlock_details; then
+    dc up -d --no-deps app >/dev/null 2>&1 || true
+    die "couldn't decrypt the passport details, so $now is running again. Nothing was changed."
+  fi
   cp -p "$COMPOSE" "$COMPOSE.prev"
   sed -i "s#\"$now\"#\"$want\"#" "$COMPOSE"
   if ! dc up -d --no-deps app >/dev/null 2>&1 || ! wait_http "http://127.0.0.1:$NEW_PORT/" || ! health_check "$NEW_PORT"; then

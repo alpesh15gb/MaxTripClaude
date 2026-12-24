@@ -90,6 +90,7 @@ export default async function SettingsPage() {
         { k: dbKey, ok: set(dbKey), note: sqlite ? "SQLite (local)" : "External database" },
         { k: "APP_URL", ok: set("APP_URL"), note: appUrlHttps ? "HTTPS" : "Not HTTPS" },
         { k: "AUTH_SECRET", ok: secretOk, note: secretOk ? "Strong" : "Missing or default" },
+        { k: "DATA_ENCRYPTION_KEY", ok: set("DATA_ENCRYPTION_KEY"), note: set("DATA_ENCRYPTION_KEY") ? "Locks passport details" : "Not set; AUTH_SECRET is used" },
       ],
     },
     {

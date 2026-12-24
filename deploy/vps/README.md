@@ -33,7 +33,8 @@ sudo bash maxtravel-docker.sh rollback  # maxtravel.in back on the old app in se
 sudo bash maxtravel-docker.sh status    # what is live right now
 ```
 
-If a later build turns out badly, go back to the version before it. The database isn't changed:
+If a later build turns out badly, go back to the version before it. Bookings made since stay. A version from before
+passport details were encrypted gets them decrypted first; returning to the newer version encrypts them again:
 
 ```bash
 sudo bash maxtravel-docker.sh previous  # run it again to return to the newer version
@@ -64,6 +65,17 @@ sudo bash maxtravel-docker.sh clear-demo --delete   # lists it again, asks you t
   new was added after the list was shown. Everything is deleted in one step or not at all.
 - The backup is `/var/backups/maxtravel-v2/before-clear-demo-<time>.dump`. It is kept until you delete it, and the
   command prints the three lines that put it back. The old app's database is never touched.
+
+## The key for passport details
+
+Passport numbers, their expiry dates and birth dates are encrypted in the database. The first `build` with this makes
+the key, `/opt/maxtravel-v2/secrets/data-key`, and records stored earlier are encrypted within minutes of the start.
+
+- **Copy the key once** to a password manager: `sudo cat /opt/maxtravel-v2/secrets/data-key`. Database backups don't
+  contain it, on purpose. Lose it and those details can't be read again; everything else in a backup still can.
+- **Restoring on another server:** put the key back in that file before `build`. `build` stops when the key doesn't fit.
+- Backups made before this hold the details unencrypted. Nightly ones go after 14 days (`BACKUP_KEEP_DAYS`); the ones
+  from `clear-demo` and copies elsewhere stay until you delete them.
 
 ## Good to know before you switch
 

@@ -123,7 +123,7 @@ export default async function PrivacyPage() {
         },
         {
           title: "Security",
-          body: <p>Data travels over encrypted connections, passwords are stored hashed, admin access needs a second sign-in step, and access to booking data is limited to our staff who need it. If a breach affects your data, we will tell you and the Data Protection Board as the law requires.</p>,
+          body: <p>Data travels over encrypted connections, passwords are stored hashed, passport details and birth dates are stored encrypted, admin access needs a second sign-in step, and access to booking data is limited to our staff who need it. If a breach affects your data, we will tell you and the Data Protection Board as the law requires.</p>,
         },
         {
           title: "Children",

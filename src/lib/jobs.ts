@@ -6,6 +6,7 @@ import { recheckPendingBookings } from "@/lib/booking/service";
 import { progressCancellations } from "@/lib/booking/cancellation";
 import { supplierMode } from "@/lib/providers";
 import { pruneFunnel } from "@/lib/funnel";
+import { lockOldDetails } from "@/lib/lock-details";
 import { applyRetention } from "@/lib/retention";
 
 // Background work while the server runs: paid bookings still waiting on the supplier, cancellations
@@ -37,6 +38,13 @@ export async function runJobsOnce() {
   if (supplierMode() === "TRIPJACK" && Date.now() - lastWalletCheck > 30 * 60_000) {
     lastWalletCheck = Date.now();
     await checkWallet().catch((e) => notes.push(`wallet error: ${(e as Error).message}`));
+  }
+  try {
+    const r = await lockOldDetails();
+    if (r.locked) notes.push(`passport details encrypted in ${r.locked} records`);
+    if (r.unreadable) notes.push(`encryption error: ${r.unreadable} records need another key`);
+  } catch (e) {
+    notes.push(`encryption error: ${(e as Error).message}`);
   }
   try {
     const r = await applyRetention();

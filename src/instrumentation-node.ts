@@ -4,6 +4,7 @@ export async function startNodeTasks() {
   const { authSecret } = await import("./lib/secret");
   try {
     authSecret();
+    (await import("./lib/traveller-crypto.mjs")).keyring(); // a DATA_ENCRYPTION_KEY that is too short
   } catch (e) {
     console.error(`\n[start-up] ${(e as Error).message}\nThe server is stopping.\n`);
     process.exit(1);
