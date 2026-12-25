@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, Plane } from "lucide-react";
+import { ArrowRight, BedDouble, Plane } from "lucide-react";
 import { FlightSearchForm } from "@/components/search/flight-search-form";
 import { AirlineLogo } from "@/components/ui";
 import { AIRLINE_BY_CODE, AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
@@ -11,6 +11,10 @@ import { flightSearchUrl } from "@/lib/search-params";
 import { addDays, fmtDate, money, toDay } from "@/lib/format";
 import { BRAND } from "@/lib/brand";
 import { feeNote } from "@/lib/pricing";
+import { JsonLd } from "@/components/site/json-ld";
+import { breadcrumbSchema, pageMetadata } from "@/lib/site/seo";
+import { CITIES } from "@/lib/providers/mock/data";
+import { cityPath } from "@/lib/site/cities";
 
 export const revalidate = 1800;
 
@@ -21,11 +25,11 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
   if (!r) return { title: "Flights" };
   const a = AIRPORT_BY_CODE[r.from];
   const b = AIRPORT_BY_CODE[r.to];
-  return {
-    title: `${a.city} to ${b.city} flights`,
-    description: `Compare ${a.city} (${r.from}) to ${b.city} (${r.to}) flight fares, see the cheapest days this month and book with ${BRAND.name}, Secunderabad.`,
-    alternates: { canonical: routePath(r.from, r.to) },
-  };
+  return pageMetadata({
+    title: `${a.city} to ${b.city} flights: cheapest days and fares`,
+    description: `Compare ${a.city} (${r.from}) to ${b.city} (${r.to}) flight fares, see the cheapest days this month and book with ${BRAND.name}, Secunderabad. Taxes included.`,
+    path: routePath(r.from, r.to),
+  });
 }
 
 export default async function RoutePage({ params }: P) {
@@ -42,10 +46,12 @@ export default async function RoutePage({ params }: P) {
   const airlines = [...new Set(priced.map((d) => d.airline).filter(Boolean) as string[])].map((c) => AIRLINE_BY_CODE[c]?.name ?? c);
   const search = (date: string) => flightSearchUrl({ from: r.from, to: r.to, date, pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" });
   const fees = await feeNote("FLIGHT", "B2C");
+  const stay = CITIES.find((c) => c.name === to.city);
   const others = POPULAR_ROUTES.filter(([a, b]) => !(a === r.from && b === r.to)).slice(0, 12);
 
   return (
     <div className="pb-10">
+      <JsonLd data={breadcrumbSchema([["Flights", "/flights"], [`${from.city} to ${to.city} flights`, routePath(r.from, r.to)]])} />
       <section className="hero-mesh pb-10 pt-8 text-white sm:pt-12">
         <div className="container-page">
           <p className="text-xs font-bold uppercase tracking-[0.14em] text-accent-300">Flights</p>
@@ -95,6 +101,11 @@ export default async function RoutePage({ params }: P) {
           <Link href={routePath(r.to, r.from)} className="flex items-center gap-3 rounded-2xl border border-ink-100 bg-white p-4 text-sm font-semibold text-ink-800 shadow-soft hover:border-brand-300">
             <Plane className="h-4 w-4 -scale-x-100 text-brand-600" aria-hidden /> {to.city} to {from.city} flights <ArrowRight className="ml-auto h-4 w-4 text-ink-400" />
           </Link>
+          {stay && (
+            <Link href={cityPath(stay.code)} className="flex items-center gap-3 rounded-2xl border border-ink-100 bg-white p-4 text-sm font-semibold text-ink-800 shadow-soft hover:border-brand-300">
+              <BedDouble className="h-4 w-4 text-brand-600" aria-hidden /> Hotels in {stay.name} <ArrowRight className="ml-auto h-4 w-4 text-ink-400" />
+            </Link>
+          )}
           <div className="rounded-2xl border border-ink-100 bg-white p-4 text-sm text-ink-600 shadow-soft">
             <p className="font-bold text-ink-900">Book with a real travel desk</p>
             <p className="mt-1">Call {BRAND.phone} ({BRAND.hoursShort}) or visit us in Ramgopalpet, Secunderabad.</p>
@@ -114,7 +125,7 @@ export default async function RoutePage({ params }: P) {
           ))}
         </ul>
       </section>
-      <p className="sr-only">Updated {fmtDate(today)}</p>
+      <p className="container-page mt-6 text-xs text-ink-400">Fares on this page updated {fmtDate(today)}.</p>
     </div>
   );
 }

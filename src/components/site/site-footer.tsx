@@ -6,6 +6,15 @@ import { BRAND, altEmailFor, telHref } from "@/lib/brand";
 import { LEGAL_PAGES, legalFrom } from "@/lib/legal/seller";
 import { analyticsId } from "@/lib/site/cookie-choice";
 import { CookieSettingsButton } from "./cookie-consent";
+import { POPULAR_ROUTES, routePath } from "@/lib/site/routes";
+import { HOTEL_CITIES, cityPath } from "@/lib/site/cities";
+import { AIRPORT_BY_CODE, CITY_BY_CODE } from "@/lib/providers/mock/data";
+
+// Plain links to the route and city pages, so every page leads search engines (and shoppers) to them.
+const POPULAR = [
+  { title: "Popular flights", links: POPULAR_ROUTES.slice(0, 14).map(([a, b]) => [`${AIRPORT_BY_CODE[a].city} to ${AIRPORT_BY_CODE[b].city}`, routePath(a, b)] as const) },
+  { title: "Hotels by city", links: HOTEL_CITIES.slice(0, 12).map((c) => [`Hotels in ${CITY_BY_CODE[c].name}`, cityPath(c)] as const) },
+];
 
 const COLS = [
   { title: "Book", links: [["Flights", "/flights"], ["Hotels", "/hotels"], ["Cabs", "/cabs"], ["Travel insurance", "/insurance"], ["Tour packages", "/tours"], ["Visa help", "/visa"]] },
@@ -66,6 +75,22 @@ export async function SiteFooter() {
             </ul>
           </div>
         ))}
+      </div>
+      <div className="border-t border-ink-100">
+        <div className="container-page grid gap-6 py-8 md:grid-cols-2">
+          {POPULAR.map((g) => (
+            <div key={g.title}>
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-ink-400">{g.title}</p>
+              <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+                {g.links.map(([label, href]) => (
+                  <li key={href}>
+                    <Link href={href} className="text-xs font-medium text-ink-500 hover:text-brand-700">{label}</Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
       </div>
       <div className="border-t border-ink-100">
         <nav aria-label="Policies" className="container-page flex flex-wrap gap-x-5 gap-y-2 pt-5 text-xs">

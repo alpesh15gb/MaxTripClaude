@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site/seo";
 import Link from "next/link";
 import { ContactBlock, GrievanceBlock, LegalPage } from "@/components/legal/legal-page";
 import { sellerDetails } from "@/lib/legal/seller";
 
-export const metadata: Metadata = { title: "Terms of use", description: "The terms for using MaxTravel and booking flights, hotels, cabs and travel insurance with Max Travel." };
+export const metadata: Metadata = pageMetadata({ title: "Terms of use", description: "The terms for using MaxTravel and booking flights, hotels, cabs and travel insurance with Max Travel.", path: "/terms" });
 
 export default async function TermsPage() {
   const s = await sellerDetails();

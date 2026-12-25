@@ -7,7 +7,7 @@ import { Alert } from "@/components/ui";
 import { CorporateLoginForm } from "@/components/corporate/login-form";
 import { MarketingPanel } from "../marketing";
 
-export const metadata: Metadata = { title: "Sign in · MaxTravel Business" };
+export const metadata: Metadata = { title: { absolute: "Sign in · MaxTravel Business" }, robots: { index: false, follow: true } };
 
 export default async function CorporateLoginPage({ searchParams }: { searchParams: Promise<{ reset?: string }> }) {
   const { reset } = await searchParams;

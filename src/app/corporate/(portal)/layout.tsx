@@ -4,7 +4,7 @@ import { pendingApprovalCount } from "@/lib/corporate/data";
 import { money } from "@/lib/format";
 import { PortalShell } from "@/components/corporate/shell";
 
-export const metadata: Metadata = { title: { default: "MaxTravel for Business", template: "%s · MaxTravel Business" } };
+export const metadata: Metadata = { title: { default: "MaxTravel for Business", template: "%s · MaxTravel Business" }, robots: { index: false, follow: false } };
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const user = await requireCorporate(); // also sends pending and suspended companies to their notice page

@@ -30,6 +30,16 @@ import { feeNote, priceList } from "@/lib/pricing";
 import { BRAND } from "@/lib/brand";
 import { flightSearchUrl, hotelSearchUrl } from "@/lib/search-params";
 import { currentActor } from "@/app/actions/booking";
+import { JsonLd } from "@/components/site/json-ld";
+import { pageMetadata, travelAgencySchema, websiteSchema } from "@/lib/site/seo";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = pageMetadata({
+  title: "MaxTravel · Flights, Hotels, Cabs & Holidays from Hyderabad",
+  absoluteTitle: true,
+  description: "Book flights, hotels, cabs, travel insurance and holidays with Max Travel, a real travel desk in Secunderabad, Hyderabad. Taxes included, fees shown upfront.",
+  path: "/",
+});
 
 export const dynamic = "force-dynamic";
 
@@ -101,6 +111,7 @@ export default async function Home() {
 
   return (
     <>
+      <JsonLd data={[travelAgencySchema(), websiteSchema()]} />
       {/* Hero */}
       <section className="hero-mesh relative overflow-hidden pb-44 pt-16 text-white sm:pb-48">
         <HeroDecor />
@@ -110,9 +121,11 @@ export default async function Home() {
             Flights · Hotels · Cabs · Insurance · Holidays · Visa
           </p>
           <h1 className="mt-5 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight text-balance sm:text-5xl lg:text-6xl">
-            Go further. <span className="bg-gradient-to-r from-accent-300 to-accent-500 bg-clip-text text-transparent">Clear prices.</span> Easy booking.
+            Book flights, hotels &amp; cabs. <span className="bg-gradient-to-r from-accent-300 to-accent-500 bg-clip-text text-transparent">Clear prices.</span> Easy booking.
           </h1>
-          <p className="mt-4 max-w-xl text-base text-white/75 sm:text-lg">Flights, hotels, cabs and travel insurance in one place, with taxes included and our booking fee shown upfront.</p>
+          <p className="mt-4 max-w-xl text-base text-white/75 sm:text-lg">
+            Flights, hotels, cabs, travel insurance and holidays in one place, with taxes included and our booking fee shown upfront. Booked online or with our travel desk in Secunderabad, Hyderabad.
+          </p>
         </div>
       </section>
 
