@@ -341,6 +341,9 @@ export interface BookTraveller {
   nationality?: string;
   baggage?: string;
   meal?: string;
+  /** Every extra bag and meal with the flight segment it is for, at most one of each per segment. */
+  bags?: { segmentId: string; code: string }[];
+  meals?: { segmentId: string; code: string }[];
   /** Seats picked for this traveller, one per segment at most. */
   seats?: { segmentId: string; code: string }[];
 }

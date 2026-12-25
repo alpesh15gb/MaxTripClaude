@@ -26,6 +26,8 @@ export type Itinerary =
       /** The airline lets travellers pick seats on this fare. */
       seatSelection?: boolean;
       priceChanged?: { from: number; to: number };
+      /** The flights and price behind each price id, to find them again once the supplier forgets the id. */
+      quoted?: { fareKey: string; net: number }[];
       /** When the supplier's hold on this fare (TripJack review session) runs out. */
       sessionExpiresAt?: string;
     }
@@ -35,7 +37,7 @@ export type Itinerary =
 
 /** What the checkout form gets in the browser (see customer-price.ts). */
 export type CheckoutItinerary =
-  | { kind: "FLIGHT"; refundable: boolean; addons: { baggage: AddonItem[]; meals: AddonItem[] }; requires: { passport: boolean; dob: boolean; gst: boolean }; seatSelection?: boolean }
+  | { kind: "FLIGHT"; refundable: boolean; addons: { baggage: AddonItem[]; meals: AddonItem[] }; /** Segment id to "HYD–DEL", for extras sold per flight. */ legs: Record<string, string>; requires: { passport: boolean; dob: boolean; gst: boolean }; seatSelection?: boolean }
   | { kind: "CAB"; tripType: CabSearch["tripType"]; notes?: CabNotes }
   | { kind: "HOTEL" }
   | { kind: "INSURANCE" };
@@ -52,7 +54,7 @@ export interface SelectedAddon {
   code: string;
   label: string;
   amount: number;
-  /** Seats only: the flight segment the seat is on. */
+  /** The flight segment it is for. Always set for seats, and for bags and meals the airline sells per segment. */
   segmentId?: string;
 }
 

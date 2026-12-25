@@ -1,6 +1,6 @@
 "use server";
 import { db } from "@/lib/db";
-import { emailEnabled } from "@/lib/email";
+import { appUrl, emailEnabled, mailLayout, sendMail } from "@/lib/email";
 import { money } from "@/lib/format";
 import { audit } from "../audit";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
@@ -19,16 +19,38 @@ export async function setCompanyStatusAction(_p: R, fd: FormData): Promise<R> {
     if (status === "ACTIVE" && emailEnabled() && !(await db.user.count({ where: { companyId: id, role: "CORP_ADMIN", active: true, emailPending: false } }))) {
       return { ok: false, message: "Nobody has confirmed the work email of this registration yet. Their travel admin has to open the link we emailed first (or ask for a new one with 'Forgot your password')." };
     }
+    let was = "";
     const c = await db.$transaction(async (tx) => {
       const old = await tx.company.findUniqueOrThrow({ where: { id } });
+      was = old.status;
       await audit(tx, admin, "company-status", `${old.name} (${id})`, { status: old.status }, { status });
       return tx.company.update({ where: { id }, data: { status } });
     });
     refreshAdmin(`/admin/corporates/${id}`, "/admin/corporates");
-    return { ok: true, message: status === "ACTIVE" ? `${c.name} is approved — their team can book now.` : status === "SUSPENDED" ? `${c.name} is suspended. Nobody there can make new bookings.` : `${c.name} moved back to pending.` };
+    if (status === "ACTIVE" && was !== "ACTIVE") {
+      const told = await tellApproved(c, was === "SUSPENDED");
+      return { ok: true, message: `${c.name} is approved, so their team can book now. ${told.length ? `We've emailed ${told.join(", ")}.` : "We couldn't email them, so please let them know yourself."}` };
+    }
+    return { ok: true, message: status === "ACTIVE" ? `${c.name} is already approved.` : status === "SUSPENDED" ? `${c.name} is suspended. Nobody there can make new bookings.` : `${c.name} moved back to pending.` };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
+}
+
+/** Tells the company's travel admins that they can start. Returns the addresses it reached. */
+async function tellApproved(c: { id: string; name: string }, again: boolean) {
+  const reached: string[] = [];
+  for (const u of await db.user.findMany({ where: { companyId: c.id, role: "CORP_ADMIN", active: true }, take: 5 })) {
+    const { html, text } = mailLayout(
+      again ? "Your business account is active again" : "Your business account is approved",
+      [`Hi ${u.name.split(" ")[0]},`, `${c.name} can book with MaxTravel Business now.`, ...(again ? [] : ["Sign in to add your employees, choose who approves trips and set your travel policy."])],
+      { label: "Sign in", href: `${appUrl()}/corporate/login` },
+    );
+    const sent = await sendMail(u.email, again ? "Your MaxTravel Business account is active again" : "Your MaxTravel Business account is approved", html, text).catch((e) => ({ sent: false as const, reason: (e as Error).message }));
+    if (sent.sent) reached.push(u.email);
+    else console.warn(`[corporate] approval email for ${c.id} not sent:`, sent.reason);
+  }
+  return reached;
 }
 
 export async function saveBillingAction(_p: FormState, fd: FormData): Promise<FormState> {

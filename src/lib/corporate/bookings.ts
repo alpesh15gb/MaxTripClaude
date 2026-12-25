@@ -1,3 +1,4 @@
+import { has } from "@/lib/contains";
 import "server-only";
 import type { Prisma, User } from "@prisma/client";
 import { bookingScope, isManager } from "./data";
@@ -38,7 +39,7 @@ export function bookingsWhere(u: Pick<User, "id" | "role" | "companyId">, f: Boo
   if (f.to) and.push({ travelDate: { lt: new Date(new Date(f.to + "T00:00:00").getTime() + 86400000) } });
   if (f.policy === "out") and.push({ NOT: { policyViolations: "[]" } });
   if (f.policy === "in") and.push({ policyViolations: "[]" });
-  if (f.q) and.push({ OR: [{ ref: { contains: f.q.toUpperCase() } }, { title: { contains: f.q } }, { pnr: { contains: f.q.toUpperCase() } }] });
+  if (f.q) and.push({ OR: [{ ref: { contains: f.q.toUpperCase() } }, { title: has(f.q) }, { pnr: { contains: f.q.toUpperCase() } }] });
   return { AND: and };
 }
 

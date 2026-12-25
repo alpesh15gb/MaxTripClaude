@@ -166,7 +166,7 @@ export const razorpay: PaymentGateway = {
   async status(ref) {
     if (!ref.gid) return { status: "PENDING" };
     const s = await settle(ref.gid);
-    return { status: s.status, raw: { paymentId: s.payment?.id, status: s.payment?.status } };
+    return { status: s.status, amount: s.payment ? s.payment.amount / 100 : undefined, currency: s.payment?.currency || undefined, method: s.payment?.method?.toUpperCase(), raw: { orderId: ref.gid, paymentId: s.payment?.id, status: s.payment?.status } };
   },
 
   async refund(gid, amount) {

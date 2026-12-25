@@ -283,19 +283,29 @@ function Hero({ b, firstName, violations, latest, supportPhone, canPay, returned
 
   if (b.status === "PAYMENT_FAILED") {
     const wallet = /wallet|credit/i.test(b.failureReason ?? "");
+    // Approved by the company, but the trip couldn't be booked: nobody tried to pay by card.
+    const notTried = !wallet && !returned && !latest && !!b.failureReason;
     return (
       <section className={cn(shell, "bg-gradient-to-br from-rose-600 via-rose-700 to-ink-900")}>
         <div className="container-page relative">
-          <HeroHead icon={<CircleX className="h-8 w-8" />} eyebrow="Payment unsuccessful" title={returned && !wallet ? "Your payment couldn't be used" : "Your payment didn't go through"} sub={returned && !wallet ? returned : wallet ? forCustomer(b.failureReason) ?? "" : "No money was deducted. If it was, it'll be refunded automatically within 5–7 working days."} />
+          <HeroHead icon={<CircleX className="h-8 w-8" />} eyebrow={notTried ? "Not booked yet" : "Payment unsuccessful"} title={notTried ? "This trip isn't booked yet" : returned && !wallet ? "Your payment couldn't be used" : "Your payment didn't go through"} sub={returned && !wallet ? returned : wallet || notTried ? forCustomer(b.failureReason) ?? "" : "No money was deducted. If it was, it'll be refunded automatically within 5–7 working days."} />
           {canPay && (
             <div className="mt-6 flex flex-wrap gap-3">
               <form action={retryPaymentAction}>
                 <input type="hidden" name="bookingId" value={b.id} />
                 {wallet && <input type="hidden" name="payByCard" value="1" />}
                 <SubmitButton variant="white" size="lg" pendingText="Starting payment…">
-                  <RefreshCw className="h-4 w-4" /> {wallet ? "Pay by card" : `Retry payment · ${money(b.total)}`}
+                  <RefreshCw className="h-4 w-4" /> {wallet ? "Pay by card" : notTried ? "Try again" : `Retry payment · ${money(b.total)}`}
                 </SubmitButton>
               </form>
+              {wallet && (
+                <form action={retryPaymentAction}>
+                  <input type="hidden" name="bookingId" value={b.id} />
+                  <SubmitButton variant="ghost" size="lg" className="text-white hover:bg-white/15 hover:text-white" pendingText="Trying…">
+                    Try the company account again
+                  </SubmitButton>
+                </form>
+              )}
               <LinkButton href={`/checkout/${b.id}`} variant="ghost" size="lg" className="text-white hover:bg-white/15 hover:text-white">
                 Edit details
               </LinkButton>
@@ -315,7 +325,13 @@ function Hero({ b, firstName, violations, latest, supportPhone, canPay, returned
             icon={<AlertTriangle className="h-8 w-8 text-amber-300" />}
             eyebrow="Booking not confirmed"
             title="We couldn't confirm this booking"
-            sub={`The ${b.product === "FLIGHT" ? "airline" : b.product === "HOTEL" ? "hotel" : "partner"} couldn't confirm your booking. A full refund of ${money(b.total)} has been initiated and will reach your original payment method in 5–7 working days.`}
+            sub={`The ${b.product === "FLIGHT" ? "airline" : b.product === "HOTEL" ? "hotel" : "partner"} couldn't confirm your booking. ${
+              b.payments.some((p) => p.status === "SUCCESS")
+                ? `Our desk is returning your ${money(b.total)} and will email you once it is on its way.`
+                : b.payments.some((p) => p.status === "REFUNDED" && ["WALLET", "CREDIT"].includes(p.provider))
+                  ? `${money(b.total)} is back on your company's MaxTravel account.`
+                  : `We've sent back your ${money(b.total)}. It should reach your original payment method in 5–7 working days.`
+            }`}
           />
           <div className="mt-6 flex flex-wrap gap-3">
             <LinkButton href={b.product === "FLIGHT" ? "/flights" : b.product === "HOTEL" ? "/hotels" : b.product === "CAB" ? "/cabs" : "/insurance"} variant="white" size="lg">
@@ -336,7 +352,7 @@ function Hero({ b, firstName, violations, latest, supportPhone, canPay, returned
     const ticketing = !confirming && !!b.failureReason;
     return (
       <section className={cn(shell, "hero-mesh")}>
-        <AutoRefresh />
+        <AutoRefresh max={360} />
         <div className="container-page relative">
           <HeroHead
             icon={<Loader2 className="h-8 w-8 animate-spin" />}

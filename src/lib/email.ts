@@ -14,9 +14,15 @@ export const emailEnabled = () => !!process.env.SMTP_URL;
 let transport: Transporter | null = null;
 function mailer() {
   if (!emailEnabled()) return null;
-  transport ??= nodemailer.createTransport(withTls(process.env.SMTP_URL!));
+  transport ??= nodemailer.createTransport({ url: withTls(process.env.SMTP_URL!), ...PATIENCE });
   return transport;
 }
+
+/** People wait on some of these emails (the page after paying is one), so a mail server that hangs is given up on. */
+const PATIENCE = { connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 };
+
+/** How sending went lately, for the admin dashboard. On globalThis because jobs and pages are bundled apart. */
+export const mailHealth = ((globalThis as { __mtMail?: { failedAt?: Date; reason?: string } }).__mtMail ??= {});
 
 /**
  * smtp:// starts unencrypted and only switches to TLS if the server offers it, which someone on the way can
@@ -35,7 +41,7 @@ export function withTls(raw: string) {
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-const appUrl = () => (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
+export const appUrl = () => (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
 
 /** Header text on one line, so a trip title or name can't add headers of its own. */
 const oneLine = (s: string) => s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim();
@@ -50,7 +56,15 @@ export async function sendMail(to: string | string[], subject: string, html: str
   const list = Array.isArray(to) ? to.filter(isEmailAddress) : [to];
   if (!list.length || !list.every(isEmailAddress)) return { sent: false as const, reason: "The email address isn't valid." };
   // Replies go to the travel desk, not to the no-reply sender.
-  await t.sendMail({ from: process.env.MAIL_FROM || "MaxTravel <no-reply@maxtravel.in>", replyTo: isEmailAddress(replyTo) ? replyTo : BRAND.email, to: list, subject: oneLine(subject), html, text });
+  const mail = { from: process.env.MAIL_FROM || "MaxTravel <no-reply@maxtravel.in>", replyTo: isEmailAddress(replyTo) ? replyTo : BRAND.email, to: list, subject: oneLine(subject), html, text };
+  try {
+    await t.sendMail(mail);
+  } catch (e) {
+    // One refused address says nothing about the mail server.
+    if ((e as { code?: string }).code !== "EENVELOPE") Object.assign(mailHealth, { failedAt: new Date(), reason: (e as Error).message });
+    throw e;
+  }
+  delete mailHealth.failedAt;
   return { sent: true as const };
 }
 

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { computeTotal, markupFor, pickRule, ruleMatches, type PricingContext } from "@/lib/pricing/engine";
-import { getSettings } from "@/lib/pricing";
+import { getSettings, gstRateFrom } from "@/lib/pricing";
 import { airportOf } from "@/lib/airports";
 import { isDomestic } from "@/lib/providers/mock/data";
 import { audit, saveSettings } from "../audit";
@@ -207,7 +207,7 @@ export async function testPriceAction(_p: TestResult, fd: FormData): Promise<Tes
     const settings = await getSettings();
     const feeKey = channel === "CORPORATE" ? `fee.corporate.${product}` : `fee.${product}`;
     const fee = Number(settings[feeKey] ?? settings[`fee.${product}`]) || 0;
-    const gstRate = Number(settings["gst.rate"]) || 18;
+    const gstRate = gstRateFrom(settings["gst.rate"]);
     const t = computeTotal({ supplierFare: net, markup, addonsTotal: 0, convenienceFee: fee, gstRate, discount: 0 });
     return {
       ok: true,

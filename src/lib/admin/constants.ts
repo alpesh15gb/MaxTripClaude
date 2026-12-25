@@ -50,7 +50,7 @@ export const STAGE_SHORT: Record<string, string> = {
 };
 export const stageRank = (s: string) => STAGES.indexOf(s as AdminStage);
 
-export const STATUSES = ["DRAFT", "PENDING_APPROVAL", "PENDING_PAYMENT", "PAYMENT_FAILED", "CONFIRMED", "FAILED", "CANCELLED", "REJECTED"] as const;
+export const STATUSES = ["DRAFT", "PENDING_APPROVAL", "PENDING_PAYMENT", "PAYMENT_FAILED", "CONFIRMED", "FAILED", "CANCELLING", "CANCELLED", "REJECTED"] as const;
 
 export const CHANNEL_LABEL: Record<string, string> = { ALL: "All channels", B2C: "B2C", CORPORATE: "Corporate" };
 

@@ -9,6 +9,8 @@ export function AutoRefresh({ seconds = 5, max = 24 }: { seconds?: number; max?:
     let n = 0;
     const t = setInterval(() => {
       if (++n > max) return clearInterval(t);
+      // Quick for the first two minutes, then every half minute: some confirmations take longer than that.
+      if (n > 24 && n % 6) return;
       router.refresh();
     }, seconds * 1000);
     return () => clearInterval(t);

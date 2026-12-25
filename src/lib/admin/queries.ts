@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { cache } from "react";
+import { has } from "@/lib/contains";
 import { db } from "@/lib/db";
 import { addDays, toDay } from "@/lib/format";
 import { STAGES, stageRank, marginOf } from "./constants";
@@ -56,9 +57,22 @@ export function bookingFilters(sp: SP): BookingFilters {
   };
 }
 
+/** Money that arrived and didn't go where it should, whatever the booking's own status says. */
+const MONEY_STUCK: Prisma.BookingWhereInput = { payments: { some: { status: { in: ["SUCCESS", "CAPTURED_MISMATCH"] }, OR: [{ refundError: { not: null } }, { status: "CAPTURED_MISMATCH" }] } } };
+
+/** Bookings someone has to look at. A payment page that was simply closed isn't one: nothing was paid. */
+export const needsAttention = (): Prisma.BookingWhereInput => ({
+  OR: [
+    { status: "FAILED", createdAt: { gte: addDays(new Date(), -30) }, refundVerifiedAt: null },
+    { status: "PENDING_PAYMENT", updatedAt: { lt: new Date(Date.now() - 30 * 60_000) }, payments: { some: { status: "SUCCESS" } } },
+    { status: "CANCELLING" },
+    MONEY_STUCK,
+  ],
+});
+
 export function bookingWhere(f: BookingFilters): Prisma.BookingWhereInput {
   const and: Prisma.BookingWhereInput[] = [];
-  if (f.status === "ATTENTION") and.push({ OR: [{ status: { in: ["FAILED", "PENDING_PAYMENT", "CANCELLING"] } }, { payments: { some: { status: "CAPTURED_MISMATCH" } } }] });
+  if (f.status === "ATTENTION") and.push(needsAttention());
   else if (f.status) and.push({ status: f.status });
   else and.push({ status: { not: "DRAFT" } });
   if (f.product) and.push({ product: f.product });
@@ -72,16 +86,16 @@ export function bookingWhere(f: BookingFilters): Prisma.BookingWhereInput {
     const digits = q.replace(/\D/g, "");
     and.push({
       OR: [
-        { ref: { contains: q.toUpperCase() } },
-        { pnr: { contains: q.toUpperCase() } },
-        { contactEmail: { contains: q.toLowerCase() } },
-        { contactName: { contains: q } },
-        { title: { contains: q } },
+        { ref: has(q.toUpperCase()) },
+        { pnr: has(q.toUpperCase()) },
+        { contactEmail: has(q.toLowerCase()) },
+        { contactName: has(q) },
+        { title: has(q) },
         ...(digits.length >= 4 ? [{ contactPhone: { contains: digits } }] : []),
-        { user: { is: { email: { contains: q.toLowerCase() } } } },
-        { user: { is: { name: { contains: q } } } },
-        { company: { is: { name: { contains: q } } } },
-        { ticketNumbers: { contains: q } },
+        { user: { is: { email: has(q.toLowerCase()) } } },
+        { user: { is: { name: has(q) } } },
+        { company: { is: { name: has(q) } } },
+        { ticketNumbers: has(q) },
       ],
     });
   }
@@ -95,14 +109,7 @@ export const navCounts = cache(async () => {
   const [pendingCompanies, abandonedToday, attention, pendingApproval, newEnquiries] = await Promise.all([
     db.company.count({ where: { status: "PENDING" } }),
     db.funnelSession.count({ where: { completed: false, updatedAt: { gte: today }, stage: { in: ["SELECT", "TRAVELLERS", "PAYMENT"] } } }),
-    db.booking.count({
-      where: {
-        OR: [
-          { status: "FAILED", createdAt: { gte: addDays(new Date(), -30) } },
-          { status: "PENDING_PAYMENT", updatedAt: { lt: new Date(Date.now() - 30 * 60_000) } },
-        ],
-      },
-    }),
+    db.booking.count({ where: needsAttention() }),
     db.booking.count({ where: { status: "PENDING_APPROVAL" } }),
     db.enquiry.count({ where: { status: "NEW" } }),
   ]);
@@ -206,18 +213,19 @@ export async function dashboardData(days: number) {
 }
 
 export async function attentionItems() {
-  const [failed, stuck, companies, approvals] = await Promise.all([
+  const [failed, stuck, companies, approvals, refunds] = await Promise.all([
     db.booking.findMany({
-      where: { status: "FAILED", createdAt: { gte: addDays(new Date(), -30) } },
+      where: { status: "FAILED", createdAt: { gte: addDays(new Date(), -30) }, refundVerifiedAt: null },
       orderBy: { createdAt: "desc" },
       take: 5,
       include: { payments: { select: { status: true, amount: true } } },
     }),
-    db.booking.findMany({ where: { status: "PENDING_PAYMENT", updatedAt: { lt: new Date(Date.now() - 30 * 60_000) } }, orderBy: { updatedAt: "asc" }, take: 5 }),
+    db.booking.findMany({ where: { status: "PENDING_PAYMENT", updatedAt: { lt: new Date(Date.now() - 30 * 60_000) }, payments: { some: { status: "SUCCESS" } } }, orderBy: { updatedAt: "asc" }, take: 5 }),
     db.company.findMany({ where: { status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 5 }),
     db.booking.count({ where: { status: "PENDING_APPROVAL" } }),
+    db.booking.findMany({ where: { AND: [MONEY_STUCK, { status: { not: "FAILED" } }] }, orderBy: { updatedAt: "desc" }, take: 5 }),
   ]);
-  return { failed, stuck, companies, approvals };
+  return { failed, stuck, companies, approvals, refunds };
 }
 
 /* ---------------- Funnels ---------------- */

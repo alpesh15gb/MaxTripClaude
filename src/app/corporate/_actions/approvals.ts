@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireCorporate } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { afterReply } from "@/lib/after-reply";
+import { tellDecision } from "@/lib/booking/approval-mail";
 import { approveBooking, BookingError, rejectBooking } from "@/lib/booking/service";
 
 const schema = z.object({
@@ -32,7 +34,9 @@ export async function decideApprovalAction(fd: FormData) {
   try {
     if (decision === "approve") await approveBooking(b.id, user.id, note || undefined, seen);
     else await rejectBooking(b.id, user.id, note || undefined);
+    await afterReply("approval-mail", () => tellDecision(b.id));
   } catch (e) {
+    if (e instanceof BookingError && e.code === "FARE_CHANGED") await afterReply("approval-mail", () => tellDecision(b.id));
     if (e instanceof BookingError) redirect(`${returnTo}?error=${e.code === "SELF_APPROVAL" ? "self" : e.code === "FARE_CHANGED" ? "changed" : e.code === "LOCKED" ? "edited" : "decided"}`);
     console.error("approval failed", e);
     redirect(`${returnTo}?error=server`);

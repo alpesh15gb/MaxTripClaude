@@ -1,8 +1,10 @@
 import { Suspense } from "react";
-import { AlertTriangle, CalendarClock, Landmark, RefreshCw } from "lucide-react";
+import { AlertTriangle, CalendarClock, Landmark, MailX, RefreshCw } from "lucide-react";
 import { db } from "@/lib/db";
 import { money, timeAgo } from "@/lib/format";
 import { supplierMode } from "@/lib/providers";
+import { emailEnabled, mailHealth } from "@/lib/email";
+import { envNumber } from "@/lib/env-number";
 import { lastRun } from "@/lib/jobs";
 import { adminHref } from "@/lib/admin/path";
 
@@ -17,6 +19,7 @@ export function SystemStrip() {
         <RefreshCw className="h-4 w-4 text-ink-400" />
         Background checks: {lastRun.at ? `${timeAgo(lastRun.at)}${lastRun.ok === false ? " (with errors, see server log)" : ""}` : "not run yet since the last restart"}
       </span>
+      <Mail />
       <Suspense fallback={null}>
         <RefundIssues />
       </Suspense>
@@ -27,11 +30,22 @@ export function SystemStrip() {
   );
 }
 
+/** Only shown when emails aren't going out: customers get tickets, links and refund news that way. */
+function Mail() {
+  const problem = !emailEnabled() ? "Email isn't set up, so no emails go out" : mailHealth.failedAt ? `The last email failed ${timeAgo(mailHealth.failedAt)}` : null;
+  if (!problem) return null;
+  return (
+    <a href={adminHref("/admin/settings")} title={mailHealth.reason} className="inline-flex items-center gap-1.5 font-semibold text-rose-600 hover:underline">
+      <MailX className="h-4 w-4" /> {problem}
+    </a>
+  );
+}
+
 async function Wallet() {
   if (supplierMode() !== "TRIPJACK") return <span className="inline-flex items-center gap-1.5 text-ink-500"><Landmark className="h-4 w-4 text-ink-400" /> TripJack wallet: sample mode</span>;
   const { tripjackBalance } = await import("@/lib/providers/tripjack/balance");
   const r = await tripjackBalance();
-  const floor = Number(process.env.WALLET_ALERT_BELOW || 25000);
+  const floor = envNumber("WALLET_ALERT_BELOW", 25000);
   if (!r.ok) return <span className="inline-flex items-center gap-1.5 text-ink-500" title={r.reason}><Landmark className="h-4 w-4 text-ink-400" /> TripJack wallet: not available ({r.reason.slice(0, 90)})</span>;
   return (
     <span className={`inline-flex items-center gap-1.5 font-semibold ${r.balance < floor ? "text-rose-600" : "text-ink-800"}`}>

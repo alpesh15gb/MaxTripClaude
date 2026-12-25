@@ -1,7 +1,7 @@
 "use server";
 // Tour package and visa enquiry forms.
 import { currentUser } from "@/lib/auth";
-import { allowEnquiry, createEnquiry, TOO_MANY_ENQUIRIES, type EnquiryResult } from "@/lib/enquiry";
+import { allowEnquiry, createEnquiry, type EnquiryResult } from "@/lib/enquiry";
 import { callerAddress } from "@/lib/rate-limit";
 
 export type EnquiryState = (EnquiryResult & { values?: Record<string, string> }) | undefined;
@@ -12,11 +12,10 @@ export async function sendEnquiry(_prev: EnquiryState, form: FormData): Promise<
   // Bots fill every field; people never see this one.
   if (values.website) return { ok: true, ref: "MP000000", kind: values.kind === "VISA" ? "VISA" : "TOUR" };
   const ip = (await callerAddress()) ?? "local";
-  if (!allowEnquiry(ip)) return { ok: false, errors: {}, message: TOO_MANY_ENQUIRIES, values };
   const user = await currentUser().catch(() => null);
   const raw: Record<string, unknown> = { ...values, flexible: values.flexible === "on", flights: values.flights === "on" };
   try {
-    const res = await createEnquiry(raw, { userId: user?.id ?? null });
+    const res = await createEnquiry(raw, { userId: user?.id ?? null, allowed: () => allowEnquiry(ip) });
     return res.ok ? res : { ...res, values };
   } catch (e) {
     console.error("[enquiry]", e);

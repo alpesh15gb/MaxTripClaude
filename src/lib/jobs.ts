@@ -2,7 +2,8 @@ import "server-only";
 import { db } from "@/lib/db";
 import { alertDesk } from "@/lib/alerts";
 import { money } from "@/lib/format";
-import { recheckPendingBookings } from "@/lib/booking/service";
+import { recheckOpenPayments, recheckPendingBookings } from "@/lib/booking/service";
+import { envNumber } from "@/lib/env-number";
 import { progressCancellations } from "@/lib/booking/cancellation";
 import { supplierMode } from "@/lib/providers";
 import { pruneFunnel } from "@/lib/funnel";
@@ -12,7 +13,7 @@ import { applyRetention } from "@/lib/retention";
 // Background work while the server runs: paid bookings still waiting on the supplier, cancellations
 // still with the airline, the TripJack wallet, and old sign-in codes. Started from instrumentation.ts.
 
-const EVERY_MS = Number(process.env.JOBS_EVERY_SECONDS || 300) * 1000;
+const EVERY_MS = Math.max(30, envNumber("JOBS_EVERY_SECONDS", 300)) * 1000;
 let lastWalletCheck = 0;
 
 // Kept on globalThis: instrumentation and the app's routes are bundled apart, so a plain module
@@ -21,8 +22,20 @@ type RunInfo = { at?: Date; ok?: boolean; note?: string };
 const g = globalThis as { __mtJobsLastRun?: RunInfo };
 export const lastRun: RunInfo = (g.__mtJobsLastRun ??= {});
 
-export async function runJobsOnce() {
+let running: Promise<RunInfo> | null = null;
+/** One round of checks. A slow supplier can make a round take longer than the wait between them, so rounds never overlap. */
+export function runJobsOnce() {
+  return (running ??= runAll().finally(() => (running = null)));
+}
+
+async function runAll() {
   const notes: string[] = [];
+  try {
+    const r = await recheckOpenPayments();
+    if (r.found) notes.push(`lost payments found ${r.found}`);
+  } catch (e) {
+    notes.push(`payment check error: ${(e as Error).message}`);
+  }
   try {
     const r = await recheckPendingBookings();
     if (r.checked) notes.push(`pending ${r.checked} (confirmed ${r.confirmed}, failed ${r.failed})`);
@@ -71,8 +84,11 @@ export async function runJobsOnce() {
 async function checkWallet() {
   const { tripjackBalance } = await import("@/lib/providers/tripjack/balance");
   const r = await tripjackBalance();
-  if (!r.ok) return;
-  const floor = Number(process.env.WALLET_ALERT_BELOW || 25000);
+  if (!r.ok) {
+    await alertDesk("wallet-unknown", "We can't read the TripJack wallet", [`TripJack didn't tell us the wallet balance (${r.reason}).`, "Until it does, nobody is warned when the wallet runs low. Check the balance on TripJack."], { everyMinutes: 24 * 60 });
+    return;
+  }
+  const floor = envNumber("WALLET_ALERT_BELOW", 25000);
   if (r.balance < floor) {
     await alertDesk("wallet-low", `TripJack wallet is low: ${money(r.balance)}`, [
       `The TripJack wallet has ${money(r.balance)}, below the alert level of ${money(floor)}.`,

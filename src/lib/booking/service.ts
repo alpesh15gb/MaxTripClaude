@@ -19,12 +19,13 @@ import { sendBookingMessages } from "@/lib/messaging";
 import { fmtDate, money, nightsBetween, parseDay, safeJson, toDay } from "@/lib/format";
 import type { CheckoutInput, Itinerary, SelectedAddon, Traveller } from "./types";
 import { needsApproval, policyViolations } from "./policy";
-import { pricedFor, rematchPriceIds, shownNet } from "@/lib/search/flights";
+import { pricedFor, quotedFares, rematchPriceIds, rememberQuoted, shownNet } from "@/lib/search/flights";
 import { ageOn, coverSearchFor, defaultAges, priceCover, quoteCover, type FlightCover } from "./flight-cover";
 import { checkSeats, SeatError, seatMapsFor, seatsByTraveller } from "./seats";
 import { heldAmount, refundMismatch, refundMoney } from "./refunds";
 import { customerPrice } from "./customer-price";
 import { ensureInvoiceNo } from "./invoice";
+import { tooLate } from "./trip-time";
 import { mailboxKey, PAID, releasePromo, sameShopper, takePromo } from "./promos";
 
 export interface Actor {
@@ -154,21 +155,18 @@ const sessionEnd = (seconds: number) => new Date(Date.now() + Math.min(3600, Mat
  */
 async function renewFlightHold(b: Booking, it: Extract<Itinerary, { kind: "FLIGHT" }>) {
   if (!it.sessionExpiresAt || Date.parse(it.sessionExpiresAt) > Date.now() + 30_000) return;
-  const { r, priceIds } = await reviewFlight(it.search, it.priceIds);
-  assertNet(r.total);
-  const next: Itinerary = { ...it, priceIds, option: r.option, fare: { ...r.fare, total: r.total }, seatSelection: r.seatSelection, sessionExpiresAt: sessionEnd(r.sessionSeconds) };
-  // Picked seats are held against the old review: check them again on the new one.
-  const seats = await recheckSeats(b, r.supplierRef, next);
+  const { r, next, priceIds, extras: seats } = await reviewAgain(b, it);
   const seatPatch = seats ? { addons: JSON.stringify(seats.addons), travellers: JSON.stringify(seats.travellers) } : {};
-  const seatNote = seats?.dropped.length
-    ? ` ${seats.dropped.length > 1 ? `Seats ${seats.dropped.join(", ")} were` : `Seat ${seats.dropped[0]} was`} taken in the meantime, so we removed ${seats.dropped.length > 1 ? "them" : "it"}. You can pick another seat or carry on without one.`
-    : "";
+  const seatNote =
+    (seats?.dropped.length
+      ? ` ${seats.dropped.length > 1 ? `Seats ${seats.dropped.join(", ")} were` : `Seat ${seats.dropped[0]} was`} taken in the meantime, so we removed ${seats.dropped.length > 1 ? "them" : "it"}. You can pick another seat or carry on without one.`
+      : "") + (seats?.gone.length ? ` The airline no longer offers ${seats.gone.join(", ")} on this fare, so we removed ${seats.gone.length > 1 ? "them" : "it"}.` : "");
   if (Math.abs(r.total - b.supplierFare) < 1) {
     const seatsMoved = !!seats && Math.abs(seats.addonsTotal - b.addonsTotal) >= 1;
     const totals = seatsMoved ? await recompute(b, { addonsTotal: seats!.addonsTotal }) : {};
     await writeEdit(b, { supplierRef: r.supplierRef, supplierItemId: priceIds.join(","), itinerary: JSON.stringify(next), ...seatPatch, ...totals });
     if (seatNote) throw new BookingError(seatNote.trim(), "SEAT");
-    if (seatsMoved) throw new BookingError("The airline changed the price of the seats you picked. Please check the new total and pay again.", "FARE_CHANGED");
+    if (seatsMoved) throw new BookingError("The airline changed the price of the extras you picked. Please check the new total and pay again.", "FARE_CHANGED");
     return;
   }
   const rule = b.markupRuleId ? await db.markupRule.findUnique({ where: { id: b.markupRuleId } }) : null;
@@ -183,17 +181,38 @@ async function renewFlightHold(b: Booking, it: Extract<Itinerary, { kind: "FLIGH
   );
 }
 
+type FlightItinerary = Extract<Itinerary, { kind: "FLIGHT" }>;
+
+/** Asks the supplier for a new hold on the same flights, with the extras the traveller picked carried over to it. */
+async function reviewAgain(b: Booking, it: FlightItinerary) {
+  rememberQuoted(it.search, it.priceIds, it.quoted);
+  const { r, priceIds } = await reviewFlight(it.search, it.priceIds);
+  assertNet(r.total);
+  const next: FlightItinerary = { ...it, priceIds, quoted: quotedFares(priceIds) ?? it.quoted, option: r.option, fare: { ...r.fare, total: r.total }, addons: r.addons, seatSelection: r.seatSelection, sessionExpiresAt: sessionEnd(r.sessionSeconds) };
+  return { r, next, priceIds, extras: await recheckExtras(b, r.supplierRef, it, next) };
+}
+
 /**
- * After a new review, keeps the seats that are still free on the new seat map and drops the rest.
- * Returns null when no seats were picked. If the seat map can't be read, all seats are dropped so the
- * airline booking can't fail on a seat (the traveller still gets a free seat at check-in).
+ * After a new review, keeps the bags and meals the airline still offers (at its new price) and the seats
+ * that are still free, and drops the rest. Returns null when nothing was picked. If the seat map can't be
+ * read, all seats are dropped so the airline booking can't fail on a seat (the traveller still gets a free
+ * seat at check-in).
  */
-async function recheckSeats(b: Booking, supplierRef: string, it: Extract<Itinerary, { kind: "FLIGHT" }>) {
-  const addons = safeJson<SelectedAddon[]>(b.addons, []);
+async function recheckExtras(b: Booking, supplierRef: string, old: FlightItinerary, it: FlightItinerary) {
+  // The new review may number the same flights differently.
+  const now = (id?: string) => it.option.segments[old.option.segments.findIndex((s) => s.id === id)]?.id ?? id;
+  const addons = safeJson<SelectedAddon[]>(b.addons, []).map((a) => (a.segmentId ? { ...a, segmentId: now(a.segmentId) } : a));
+  if (!addons.length) return null;
+  const extras: SelectedAddon[] = [];
+  const gone: string[] = [];
+  for (const a of addons.filter((x) => x.type !== "seat")) {
+    const o = offerFor(it, a);
+    if (o) extras.push(o);
+    else gone.push(a.label);
+  }
   const picked = addons.filter((a) => a.type === "seat");
-  if (!picked.length) return null;
   const travellers = safeJson<Traveller[]>(b.travellers, []);
-  const maps = it.seatSelection ? await seatMapsFor(supplierRef, it.option, { fresh: true }).catch(() => []) : [];
+  const maps = picked.length && it.seatSelection ? await seatMapsFor(supplierRef, it.option, { fresh: true }).catch(() => []) : [];
   const kept: SelectedAddon[] = [];
   const dropped: string[] = [];
   for (const p of picked) {
@@ -203,13 +222,33 @@ async function recheckSeats(b: Booking, supplierRef: string, it: Extract<Itinera
       dropped.push(p.code);
     }
   }
-  const next = [...addons.filter((a) => a.type !== "seat"), ...kept];
+  const next = [...extras, ...kept];
   return {
     addons: next,
-    travellers: travellers.map((t, i) => ({ ...t, seats: seatsByTraveller(next, i) })),
+    travellers: travellers.map((t, i) => ({ ...t, ...extrasByTraveller(next, i) })),
     addonsTotal: next.reduce((a, x) => a + x.amount, 0),
     dropped,
+    gone,
   };
+}
+
+/** The bag or meal the supplier offers for this pick, at the supplier's price, or null. */
+function offerFor(it: FlightItinerary, a: Pick<SelectedAddon, "traveller" | "type" | "code" | "segmentId">): SelectedAddon | null {
+  if (a.type === "seat") return null;
+  const o = it.addons[a.type === "baggage" ? "baggage" : "meals"].find((x) => x.code === a.code && (!a.segmentId || x.segmentId === a.segmentId));
+  if (!o) return null;
+  const s = it.option.segments.length > 1 ? it.option.segments.find((x) => x.id === o.segmentId) : undefined;
+  return { traveller: a.traveller, type: a.type, code: o.code, label: s ? `${o.label} · ${s.from}–${s.to}` : o.label, amount: o.amount, segmentId: o.segmentId };
+}
+
+/** Everything picked for one traveller, the way the supplier booking wants it. */
+function extrasByTraveller(addons: SelectedAddon[], i: number): Pick<Traveller, "baggage" | "meal" | "bags" | "meals" | "seats"> {
+  const of = (type: SelectedAddon["type"]) => addons.filter((a) => a.traveller === i && a.type === type);
+  const perLeg = (type: SelectedAddon["type"]) => {
+    const l = of(type).filter((a) => a.segmentId).map((a) => ({ segmentId: a.segmentId!, code: a.code }));
+    return l.length ? l : undefined;
+  };
+  return { baggage: of("baggage")[0]?.code, meal: of("meal")[0]?.code, bags: perLeg("baggage"), meals: perLeg("meal"), seats: seatsByTraveller(addons, i) };
 }
 
 export async function createFlightDraft(actor: Actor, search: FlightSearch, pickedIds: string[]) {
@@ -227,6 +266,7 @@ export async function createFlightDraft(actor: Actor, search: FlightSearch, pick
     option: r.option,
     fare: { ...r.fare, total: r.total },
     priceIds,
+    quoted: quotedFares(priceIds),
     addons: r.addons,
     requires: r.requires,
     seatSelection: r.seatSelection,
@@ -435,14 +475,11 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
   // Only accept add-ons the supplier actually offered, at the supplier's price.
   let addons: SelectedAddon[] = [];
   if (it.kind === "FLIGHT" && input.addons?.length) {
-    const offered = [...it.addons.baggage.map((a) => ({ ...a, type: "baggage" as const })), ...it.addons.meals.map((a) => ({ ...a, type: "meal" as const }))];
+    const trip = it;
     addons = input.addons
-      .map((a) => {
-        const o = offered.find((x) => x.code === a.code && x.type === a.type);
-        return o && input.travellers[a.traveller] ? ({ traveller: a.traveller, type: o.type, code: o.code, label: o.label, amount: o.amount } as SelectedAddon) : null;
-      })
-      // One of each kind per traveller, because that is all that gets booked.
-      .filter((x, i, all): x is SelectedAddon => !!x && all.findIndex((y) => y?.traveller === x.traveller && y.type === x.type) === i);
+      .map((a) => (input.travellers[a.traveller] ? offerFor(trip, a) : null))
+      // One of each kind per traveller and flight, because that is all that gets booked.
+      .filter((x, i, all): x is SelectedAddon => !!x && all.findIndex((y) => y?.traveller === x.traveller && y.type === x.type && y.segmentId === x.segmentId) === i);
     // Seats: checked against the airline's seat map, at the airline's price.
     const seatPicks = input.addons.filter((a) => a.type === "seat");
     if (seatPicks.length) {
@@ -460,9 +497,7 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
     ...t,
     firstName: t.firstName.trim(),
     lastName: t.lastName.trim(),
-    baggage: addons.find((a) => a.traveller === i && a.type === "baggage")?.code,
-    meal: addons.find((a) => a.traveller === i && a.type === "meal")?.code,
-    seats: seatsByTraveller(addons, i),
+    ...extrasByTraveller(addons, i),
   }));
   const addonsTotal = addons.reduce((a, x) => a + x.amount, 0);
   // Travel insurance with the flight: priced again for the real travellers' ages.
@@ -582,11 +617,8 @@ export async function startCheckout(bookingId: string, appUrl: string, opts: { p
   const it = safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary);
   assertSameSupplier(b);
   if (b.companyId) assertActiveCompany(b.company);
-  await renewInsurance(b, it);
-  if (it.kind === "FLIGHT") {
-    await renewFlightHold(b, it);
-    b = (await getBooking(bookingId))!; // the hold may have been renewed on it
-  }
+  await renewOffer(b, it);
+  b = (await getBooking(bookingId))!; // the hold may have been renewed on it
 
   if (b.channel === "CORPORATE" && b.company) {
     const violations = policyViolations(b.company.policy, it, policyFare(b), b.travelDate, { insured: !!b.insurance });
@@ -664,6 +696,14 @@ export async function startCheckout(bookingId: string, appUrl: string, opts: { p
     console.error(`[payment] ${b.ref}: couldn't start the payment:`, (e as Error).message);
     throw new BookingError("We couldn't start the payment. Nothing was charged. Please try again in a moment.", "PAYMENT_INIT");
   }
+}
+
+/** Before money is taken: the trip hasn't started, and the supplier still sells it at this price. */
+async function renewOffer(b: Booking, it: Itinerary) {
+  const late = tooLate(b);
+  if (late) throw new BookingError(late, "SEARCH");
+  await renewInsurance(b, it);
+  if (it.kind === "FLIGHT") await renewFlightHold(b, it);
 }
 
 /** TripJack's servers are set per product. One still on a test server isn't sold for real money. */
@@ -936,6 +976,7 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
     if (it.kind === "FLIGHT" && b.insurance && res.status !== "PENDING") await issueFlightCover(b.id);
     await completeJourney(b.id);
     if (res.status !== "PENDING") await notifyConfirmed(b.id);
+    else await tellWaiting(b);
   } catch (e) {
     const ref = res.supplierRef || b.supplierRef;
     console.error(`[fulfill] ${b.ref} is booked (${ref}), but saving it failed:`, e);
@@ -949,6 +990,27 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
   return { kind: "confirmed", bookingId: b.id };
 }
 
+const paidByCompany = async (id: string) => !!(await db.payment.count({ where: { bookingId: id, provider: { in: ["WALLET", "CREDIT"] } } }));
+
+/** Tells the customer that a paid booking isn't happening and where their money is. Never throws. */
+async function tellNotBooked(b: Pick<Booking, "id" | "product" | "title">, out: { refunded: number; failed: number }) {
+  const back =
+    out.refunded <= 0
+      ? "Our desk is sending your refund and will email you once it is on its way."
+      : (await paidByCompany(b.id).catch(() => false))
+        ? `We've returned ${money(out.refunded)} to your company's MaxTravel account.`
+        : `We've refunded ${money(out.refunded)} to your original payment method. Banks usually show it within 5 to 7 working days.`;
+  await sendBookingNote(b.id, "Booking not confirmed", "We couldn't confirm your booking", [`The ${b.product === "FLIGHT" ? "airline" : "supplier"} couldn't confirm ${b.title}.`, back]).catch((e) => console.error("failure email failed", e));
+}
+
+/** Paid, but the supplier needs more time: otherwise the customer hears nothing at all until it is settled. Never throws. */
+async function tellWaiting(b: Pick<Booking, "id" | "title">) {
+  await sendBookingNote(b.id, "Payment received", "We're confirming your booking", [
+    `We've received your payment for ${b.title} and are waiting for the final confirmation. You don't need to pay or book again.`,
+    "We'll email you as soon as it is confirmed. If it can't be confirmed, you'll get your money back.",
+  ]).catch((e) => console.error("waiting email failed", e));
+}
+
 /** The supplier said no, or didn't answer clearly, to a paid booking. */
 async function notBooked(b: Booking, e: Error): Promise<CheckoutOutcome> {
   const reason = e.message;
@@ -957,6 +1019,7 @@ async function notBooked(b: Booking, e: Error): Promise<CheckoutOutcome> {
     // is checked again by the background job (or staff) instead of being refunded as failed.
     await ensureInvoiceNo(b.id);
     await settleBooking(b.id, { failureReason: PENDING_TEXT[b.product] || "Confirmation in progress with the supplier" });
+    await tellWaiting(b);
     await alertDesk(`pending:${b.id}`, `Supplier didn't answer for ${b.ref}`, [
       `${b.ref} (${b.title}) is paid, but the supplier didn't answer when we booked it (${reason}).`,
       "It will be checked again every few minutes. If it isn't confirmed soon, check it on TripJack.",
@@ -967,6 +1030,7 @@ async function notBooked(b: Booking, e: Error): Promise<CheckoutOutcome> {
   if (!(await settleBooking(b.id, { status: "FAILED", failureReason: reason }))) return { kind: "failed", bookingId: b.id, reason };
   await releasePromo(b.id);
   const out = await refundBooking(b.id, "Automatic refund: supplier booking failed");
+  await tellNotBooked(b, out);
   await alertDesk(`failed:${b.id}`, `Booking failed for ${b.ref}`, [
     `The supplier couldn't confirm ${b.ref} (${b.title}): ${reason}.`,
     out.failed > 0 ? `The automatic refund of ${money(out.failed)} failed, so it has to be refunded by hand.` : `${money(out.refunded)} was refunded automatically.`,
@@ -1112,10 +1176,7 @@ async function failPaidPending(bookingId: string, reason: string) {
   await releasePromo(bookingId);
   const b = await db.booking.findUniqueOrThrow({ where: { id: bookingId } });
   const out = await refundBooking(b.id, `Refund: ${b.ref} couldn't be confirmed`);
-  await sendBookingNote(b.id, "Booking not confirmed", "We couldn't confirm your booking", [
-    `The ${b.product === "FLIGHT" ? "airline" : "supplier"} couldn't confirm ${b.title}.`,
-    out.refunded > 0 ? `We've refunded ${money(out.refunded)} to your original payment method. Banks usually show it within 5 to 7 working days.` : "Our desk is sending your refund and will email you once it is on its way.",
-  ]).catch((e) => console.error("failure email failed", e));
+  await tellNotBooked(b, out);
   return out;
 }
 
@@ -1174,12 +1235,123 @@ export async function recheckPendingBookings() {
       }
     } catch (e) {
       console.warn(`[recheck] ${b.ref}:`, (e as Error).message);
+      if (!(e instanceof BookingError) && Date.now() - b.updatedAt.getTime() > LONG_MS) {
+        await alertDesk(`recheck-fails:${b.id}`, `We can't check ${b.ref} with the supplier`, [
+          `${b.ref} (${b.title}) is paid and still waiting, and asking the supplier about it keeps failing (${(e as Error).message}).`,
+          "Check it on TripJack. Then use Mark as issued, or Refund and close, on the booking.",
+        ], { everyMinutes: 120 });
+      }
     }
+  }
+  await flagInsurance();
+  return out;
+}
+
+/** A paid booking waiting longer than this is worth a person's time. */
+const LONG_MS = 30 * 60_000;
+
+/** Policies can't be checked automatically, so the desk hears about the ones that are still not issued. */
+async function flagInsurance() {
+  const before = new Date(Date.now() - LONG_MS);
+  const own = await db.booking.findMany({ where: { product: "INSURANCE", status: "PENDING_PAYMENT", invoiceNo: { not: null }, updatedAt: { lt: before }, payments: { some: { status: "SUCCESS" } } }, take: 50 });
+  for (const b of own) {
+    await alertDesk(`policy-waiting:${b.id}`, `${b.ref} is paid but its policy isn't issued`, [
+      `${b.ref} (${b.title}) is paid and the policy is still waiting.`,
+      "Issue it on TripJack and use Mark as issued, or use Refund and close.",
+    ], { everyMinutes: 6 * 60 });
+  }
+  // Cover sold with a flight. "Selected" means the insurer was never asked, because the server stopped in between.
+  const open = await db.booking.findMany({
+    where: { product: "FLIGHT", status: "CONFIRMED", updatedAt: { lt: before }, travelDate: { gte: new Date(Date.now() - 24 * 3600_000) }, OR: ["SELECTED", "ISSUING", "PENDING"].map((s) => ({ insurance: { contains: `"status":"${s}"` } })) },
+    take: 50,
+  });
+  for (const b of open) {
+    const cover = safeJson<FlightCover | null>(b.insurance, null);
+    if (cover?.status === "SELECTED" && !tooLate(b)) {
+      await issueFlightCover(b.id);
+      continue;
+    }
+    await alertDesk(`cover-waiting:${b.id}`, `Travel insurance for ${b.ref} isn't issued yet`, [
+      `${b.ref} (${b.title}) is confirmed, but the insurance paid for with it is still not issued.`,
+      "Check the policy on TripJack before the trip starts, and refund the insurance by hand if it can't be issued.",
+    ], { everyMinutes: 24 * 60 });
+  }
+}
+
+/* ---------------- Payments nobody told us about ---------------- */
+
+const lastAsked = new Map<string, number>();
+/** Razorpay can still complete a payment days after it was started. */
+const OPEN_PAYMENT_DAYS = 5;
+
+/**
+ * Background job: asks the gateway about payments that were started and never settled. The customer may
+ * have paid and closed the page while the gateway's own message to us got lost. Newer payments are asked
+ * about often, older ones less and less.
+ */
+export async function recheckOpenPayments(now = Date.now()) {
+  const list = await db.payment.findMany({
+    where: { status: { in: ["INITIATED", "SUPERSEDED", "FAILED"] }, provider: { in: ["RAZORPAY", "PAYGLOCAL"] }, gid: { not: null }, createdAt: { gt: new Date(now - OPEN_PAYMENT_DAYS * 86400_000), lt: new Date(now - 3 * 60_000) } },
+    include: { booking: { select: { ref: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+  });
+  const out = { asked: 0, found: 0 };
+  let error: { ref: string; message: string } | null = null;
+  const ids = new Set(list.map((p) => p.id));
+  for (const id of lastAsked.keys()) if (!ids.has(id)) lastAsked.delete(id);
+  for (const p of list) {
+    const age = now - p.createdAt.getTime();
+    if (out.asked >= 40 || now - (lastAsked.get(p.id) ?? 0) < Math.max(4 * 60_000, age / 4)) continue;
+    // One taken with test keys can't be looked up with live ones, or the other way round.
+    const g = gatewayFor(p.provider);
+    if (!g || (p.test ?? false) !== testPayment(p.provider)) continue;
+    lastAsked.set(p.id, now);
+    out.asked++;
+    try {
+      const s = await g.status({ gid: p.gid, merchantTxnId: p.merchantTxnId, statusUrl: p.statusUrl });
+      // A failed try can be followed by a good one on the same page, so it only counts once the page is old.
+      if (s.status === "PENDING" || (s.status === "FAILED" && age < LONG_MS)) continue;
+      const r = await handlePaymentResult({ provider: p.provider as CallbackResult["provider"], merchantTxnId: p.merchantTxnId, gid: p.gid ?? undefined, status: s.status, amount: s.amount, currency: s.currency, method: s.method, raw: s.raw });
+      if (s.status === "SUCCESS") {
+        out.found++;
+        console.warn(`[payments] ${p.booking.ref}: found a payment the gateway never told us about (${r.status})`);
+      }
+    } catch (e) {
+      error = { ref: p.booking.ref, message: (e as Error).message };
+      console.warn(`[payments] ${p.booking.ref}: couldn't ask the gateway:`, (e as Error).message);
+    }
+  }
+  if (error) {
+    await alertDesk("payment-check", "We can't check payments with the gateway", [
+      `Asking the payment gateway about unfinished payments failed, last for ${error.ref} (${error.message}).`,
+      "If it keeps failing, compare the payments on the gateway dashboard with the bookings here.",
+    ], { everyMinutes: 180 });
   }
   return out;
 }
 
 /* ---------------- Corporate approvals ---------------- */
+
+/**
+ * Before booking a failed trip again: the airline's hold has usually run out by then. Takes a new one at
+ * the same price, or returns why the trip can't be booked for the money that is held.
+ */
+export async function renewForRetry(bookingId: string): Promise<string | null> {
+  const b = await db.booking.findUniqueOrThrow({ where: { id: bookingId } });
+  const late = tooLate(b);
+  if (late) return "The trip has already started, so it can't be booked any more. Refund it.";
+  const it = safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary);
+  if (it.kind !== "FLIGHT" || !it.sessionExpiresAt || Date.parse(it.sessionExpiresAt) > Date.now() + 30_000) return null;
+  const { r, next, priceIds, extras } = await reviewAgain(b, it);
+  if (r.total - b.supplierFare >= 1) return `The airline now asks ${money(r.total)} instead of ${money(b.supplierFare)}, so the payment held doesn't cover it. Refund it and ask the customer to book again.`;
+  if (extras && (extras.dropped.length || extras.gone.length || extras.addonsTotal - b.addonsTotal >= 1)) return "The seats or extras the customer picked aren't available at the same price any more. Refund it and ask the customer to book again.";
+  const w = await db.booking.updateMany({
+    where: { id: b.id, status: "FAILED", updatedAt: b.updatedAt },
+    data: { supplierRef: r.supplierRef, supplierItemId: priceIds.join(","), itinerary: JSON.stringify(next), ...(extras ? { addons: JSON.stringify(extras.addons), travellers: JSON.stringify(extras.travellers) } : {}) },
+  });
+  return w.count ? null : "This booking has just changed. Please reload the page.";
+}
 
 /** `seen`: the fingerprint of the trip on the approver's page, so nobody approves a version they never saw. */
 export async function approveBooking(bookingId: string, approverId: string, note?: string, seen?: string) {
@@ -1192,8 +1364,24 @@ export async function approveBooking(bookingId: string, approverId: string, note
   if (seen !== undefined && seen !== paymentFingerprint(b)) throw new BookingError("This trip has changed since you opened the page. Please reload it and check the new details.", "LOCKED");
   const w = await db.booking.updateMany({ where: { id: b.id, status: "PENDING_APPROVAL", updatedAt: b.updatedAt }, data: { status: "DRAFT", approvedById: approverId, approvedAt: new Date(), approvalNote: note || null, failureReason: null } });
   if (!w.count) throw new BookingError("Nothing to approve", "LOCKED"); // someone else decided it a moment ago
-  if (b.company && b.company.billingMode !== "CARD") return chargeCompany(b.id);
-  return { kind: "approval" as const, bookingId: b.id, violations: [] };
+  if (!b.company || b.company.billingMode === "CARD") return { kind: "approval" as const, bookingId: b.id, violations: [] };
+  // Approvals can take hours, and the airline holds a price for minutes.
+  try {
+    const now = await db.booking.findUniqueOrThrow({ where: { id: b.id } });
+    assertSameSupplier(now);
+    await renewOffer(now, safeJson<Itinerary>(now.itinerary, null as unknown as Itinerary));
+  } catch (e) {
+    if (!(e instanceof BookingError || e instanceof SupplierError)) throw e;
+    const now = await db.booking.findUniqueOrThrow({ where: { id: b.id } });
+    // Another total needs a new approval, so writeEdit has taken this one back.
+    if (!now.approvedAt) throw new BookingError(e.message, "FARE_CHANGED");
+    // A free seat that was taken meanwhile doesn't stop the trip: it was approved at this same total.
+    if (e.code !== "SEAT") {
+      await db.booking.updateMany({ where: { id: b.id, status: "DRAFT", ...UNPAID }, data: { status: "PAYMENT_FAILED", failureReason: e.message } });
+      return { kind: "failed" as const, bookingId: b.id, reason: e.message };
+    }
+  }
+  return chargeCompany(b.id);
 }
 
 export async function rejectBooking(bookingId: string, approverId: string, note?: string) {

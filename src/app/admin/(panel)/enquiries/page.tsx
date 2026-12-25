@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { Inbox, Stamp, TreePalm, X } from "lucide-react";
+import { has } from "@/lib/contains";
 import { db } from "@/lib/db";
 import { timeAgo } from "@/lib/format";
 import { pageOf, sp1, PAGE_SIZE, type SP } from "@/lib/admin/queries";
@@ -23,7 +24,7 @@ export default async function EnquiriesPage({ searchParams }: { searchParams: Pr
   const where: Prisma.EnquiryWhereInput = {
     ...(kind === "TOUR" || kind === "VISA" ? { kind } : {}),
     ...(status === "OPEN" ? { status: { in: ["NEW", "CONTACTED", "QUOTED"] } } : ENQUIRY_STATUSES.includes(status as EnquiryStatus) ? { status } : {}),
-    ...(q ? { OR: [{ name: { contains: q } }, { email: { contains: q.toLowerCase() } }, { phone: { contains: q.replace(/\D/g, "") || q } }, { ref: { contains: q.toUpperCase() } }, { summary: { contains: q } }] } : {}),
+    ...(q ? { OR: [{ name: has(q) }, { email: { contains: q.toLowerCase() } }, { phone: { contains: q.replace(/\D/g, "") || q } }, { ref: { contains: q.toUpperCase() } }, { summary: has(q) }] } : {}),
   };
   const [rows, total, counts] = await Promise.all([
     db.enquiry.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),

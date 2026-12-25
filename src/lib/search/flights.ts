@@ -139,6 +139,21 @@ export function warmNeighbourDates(q: FlightSearch, visitor: Visitor | null = nu
 /** Net total the shopper was shown for a price id, if we still remember it. */
 export const shownNet = (priceId: string) => META.get(priceId)?.net;
 
+/** What each of these prices was, kept with a booking so it can be checked again after a restart has emptied the memory above. */
+export function quotedFares(priceIds: string[]): QuotedFare[] | undefined {
+  const list = priceIds.map((id) => META.get(id));
+  return list.every(Boolean) ? list.map((m) => ({ fareKey: m!.fareKey, net: m!.net })) : undefined;
+}
+export interface QuotedFare { fareKey: string; net: number }
+
+/** Puts back what a saved booking knows about its own prices. Only for prices read from our database. */
+export function rememberQuoted(q: FlightSearch, priceIds: string[], quoted: QuotedFare[] | undefined) {
+  if (quoted?.length !== priceIds.length) return;
+  priceIds.forEach((id, i) => {
+    if (!META.has(id)) META.set(id, { fareKey: quoted[i].fareKey, net: quoted[i].net, query: priceQuery(q) });
+  });
+}
+
 /** True only when we remember quoting this price id for exactly this search (travellers, dates, route and cabin). */
 export const pricedFor = (priceId: string, q: FlightSearch) => META.get(priceId)?.query === priceQuery(q);
 

@@ -26,7 +26,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     db.booking.findMany({ where: { status: { not: "DRAFT" } }, orderBy: { createdAt: "desc" }, take: 9, include: { company: { select: { name: true } } } }),
   ]);
   const { cur, prev } = d;
-  const attentionCount = att.failed.length + att.stuck.length + att.companies.length;
+  const attentionCount = att.failed.length + att.stuck.length + att.companies.length + att.refunds.length;
 
   return (
     <div className="animate-fade-up">
@@ -100,6 +100,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             {att.companies.map((c) => (
               <AttentionRow key={c.id} href={adminHref(`/admin/corporates/${c.id}`)} icon={<Building2 className="h-4 w-4" />} tone="amber" title={`${c.name} is waiting for approval`} sub={`Signed up ${timeAgo(c.createdAt)}`} />
             ))}
+            {att.refunds.map((b) => (
+              <AttentionRow key={b.id} href={adminHref(`/admin/bookings/${b.id}`)} icon={<AlertTriangle className="h-4 w-4" />} tone="rose" title={`${b.ref} has money to send back`} sub={`${b.title} · the automatic refund didn't go through`} />
+            ))}
             {att.failed.map((b) => (
               <AttentionRow
                 key={b.id}
@@ -111,7 +114,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               />
             ))}
             {att.stuck.map((b) => (
-              <AttentionRow key={b.id} href={adminHref(`/admin/bookings/${b.id}`)} icon={<Clock className="h-4 w-4" />} tone="sky" title={`${b.ref} stuck in payment`} sub={`Pending for ${timeAgo(b.updatedAt).replace(" ago", "")}`} />
+              <AttentionRow key={b.id} href={adminHref(`/admin/bookings/${b.id}`)} icon={<Clock className="h-4 w-4" />} tone="sky" title={`${b.ref} is paid but not confirmed`} sub={`Waiting for ${timeAgo(b.updatedAt).replace(" ago", "")}`} />
             ))}
             {att.approvals > 0 && (
               <AttentionRow href={adminHref("/admin/bookings?status=PENDING_APPROVAL")} icon={<Clock className="h-4 w-4" />} tone="brand" title={`${att.approvals} corporate booking${att.approvals > 1 ? "s" : ""} awaiting approval`} sub="Approved by the company's managers" />

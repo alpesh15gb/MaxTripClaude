@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, Luggage, Plus } from "lucide-react";
 import { ProductIcon } from "@/components/site/product-icon";
-import { Badge, EmptyState, LinkButton } from "@/components/ui";
+import { Alert, Badge, EmptyState, LinkButton } from "@/components/ui";
 import { forgetBookingsAction } from "@/app/actions/booking";
 import { currentUser } from "@/lib/auth";
 import { grantedBookingIds } from "@/lib/booking/guest-access";
@@ -29,7 +29,7 @@ const PRODUCT_TONE: Record<string, string> = {
   INSURANCE: "bg-sky-50 text-sky-600",
 };
 
-export default async function TripsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default async function TripsPage({ searchParams }: { searchParams: Promise<{ tab?: string; payment?: string }> }) {
   const user = await currentUser();
   const sp = await searchParams;
   const tab: Tab = TABS.some((t) => t.key === sp.tab) ? (sp.tab as Tab) : "upcoming";
@@ -72,6 +72,12 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
           <Plus className="h-4 w-4" /> Plan a new trip
         </LinkButton>
       </div>
+
+      {sp.payment === "error" && (
+        <Alert tone="warning" title="We couldn't read the payment answer" className="mt-6">
+          If you have just paid, please don&apos;t pay again. We check with the bank by ourselves within a few minutes and email you. Your trip below shows where it stands.
+        </Alert>
+      )}
 
       {!user && (
         <section className="mt-6 rounded-2xl border border-ink-100 bg-white p-4 shadow-soft sm:p-5">

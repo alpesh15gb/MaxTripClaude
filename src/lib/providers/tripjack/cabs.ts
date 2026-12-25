@@ -2,7 +2,7 @@
 // Flow: place search -> lat/long -> /cabs/v2/quotes -> /cabs/v2/booking -> /cabs/v1/payment/create
 // (debits the MaxTravel TripJack wallet) -> /cabs/v1/booking/details. Cancellation goes through
 // /cabs/v1/amendment. Base URL and key come from env; nothing is hard-coded.
-import { SupplierError } from "../types";
+import { isUncertain, SupplierError } from "../types";
 import { TtlMap } from "@/lib/ttl-map";
 import { BRAND } from "@/lib/brand";
 import { tripjackKey, tripjackPayUserId } from "./account";
@@ -357,20 +357,27 @@ export const tripjackCabs: CabProvider = {
       console.warn(`[cabs] ${created.id}: fare changed from ₹${req.amount} to ₹${price}`); // supplier fares stay out of customer messages
       return { ok: false, supplierRef: created.id, status: "FAILED", message: "The cab operator changed the fare, so the cab wasn't booked." };
     }
-    await tjCabs("POST", "/cabs/v1/payment/create", {
-      amount: price,
-      payUserId: String(a.id),
-      paymentMedium: "WALLET",
-      bookingId: created.id,
-      opType: "DEBIT",
-      product: "CAB",
-      transactionType: "PAID_FOR_ORDER",
-    });
+    const waiting: BookResult = { ok: true, supplierRef: created.id, status: "PENDING", confirmationNo: created.id, message: "Your cab is being confirmed with the operator" };
+    try {
+      await tjCabs("POST", "/cabs/v1/payment/create", {
+        amount: price,
+        payUserId: String(a.id),
+        paymentMedium: "WALLET",
+        bookingId: created.id,
+        opType: "DEBIT",
+        product: "CAB",
+        transactionType: "PAID_FOR_ORDER",
+      });
+    } catch (e) {
+      // It may have been paid. Keep the operator's reference, so the booking can be checked again.
+      if (isUncertain(e)) return waiting;
+      throw e;
+    }
     try {
       return await details(created.id);
     } catch {
       // Payment went through; confirmation can be re-read later from the admin panel.
-      return { ok: true, supplierRef: created.id, status: "PENDING", confirmationNo: created.id, message: "Your cab is being confirmed with the operator" };
+      return waiting;
     }
   },
   status: details,

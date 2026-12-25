@@ -189,7 +189,7 @@ function mapTrip(t: TjTrip, q: FlightSearch, idx: number, dir: string): FlightOp
     stops: back < 0 ? stopsIn(segments) : Math.max(stopsIn(segments.slice(0, back)), stopsIn(segments.slice(back))),
     durationMin: segments.reduce((a, s) => a + s.durationMin + (s.layoverMin ?? 0), 0),
     isLcc: !!t.sI[0]?.fD.aI.isLcc,
-    fares: t.totalPriceList.map((p) => mapFare(p, q)).sort((x, y) => x.total - y.total),
+    fares: (t.totalPriceList ?? []).map((p) => mapFare(p, q)).filter((f) => f.total > 0).sort((x, y) => x.total - y.total),
   };
 }
 
@@ -211,7 +211,8 @@ export const tripjackFlights: FlightProvider = {
     const ti = res.searchResult?.tripInfos ?? {};
     // International returns come back as COMBO (onward+return priced together, one price id for both).
     // TripJack also counts a flight that lands on the way as direct, so those are dropped here.
-    const wanted = (o: FlightOption) => !q.directOnly || o.stops === 0;
+    // One flight without a usable fare must not break the search for all the others.
+    const wanted = (o: FlightOption) => o.fares.length > 0 && (!q.directOnly || o.stops === 0);
     const separate = !!ti.ONWARD?.length && (!q.returnDate || !!ti.RETURN?.length);
     const onward = separate
       ? ti.ONWARD!.map((t, i) => mapTrip(t, q, i, "O")).filter(wanted)
@@ -238,6 +239,7 @@ export const tripjackFlights: FlightProvider = {
     const segs = res.tripInfos.flatMap((t) => t.sI);
     const fq: FlightSearch = q ?? { from: segs[0].da.code, to: segs[segs.length - 1].aa.code, date: segs[0].dt.slice(0, 10), pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" };
     const option = mapTrip({ sI: segs, totalPriceList: res.tripInfos[0].totalPriceList }, fq, 0, "O");
+    if (!option.fares.length) throw new SupplierError("This fare is no longer available. Please search again.", "FARE_GONE");
     // Every part of the trip counts for the cabin, not only the first: company rules go by the highest.
     const cabins = res.tripInfos.map((t) => mapTrip(t, fq, 0, "O").fares[0]?.cabin).filter(Boolean);
     const cabin = cabins.reduce((a, c) => (CABIN_RANK[c] > CABIN_RANK[a] ? c : a), option.fares[0].cabin);
@@ -280,8 +282,8 @@ export const tripjackFlights: FlightProvider = {
           pNum: t.passportNo,
           eD: t.passportExpiry,
           pNat: t.nationality,
-          ssrBaggageInfos: t.baggage ? [{ key: (r.extra?.firstSegmentId as string) ?? "", code: t.baggage }] : undefined,
-          ssrMealInfos: t.meal ? [{ key: (r.extra?.firstSegmentId as string) ?? "", code: t.meal }] : undefined,
+          ssrBaggageInfos: extrasOf(t.bags, t.baggage, r),
+          ssrMealInfos: extrasOf(t.meals, t.meal, r),
           ssrSeatInfos: t.seats?.length ? t.seats.map((x) => ({ key: x.segmentId, code: x.code })) : undefined,
         })),
         gstInfo: r.gst ? { gstNumber: r.gst.number, registeredName: r.gst.name, email: r.gst.email, mobile: r.gst.phone, address: r.gst.address } : undefined,
@@ -343,6 +345,10 @@ export const tripjackFlights: FlightProvider = {
     return { state: "PENDING" as const, message: st ? `Airline status: ${st.toLowerCase()}` : undefined };
   },
 };
+
+/** Bags or meals with the flight each one is for. Bookings saved before that was kept have one, on the first flight. */
+const extrasOf = (list: { segmentId: string; code: string }[] | undefined, first: string | undefined, r: BookRequest) =>
+  list?.length ? list.map((x) => ({ key: x.segmentId, code: x.code })) : first ? [{ key: (r.extra?.firstSegmentId as string) ?? "", code: first }] : undefined;
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined);
 
