@@ -19,6 +19,7 @@ import { DestinationImage } from "@/components/destination-image";
 import { SearchTabs } from "@/components/search/search-tabs";
 import { CopyCode } from "@/components/site/copy-code";
 import { SectionTitle } from "@/components/ui";
+import { Maxi } from "@/components/maxi";
 import { db } from "@/lib/db";
 import { addDays, fmtDate, money, toDay } from "@/lib/format";
 import { supplierMode } from "@/lib/providers";
@@ -104,6 +105,9 @@ export default async function Home() {
       {/* Hero */}
       <section className="hero-mesh relative overflow-hidden pb-44 pt-16 text-white sm:pb-48">
         <HeroDecor />
+        <div className="container-page absolute inset-x-0 top-0">
+          <Maxi pose="flying" eager float className="absolute right-4 top-[8.75rem] h-11 sm:right-8 sm:top-20 sm:h-16 lg:right-10 lg:top-24 lg:h-44" />
+        </div>
         <div className="container-page relative pt-6 sm:pt-16 lg:pt-20">
           <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-white/90 ring-1 ring-white/15 backdrop-blur">
             <Sparkles className="h-3.5 w-3.5 text-accent-300" aria-hidden />
@@ -353,9 +357,6 @@ function HeroDecor() {
       </defs>
       <path d="M760 470 C 980 160, 1220 120, 1460 220" fill="none" stroke="url(#hero-arc)" strokeWidth="2" strokeDasharray="2 10" strokeLinecap="round" />
       <path d="M640 560 C 900 330, 1180 300, 1460 380" fill="none" stroke="url(#hero-arc)" strokeWidth="1.5" strokeDasharray="2 12" strokeLinecap="round" opacity="0.6" />
-      <g transform="translate(1180 150) rotate(-18)">
-        <path d="M0 0 L36 -6 L50 -24 L58 -22 L52 -4 L74 0 L82 -10 L88 -9 L84 4 L88 17 L82 18 L74 8 L52 12 L58 30 L50 32 L36 14 L0 8 Z" fill="#fff" opacity="0.9" />
-      </g>
       {Array.from({ length: 26 }).map((_, i) => (
         <circle key={i} cx={(i * 263) % 1440} cy={(i * 131) % 420} r={i % 3 ? 1.2 : 1.8} fill="#fff" opacity={0.25 + (i % 4) * 0.1} />
       ))}

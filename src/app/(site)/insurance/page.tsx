@@ -9,6 +9,7 @@ import { InsuranceSearchForm } from "@/components/search/insurance-search-form";
 import { ProductHero, ResultsBar } from "@/components/booking/product-hero";
 import { StartBookingButton } from "@/components/checkout/start-booking-button";
 import { EmptyState, LinkButton } from "@/components/ui";
+import { Maxi } from "@/components/maxi";
 import type { InsurancePlan } from "@/lib/providers";
 import { parseInsuranceSearch } from "@/lib/search-params";
 import { feeNote, priceList } from "@/lib/pricing";
@@ -58,7 +59,7 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
       </ResultsBar>
       <div className="container-page py-6 sm:py-8">
         {error || !plans.length ? (
-          <EmptyState icon={<ShieldCheck className="h-6 w-6" />} title="No plans available" body={error ?? "Try different dates."} action={<LinkButton href="/insurance" variant="secondary">New search</LinkButton>} />
+          <EmptyState art={<Maxi pose={error ? "sorry" : "searching"} className="h-28" />} title="No plans available" body={error ?? "Try different dates."} action={<LinkButton href="/insurance" variant="secondary">New search</LinkButton>} />
         ) : (
           <>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -241,6 +242,7 @@ function Landing() {
   return (
     <div className="min-h-dvh bg-ink-50 pb-20">
       <ProductHero
+        maxi="insurance"
         eyebrow="Travel insurance"
         icon={<ShieldCheck className="h-3.5 w-3.5" />}
         title={

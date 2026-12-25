@@ -7,6 +7,7 @@ import { ProductHero, ResultsBar } from "@/components/booking/product-hero";
 import { CabArt, CAB_LABEL, CAB_TINT, TRIP_LABEL } from "@/components/cabs/cab-art";
 import { StartBookingButton } from "@/components/checkout/start-booking-button";
 import { EmptyState, LinkButton } from "@/components/ui";
+import { Maxi } from "@/components/maxi";
 import { cabs, type CabOption, type CabSearch } from "@/lib/providers";
 import { parseCabSearch } from "@/lib/search-params";
 import { feeNote, priceList } from "@/lib/pricing";
@@ -56,7 +57,7 @@ export default async function CabsPage({ searchParams }: { searchParams: SP }) {
       </ResultsBar>
       <div className="container-page py-6 sm:py-8">
         {error || !items.length ? (
-          <EmptyState icon={<Car className="h-6 w-6" />} title="No cabs available" body={error ?? "Try a different pickup time or trip type."} action={<LinkButton href="/cabs" variant="secondary">New search</LinkButton>} />
+          <EmptyState art={<Maxi pose={error ? "sorry" : "searching"} className="h-28" />} title="No cabs available" body={error ?? "Try a different pickup time or trip type."} action={<LinkButton href="/cabs" variant="secondary">New search</LinkButton>} />
         ) : (
           <>
             <p className="mb-3 text-sm font-medium text-ink-600">{fees}</p>
@@ -200,6 +201,7 @@ function Landing() {
   return (
     <div className="min-h-dvh bg-ink-50 pb-20">
       <ProductHero
+        maxi="main"
         eyebrow="Cabs & transfers"
         icon={<Car className="h-3.5 w-3.5" />}
         title={

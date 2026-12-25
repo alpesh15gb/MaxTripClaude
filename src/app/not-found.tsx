@@ -5,6 +5,7 @@ import { SiteHeader } from "@/components/site/site-header";
 import { SiteFooter } from "@/components/site/site-footer";
 import { MobileTabBar } from "@/components/site/mobile-tab-bar";
 import { buttonClass } from "@/components/ui";
+import { Maxi } from "@/components/maxi";
 
 export const metadata: Metadata = { title: "Page not found", robots: { index: false } };
 
@@ -21,6 +22,7 @@ export default function NotFound() {
       <SiteHeader />
       <main id="main" className="flex-1">
         <section className="container-page flex flex-col items-center py-20 text-center sm:py-28">
+          <Maxi pose="sorry" eager className="mb-6 h-32 sm:h-40" />
           <p className="text-sm font-bold uppercase tracking-[0.16em] text-accent-600">Error 404</p>
           <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-ink-900 sm:text-4xl">We couldn&apos;t find that page</h1>
           <p className="mt-3 max-w-md text-ink-500">The link may be old or mistyped. You can start a new search below, or go back to the home page.</p>

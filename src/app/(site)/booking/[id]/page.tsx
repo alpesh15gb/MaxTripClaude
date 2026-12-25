@@ -3,7 +3,7 @@ import { emailEnabled } from "@/lib/email";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { AlertTriangle, CheckCircle2, CircleX, CreditCard, Download, Headset, Hourglass, Mail, Phone, RefreshCw, Ban, Armchair, Luggage, Utensils, Building2, Wallet, ArrowRight, Loader2, Plane } from "lucide-react";
+import { AlertTriangle, CircleX, CreditCard, Download, Headset, Hourglass, Mail, Phone, RefreshCw, Ban, Armchair, Luggage, Utensils, Building2, Wallet, ArrowRight, Loader2, Plane } from "lucide-react";
 import type { Payment } from "@prisma/client";
 import { getBooking } from "@/lib/booking/service";
 import { canAccessBooking, canEditBooking, retryPaymentAction } from "@/app/actions/booking";
@@ -23,6 +23,7 @@ import { checkinOpen, checkinUrl } from "@/lib/booking/checkin";
 import { selfCancelBlocker } from "@/lib/booking/cancellation";
 import { db } from "@/lib/db";
 import { Badge, LinkButton, buttonClass } from "@/components/ui";
+import { Maxi } from "@/components/maxi";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { cn, fmtDate, fmtDateTime, money, safeJson } from "@/lib/format";
 
@@ -231,12 +232,7 @@ function Hero({ b, firstName, violations, latest, supportPhone, canPay, returned
         <Confetti />
         <div className="container-page relative">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-            <span className="relative grid h-16 w-16 shrink-0 place-items-center sm:h-20 sm:w-20">
-              <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/30" style={{ animationIterationCount: 2 }} />
-              <span className="relative grid h-full w-full place-items-center rounded-full bg-emerald-500 shadow-[0_10px_40px_-6px_rgb(16_185_129/0.7)]">
-                <CheckCircle2 className="h-9 w-9 sm:h-11 sm:w-11" strokeWidth={2.4} />
-              </span>
-            </span>
+            <Maxi pose="done" eager float className="h-28 self-start sm:h-32 sm:self-auto" />
             <div className="animate-fade-up">
               <p className="text-sm font-bold uppercase tracking-[0.14em] text-emerald-300">Booking confirmed</p>
               <h1 className="mt-1 text-balance text-3xl font-extrabold tracking-tight sm:text-4xl">{firstName ? `You're all set, ${firstName}!` : "You're all set!"}</h1>

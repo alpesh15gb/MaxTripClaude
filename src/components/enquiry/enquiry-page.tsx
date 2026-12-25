@@ -6,6 +6,7 @@ import { BRAND, altEmailFor, telHref } from "@/lib/brand";
 import { getSettings } from "@/lib/pricing";
 import { currentUser } from "@/lib/auth";
 import { toDay } from "@/lib/format";
+import { MaxiBanner } from "@/components/maxi";
 import { EnquiryForm } from "./enquiry-form";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -43,11 +44,12 @@ export async function EnquiryPage({
       <section className="hero-mesh relative overflow-hidden pb-28 pt-10 text-white sm:pt-14">
         <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-accent-500/20 blur-3xl" />
         <div className="container-page relative max-w-5xl">
+          <MaxiBanner pose={kind === "TOUR" ? "trip" : "visa"} desktop="lg:-top-4 lg:h-40" />
           <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-accent-200 ring-1 ring-white/15">
             {icon}
             {eyebrow}
           </p>
-          <h1 className="mt-4 max-w-2xl text-balance text-3xl font-extrabold tracking-tight sm:text-5xl">{title}</h1>
+          <h1 className="relative mt-4 max-w-2xl text-balance text-3xl font-extrabold tracking-tight sm:text-5xl">{title}</h1>
           <p className="mt-3 max-w-xl text-base text-white/75 sm:text-lg">{sub}</p>
         </div>
       </section>

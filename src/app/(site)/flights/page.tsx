@@ -3,13 +3,13 @@ import { currentVisitor, takeBackground } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Plane } from "lucide-react";
 import { FlightSearchForm } from "@/components/search/flight-search-form";
 import { DateStrip, DateStripSkeleton } from "@/components/flights/date-strip";
 import { FlightResults } from "@/components/flights/flight-results";
 import { toView, type VFlight } from "@/components/flights/model";
 import { PopularRoutes } from "@/components/flights/popular-routes";
 import { Alert, EmptyState, LinkButton } from "@/components/ui";
+import { Maxi, MaxiBanner } from "@/components/maxi";
 import { currentActor } from "@/app/actions/booking";
 import { fmtDate } from "@/lib/format";
 import { track } from "@/lib/funnel";
@@ -123,7 +123,7 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
     return (
       <div className="mt-6">
         <EmptyState
-          icon={<Plane className="h-6 w-6" />}
+          art={<Maxi pose="sorry" className="h-28" />}
           title="No flights to show"
           body={error}
           action={
@@ -161,7 +161,7 @@ async function FlightResultsSection({ q, fresh }: { q: FlightSearch; fresh: bool
             </Alert>
           )}
           <EmptyState
-            icon={<Plane className="h-6 w-6" />}
+            art={<Maxi pose="searching" className="h-28" />}
             title="No flights on this route for your dates"
             body="Try a nearby date from the strip above, or change your airports."
           />
@@ -193,7 +193,8 @@ function FlightsLanding() {
   return (
     <div>
       <section className="hero-mesh pb-28 pt-10 text-white sm:pt-14">
-        <div className="container-page">
+        <div className="container-page relative">
+          <MaxiBanner pose="flying" />
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent-300">Flights</p>
           <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">Search 500+ airlines in one go</h1>
           <p className="mt-2 max-w-xl text-white/75">Live fares, clear baggage rules and the final price before you pay.</p>

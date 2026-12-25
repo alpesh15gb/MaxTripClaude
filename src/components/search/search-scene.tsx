@@ -3,6 +3,7 @@
 // first byte of HTML, before any JavaScript. People who ask for reduced motion see a still scene.
 import { AirlineLogo } from "@/components/ui/airline-logo";
 import { AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
+import { Maxi } from "@/components/maxi";
 import { cn } from "@/lib/format";
 
 const FLY_S = 3.4; // one flight across the arc
@@ -85,7 +86,9 @@ export function HotelScan({ city, className }: { city?: string; className?: stri
   let n = 0;
   return (
     <div className={cn("mt-5 select-none", className)} aria-hidden>
-      <svg viewBox="0 0 400 100" className="mx-auto block h-auto w-full max-w-xl" fill="none">
+      <div className="mx-auto flex max-w-2xl items-end gap-3 sm:gap-5">
+      <Maxi pose="searching" eager float className="h-16 shrink-0 sm:h-24" />
+      <svg viewBox="0 0 400 100" className="block h-auto min-w-0 flex-1" fill="none">
         <line x1="8" x2="392" y1="96" y2="96" stroke="var(--color-ink-200)" strokeWidth="2" strokeLinecap="round" />
         {towers.map((t, ti) => (
           <g key={ti}>
@@ -114,6 +117,7 @@ export function HotelScan({ city, className }: { city?: string; className?: stri
           <circle cx="0" cy="12.5" r="4.6" fill="white" />
         </g>
       </svg>
+      </div>
       {city && <p className="mt-2 text-center text-xs font-semibold text-ink-500">Checking hotels across {city}</p>}
     </div>
   );
@@ -141,14 +145,9 @@ function Pin({ x, y, delay = 0 }: { x: number; y: number; delay?: number }) {
 }
 
 function Plane() {
-  // Points along +x, so the motion path's rotate="auto" turns it along the arc.
-  return (
-    <g fill="var(--color-brand-600)">
-      <path d="M-13 -2.2h17c5 0 9 1 10 2.2-1 1.2-5 2.2-10 2.2h-17c-1.2 0-1.8-1-1.8-2.2s.6-2.2 1.8-2.2Z" />
-      <path d="M1 -2 -5 -13h3.4L7 -2Z M1 2 -5 13h3.4L7 2Z" />
-      <path d="M-10.5 -2 -14 -7.5h2.6L-7 -2Z M-10.5 2 -14 7.5h2.6L-7 2Z" />
-    </g>
-  );
+  // Maxi. The picture points up and to the right, so it is turned to point along +x, and the motion path's
+  // rotate="auto" then turns it along the arc.
+  return <image href="/brand/maxi/arc.webp" x="-24" y="-14" width="48" height="28" transform="rotate(20)" />;
 }
 
 function Clouds() {

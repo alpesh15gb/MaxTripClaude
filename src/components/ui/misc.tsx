@@ -28,10 +28,10 @@ export function RatingPill({ rating, reviews }: { rating: number; reviews?: numb
   );
 }
 
-export function EmptyState({ icon, title, body, action }: { icon?: ReactNode; title: string; body?: ReactNode; action?: ReactNode }) {
+export function EmptyState({ icon, art, title, body, action }: { icon?: ReactNode; /** A picture shown instead of the icon. */ art?: ReactNode; title: string; body?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-ink-200 bg-white px-6 py-14 text-center">
-      {icon && <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-brand-50 text-brand-600">{icon}</div>}
+      {art ? <div className="mb-4">{art}</div> : icon && <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-brand-50 text-brand-600">{icon}</div>}
       <h3 className="text-lg font-bold text-ink-900">{title}</h3>
       {body && <p className="mt-1.5 max-w-md text-sm text-ink-500">{body}</p>}
       {action && <div className="mt-5">{action}</div>}

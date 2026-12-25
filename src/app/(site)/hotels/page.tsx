@@ -2,12 +2,13 @@ import { searchError } from "@/lib/search/friendly";
 import { currentVisitor } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BedDouble, Hotel as HotelIcon } from "lucide-react";
+import { BedDouble } from "lucide-react";
 import { HotelSearchForm } from "@/components/search/hotel-search-form";
 import { HotelResults, type PricedHotel } from "@/components/hotels/hotel-results";
 import { ProductHero, ResultsBar } from "@/components/booking/product-hero";
 import { DestinationImage } from "@/components/destination-image";
 import { EmptyState, LinkButton, SectionTitle } from "@/components/ui";
+import { Maxi } from "@/components/maxi";
 import type { HotelSearch, HotelSummary } from "@/lib/providers";
 import { searchHotels } from "@/lib/search/hotels";
 import { SearchProgress } from "@/components/search/search-progress";
@@ -96,7 +97,7 @@ async function HotelResultsSection({ q, fresh }: { q: HotelSearch; fresh: boolea
     return (
       <div className="container-page py-10">
           <EmptyState
-          icon={<HotelIcon className="h-6 w-6" />}
+          art={<Maxi pose={error ? "sorry" : "searching"} className="h-28" />}
           title={error ? "We couldn't load stays" : `No stays found in ${cityName}`}
           body={error ?? "Try different dates or remove the star filter."}
           action={<LinkButton href={`/hotels?${hotelSearchQuery({ ...q, stars: undefined })}${error ? "&fresh=1" : ""}`} variant="secondary">Search again</LinkButton>}
@@ -124,6 +125,7 @@ function Landing() {
   return (
     <div className="min-h-dvh bg-ink-50 pb-20">
       <ProductHero
+        maxi="hotel"
         eyebrow="Hotels & resorts"
         icon={<BedDouble className="h-3.5 w-3.5" />}
         title={

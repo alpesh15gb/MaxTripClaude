@@ -8,6 +8,7 @@ import { Alert, Checkbox, Field, Input, Select, Textarea } from "@/components/ui
 import { SubmitButton } from "@/components/ui/submit-button";
 import { BUDGETS, HOTEL_TYPES, TOUR_IDEAS, VISA_COUNTRIES, VISA_PURPOSES } from "@/lib/enquiry-options";
 import { cn } from "@/lib/format";
+import { Maxi } from "@/components/maxi";
 import { ConsentBox, PrivacyLink, TermsLink } from "@/components/legal/consent-box";
 
 export interface EnquiryPrefill {
@@ -32,8 +33,10 @@ export function EnquiryForm({ kind, prefill, deskPhone, deskTel, today }: { kind
   if (state?.ok) {
     return (
       <div ref={top} className="scroll-mt-24 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-6 text-center sm:p-8" role="status">
-        <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" aria-hidden />
-        <h2 className="mt-3 text-xl font-extrabold text-ink-900">Thanks, we have your enquiry</h2>
+        <Maxi pose="namaste" eager className="mx-auto h-24" />
+        <h2 className="mt-3 flex items-center justify-center gap-2 text-xl font-extrabold text-ink-900">
+          <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-600" aria-hidden /> Thanks, we have your enquiry
+        </h2>
         <p className="mt-2 text-sm text-ink-600">
           Your reference is <span className="font-mono font-bold text-ink-900">{state.ref}</span>. Our travel desk will call you back, usually within a few working hours (9 AM to 9 PM, all days).
         </p>

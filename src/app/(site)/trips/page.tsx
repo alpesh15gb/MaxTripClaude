@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, Luggage, Plus } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { ProductIcon } from "@/components/site/product-icon";
 import { Badge, EmptyState, LinkButton } from "@/components/ui";
+import { Maxi } from "@/components/maxi";
 import { forgetBookingsAction } from "@/app/actions/booking";
 import { currentUser } from "@/lib/auth";
 import { grantedBookingIds } from "@/lib/booking/guest-access";
@@ -116,7 +117,7 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
       <div className="mt-6">
         {list.length === 0 ? (
           <EmptyState
-            icon={<Luggage className="h-6 w-6" />}
+            art={<Maxi pose="trip" className="h-32" />}
             title={tab === "upcoming" ? "No upcoming trips" : tab === "past" ? "No completed trips yet" : "No cancelled bookings"}
             body={tab === "upcoming" ? "Where to next? Fares for next week are live now." : "Your trips will show up here."}
             action={tab === "upcoming" ? <LinkButton href="/">Search flights & hotels</LinkButton> : undefined}

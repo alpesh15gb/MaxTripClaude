@@ -3,7 +3,6 @@
 // they started, so everyone else gets no extra script and no chat cookie.
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { MessageCircle } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { chatAllowedOn, type ChatConfig } from "@/lib/chat";
 
@@ -104,9 +103,9 @@ export function ChatButton() {
         disabled={state === "loading"}
         aria-label={state === "loading" ? "Opening chat" : "Chat with us"}
         title="Chat with us"
-        className="grid h-16 w-16 place-items-center rounded-full bg-[#341d85] text-white shadow-[0_8px_24px_rgb(0_0_0/0.16)] transition hover:shadow-[0_8px_32px_rgb(0_0_0/0.4)]"
+        className="grid h-16 w-16 place-items-center overflow-hidden rounded-full bg-[#341d85] text-white shadow-[0_8px_24px_rgb(0_0_0/0.16)] transition hover:shadow-[0_8px_32px_rgb(0_0_0/0.4)]"
       >
-        {state === "loading" ? <Spinner className="h-6 w-6" /> : <MessageCircle className="h-6 w-6" aria-hidden />}
+        {state === "loading" ? <Spinner className="h-6 w-6" /> : <img src="/brand/maxi/chat-button.webp" width={128} height={128} alt="" className="h-full w-full" />}
       </button>
     </div>
   );

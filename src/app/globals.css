@@ -202,6 +202,11 @@
   body:has([data-bottom-bar]) footer { padding-bottom: 6.5rem; }
 }
 
+/* Maxi, the mascot (components/maxi.tsx), drifting gently like a paper plane */
+@keyframes maxi-float { 0%, 100% { transform: none; } 50% { transform: translateY(-6px) rotate(1.5deg); } }
+.maxi-float { animation: maxi-float 5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .maxi-float { animation: none; } }
+
 /* Live chat: our button and Chatwoot's own sit in the same place, above any bar fixed to the bottom of the page. */
 :root { --chat-bottom: 20px; }
 @media (max-width: 767.98px) {
@@ -219,6 +224,9 @@
     height: min(640px, 100dvh - var(--chat-bottom) - 104px) !important;
   }
 }
+/* Maxi on Chatwoot's button too, so it doesn't change when the chat opens. Its close button keeps the cross. */
+.woot-widget-bubble:not(.woot--close, .woot-widget--expanded) { background: #341d85 url("/brand/maxi/chat-button.webp") center / cover no-repeat !important; }
+.woot-widget-bubble:not(.woot--close, .woot-widget--expanded) svg { visibility: hidden; }
 @media print {
   .woot-widget-bubble, .woot-widget-holder { display: none !important; }
 }
