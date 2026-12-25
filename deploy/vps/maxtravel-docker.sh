@@ -1904,7 +1904,7 @@ cmd_admin_check() {
   local twofa; twofa="$(docker exec "$cid" printenv ADMIN_2FA 2>/dev/null || true)"
   if [[ "${twofa,,}" == off ]]; then say "  Phone code step: off (ADMIN_2FA=off)"
   else
-    say "  Phone code step: on. After the password, you'll be asked to scan a QR code (first time) or enter a 6-digit code."
+    say "  Phone code step: on. After the password, you'll be asked to add the login to an authenticator (first time) or enter a 6-digit code."
     say "  The first time also needs a setup code. It is emailed to the admin address, and this shows it too:"
     say "    sudo docker logs $cid 2>&1 | grep admin-setup | tail -1"
   fi

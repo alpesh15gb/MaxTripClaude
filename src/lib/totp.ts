@@ -63,7 +63,16 @@ export function totpStep(secret: string, code: string, time = Date.now()): numbe
   return null;
 }
 
-export function otpauthUri(secret: string, account: string, issuer = "MaxTravel Admin") {
+/** Apple's Passwords app offers the saved login whose website matches the issuer, so this is the site's domain. */
+const siteName = () => {
+  try {
+    return new URL(process.env.APP_URL || "").hostname.replace(/^www\./, "");
+  } catch {
+    return "MaxTravel Admin";
+  }
+};
+
+export function otpauthUri(secret: string, account: string, issuer = siteName()) {
   return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 }
 

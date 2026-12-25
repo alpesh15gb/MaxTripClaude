@@ -3,8 +3,11 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { User } from "@prisma/client";
 import { alertDesk } from "@/lib/alerts";
 import { emailEnabled, mailLayout, sendMail } from "@/lib/email";
-import { allow } from "@/lib/rate-limit";
+import { allow, hasRoom } from "@/lib/rate-limit";
 import { deriveKey } from "@/lib/secret";
+
+const HOUR = 3600_000;
+const MAILS_PER_HOUR = 10;
 
 // The first authenticator on an admin account needs a one-time setup code besides the password, so
 // someone who only learned the password can't enrol their own phone. The code goes to the server's log, which
@@ -25,20 +28,33 @@ export function setupCodeOk(u: Pending, typed: string) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Sends the code and returns the words for where it went. */
-export async function sendSetupCode(u: Pending) {
+/**
+ * What happened to the code: "sent" by email; "earlier" (no more emails this hour, but one with this same
+ * code went out); "limit" (no more emails this hour, and none had this code); "failed"; or "off" (no email here).
+ */
+export type SetupMail = "sent" | "earlier" | "limit" | "failed" | "off";
+
+/** Sends the code. The same setup always has the same code, so sending it again keeps earlier emails good. */
+export async function sendSetupCode(u: Pending): Promise<SetupMail> {
   const code = setupCode(u).replace(/(.{4})/, "$1-");
+  const mailed = `setup-mailed:${u.id}:${code}`;
   // Also logged when it is emailed: the admin address may not have a mailbox.
   console.log(`[admin-setup] Setup code for ${u.email}: ${code}`);
-  if (emailEnabled() && allow(`setup-mail:${u.id}`, 5, 3600_000)) {
-    try {
-      const { html, text } = mailLayout("Your admin setup code", [`Hi ${u.name.split(" ")[0] || "there"},`, `Someone signed in to the MaxTravel admin panel with your password and is setting up an authenticator app. If that is you, enter this setup code: ${code}`, "If it isn't you, don't share the code, and change your password now."]);
-      if ((await sendMail(u.email, "Your MaxTravel admin setup code", html, text)).sent) return "your email";
-    } catch (e) {
-      console.error("[admin-setup] send failed:", (e as Error).message);
-    }
+  if (!emailEnabled()) return "off";
+  if (!allow(`setup-mail:${u.id}`, MAILS_PER_HOUR, HOUR)) {
+    console.warn(`[setup-mail] Not emailed: ${MAILS_PER_HOUR} setup emails already went to ${u.email} in the last hour.`);
+    return hasRoom(mailed, 1, HOUR) ? "limit" : "earlier";
   }
-  return "the server log";
+  try {
+    const { html, text } = mailLayout("Your admin setup code", [`Hi ${u.name.split(" ")[0] || "there"},`, `Someone signed in to the MaxTravel admin panel with your password and is setting up an authenticator app. If that is you, enter this setup code: ${code}`, "If it isn't you, don't share the code, and change your password now."]);
+    if ((await sendMail(u.email, "Your MaxTravel admin setup code", html, text)).sent) {
+      allow(mailed, 1, HOUR);
+      return "sent";
+    }
+  } catch (e) {
+    console.error("[setup-mail] send failed:", (e as Error).message);
+  }
+  return "failed";
 }
 
 /** Tells the admin (and the desk) that an authenticator was added, in case it wasn't them. */

@@ -213,11 +213,11 @@ describe("admin two-step", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const a = await db.user.create({ data: { email: "root@links.test", name: "Root", role: "ADMIN", passwordHash: await hashPassword("right-password") } });
     const login = () => adminLoginAction(null, fd({ email: a.email, password: "right-password", next: "" }));
-    const s = (await login()) as { step: string; secret: string; sentTo: string };
-    expect(s).toMatchObject({ step: "setup", sentTo: "the server log" });
-    expect(JSON.stringify(s)).not.toMatch(/setup code/i);
+    const s = (await login()) as { step: string; secret: string; mail: string };
+    expect(s).toMatchObject({ step: "setup", mail: "off" });
+    expect(JSON.stringify({ ...s, qr: "" })).not.toMatch(/setup code/i);
     const code = () => totpAt(s.secret);
-    expect(await adminCodeAction(s as never, fd({ code: code(), setupCode: "WRONG" }))).toMatchObject({ error: expect.stringMatching(/setup code/) });
+    expect(await adminCodeAction(s as never, fd({ code: code(), setupCode: "WRONG" }))).toMatchObject({ error: expect.stringMatching(/code from the email/) });
     const setupCode = /: (\S+)$/.exec(String(log.mock.calls.find((c) => String(c[0]).startsWith("[admin-setup]"))![0]))![1];
     const c1 = code();
     expect(await redirectOf(adminCodeAction(s as never, fd({ code: c1, setupCode })))).toBe("/admin");
@@ -227,6 +227,47 @@ describe("admin two-step", () => {
     expect(await login()).toMatchObject({ step: "code" });
     expect(await adminCodeAction({ step: "code" }, fd({ code: c1 }))).toMatchObject({ error: expect.stringMatching(/already used/) });
     expect(await redirectOf(adminCodeAction({ step: "code" }, fd({ code: totpAt(s.secret, Date.now() + 30_000) })))).toBe("/admin");
+    vi.restoreAllMocks();
+  });
+  it("carries on with the same setup in one browser, and never shows it to another", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    mailOn();
+    const a = await db.user.create({ data: { email: "mac@links.test", name: "Mac", role: "ADMIN", passwordHash: await hashPassword("right-password") } });
+    type S = { step: string; secret: string; mail: string; qr: string; error?: string };
+    const login = async () => (await adminLoginAction(null, fd({ email: a.email, password: "right-password", next: "" }))) as S;
+    const mailed = () => mails.filter((m) => m.to === a.email).map((m) => /setup code: (\S+)/.exec(m.text)?.[1]).filter(Boolean) as string[];
+    const first = await login();
+    expect(first).toMatchObject({ step: "setup", mail: "sent" });
+    expect(first.qr).toMatch(/^data:image\/svg/);
+    const again = await login();
+    expect(again.secret).toBe(first.secret);
+    expect(mailed()).toHaveLength(2);
+    expect(new Set(mailed()).size).toBe(1);
+    // Sending again gives the same code, but not twice in a row.
+    const resent = (await adminCodeAction(again as never, fd({ intent: "resend" }))) as S;
+    expect(resent).toMatchObject({ step: "setup", mail: "sent", resent: 1 });
+    expect(await adminCodeAction(again as never, fd({ intent: "resend" }))).toMatchObject({ step: "setup", error: expect.stringMatching(/half a minute/) });
+    for (let i = 0; i < 7; i++) expect((await login()).mail).toBe("sent");
+    expect((await login()).mail).toBe("earlier");
+    expect(mailed()).toHaveLength(10);
+
+    // Someone else with the password gets a different key, and the first browser is told to start again.
+    const mine = new Map(jar);
+    jar.clear();
+    const other = await login();
+    expect(other.secret).not.toBe(first.secret);
+    expect(other.mail).toBe("limit");
+    const theirs = new Map(jar);
+    jar.clear();
+    mine.forEach((v, k) => jar.set(k, v));
+    const stale = (await adminCodeAction(first as never, fd({ code: totpAt(first.secret), setupCode: mailed()[0] }))) as S;
+    expect(stale).toMatchObject({ error: expect.stringMatching(/another browser/) });
+    expect(stale.step).toBeUndefined();
+    jar.clear();
+    theirs.forEach((v, k) => jar.set(k, v));
+    expect(await adminCodeAction(other as never, fd({ code: totpAt(other.secret), setupCode: mailed()[0] }))).toMatchObject({ error: expect.stringMatching(/code from the email/) });
+    expect((await find(a.email))!.totpEnabledAt).toBeNull();
     vi.restoreAllMocks();
   });
   it("sends customers with a temporary password to the same step", async () => {

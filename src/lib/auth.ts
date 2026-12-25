@@ -137,24 +137,36 @@ const TWO_STEP_COOKIE = "mt_2step";
 /** Two-step sign-in is on for admins unless ADMIN_2FA=off (an escape hatch for a lost phone). */
 export const adminTwoStepOn = () => (process.env.ADMIN_2FA || "required").toLowerCase() !== "off";
 
-/** After the password: remembers who is half signed in for 10 minutes, until the code is entered. */
-export async function startTwoStep(u: { id: string; credentialsVersion: number }, stage: "code" | "setup") {
+/** Names one pending authenticator setup without giving anything of it away. */
+const setupMark = (sealed: string) => createHmac("sha256", deriveKey("two-step-setup")).update(sealed).digest("base64url");
+
+/**
+ * After the password: remembers who is half signed in until the code is entered, for 10 minutes, or 30 while
+ * an authenticator is being set up. A setup is tied to the browser that started it (see ownsSetup).
+ */
+export async function startTwoStep(u: { id: string; credentialsVersion: number; totpSecret?: string | null }, stage: "code" | "setup") {
+  const minutes = stage === "setup" ? 30 : 10;
+  const mark = stage === "setup" && u.totpSecret ? { setup: setupMark(u.totpSecret) } : {};
   // Signed with its own key: this cookie only proves the password, so it must never pass as a session.
-  const token = await new SignJWT({ uid: u.id, cv: u.credentialsVersion, stage, k: "2step" }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("10m").sign(deriveKey("two-step"));
-  (await cookies()).set(TWO_STEP_COOKIE, token, { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: adminHref("/admin"), maxAge: 600 });
+  const token = await new SignJWT({ uid: u.id, cv: u.credentialsVersion, stage, k: "2step", ...mark }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime(`${minutes}m`).sign(deriveKey("two-step"));
+  (await cookies()).set(TWO_STEP_COOKIE, token, { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: adminHref("/admin"), maxAge: minutes * 60 });
 }
 
-export async function readTwoStep(): Promise<{ uid: string; cv: number; stage: "code" | "setup" } | null> {
+export async function readTwoStep(): Promise<{ uid: string; cv: number; stage: "code" | "setup"; setup?: string } | null> {
   const token = (await cookies()).get(TWO_STEP_COOKIE)?.value;
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, deriveKey("two-step"), { algorithms: ["HS256"] });
     if (payload.k !== "2step" || typeof payload.uid !== "string" || typeof payload.cv !== "number") return null;
-    return { uid: payload.uid, cv: payload.cv, stage: payload.stage === "setup" ? "setup" : "code" };
+    return { uid: payload.uid, cv: payload.cv, stage: payload.stage === "setup" ? "setup" : "code", setup: typeof payload.setup === "string" ? payload.setup : undefined };
   } catch {
     return null;
   }
 }
+
+/** Whether this browser started the setup that is pending on the account. Another browser never gets to see its key. */
+export const ownsSetup = (p: { uid: string; cv: number; stage: string; setup?: string } | null, u: { id: string; credentialsVersion: number; totpSecret: string | null }) =>
+  !!p && p.stage === "setup" && p.uid === u.id && p.cv === u.credentialsVersion && !!u.totpSecret && p.setup === setupMark(u.totpSecret);
 
 export async function endTwoStep() {
   (await cookies()).delete({ name: TWO_STEP_COOKIE, path: adminHref("/admin") });
