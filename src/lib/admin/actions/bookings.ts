@@ -1,13 +1,13 @@
 "use server";
 import type { Booking, Payment } from "@prisma/client";
 import { db } from "@/lib/db";
-import { fulfill, fullyPaid, markIssued, recheckSupplier, refundAndClose } from "@/lib/booking/service";
+import { fulfill, fullyPaid, markIssued, recheckSupplier, refundAndClose, renewForRetry } from "@/lib/booking/service";
 import { cancelBooking, cancellationOf, quoteCancellation } from "@/lib/booking/cancellation";
 import { takePromo } from "@/lib/booking/promos";
 import { refundMoney } from "@/lib/booking/refunds";
 import { money, round2 } from "@/lib/format";
 import { fmtDateTime } from "@/lib/format";
-import { sendBookingConfirmation, sendBookingNote } from "@/lib/email";
+import { emailEnabled, mailHealth, sendBookingConfirmation, sendBookingNote } from "@/lib/email";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 import { REFUND_MARK } from "../constants";
 
@@ -44,7 +44,9 @@ export async function cancelBookingAction(_p: R, fd: FormData): Promise<R> {
     const after = await cancelBooking(id, { reason: `Cancelled by admin (${admin.name})${reason ? `: ${reason}` : ""}`, by: "ADMIN", refundOverride });
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings");
     if (after.status === "CANCELLING") return { ok: true, message: `${b.ref} cancellation sent to the supplier. The refund goes out once they confirm.` };
-    return { ok: true, message: `${b.ref} cancelled.` };
+    const c = cancellationOf(after);
+    if (c?.refundFailed) return { ok: false, message: `${b.ref} is cancelled, but the refund of ${money(c.refundFailed)} didn't go through. Refund it from the gateway dashboard, then use Mark refund done.` };
+    return { ok: true, message: `${b.ref} cancelled.${c ? (c.refunded ? ` ${money(c.refunded)} was refunded.` : " Nothing was refundable.") : ""}` };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
@@ -75,6 +77,8 @@ export async function retrySupplierAction(_p: R, fd: FormData): Promise<R> {
     if (!b.payments.some((p) => p.status === "SUCCESS")) return { ok: false, message: "The payment has already been refunded, so the booking can't be retried. Ask the customer to book again." };
     if (b.payments.some((p) => p.status === "SUCCESS" && p.refundingAt)) return { ok: false, message: "A refund for this booking is under way or got no clear answer, so it can't be booked again. Check the payment on the gateway dashboard first." };
     if (!fullyPaid(b)) return { ok: false, message: "Part of the payment has been refunded, so what is held doesn't cover this booking. Refund the rest and ask the customer to book again." };
+    const stale = await renewForRetry(id);
+    if (stale) return { ok: false, message: stale };
     // Claim it first, so two clicks (or two people) can't book it twice.
     // The promo code's use was given back when it failed, so it has to be free to take again.
     const claimed = await db.$transaction(async (tx) => {
@@ -90,8 +94,11 @@ export async function retrySupplierAction(_p: R, fd: FormData): Promise<R> {
     if (claimed) return { ok: false, message: claimed };
     const res = await fulfill(id);
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings");
-    if (res.kind === "confirmed") return { ok: true, message: `${b.ref} is now confirmed with the supplier.` };
-    return { ok: false, message: res.kind === "failed" ? `Supplier still couldn't confirm: ${res.reason}. The payment has been refunded.` : "Retry didn't complete." };
+    const now = await db.booking.findUniqueOrThrow({ where: { id }, include: { payments: true } });
+    if (now.status === "CONFIRMED") return { ok: true, message: `${b.ref} is now confirmed with the supplier.` };
+    if (now.status === "PENDING_PAYMENT") return { ok: true, message: `The supplier has ${b.ref} but hasn't confirmed it yet. We check again every few minutes.` };
+    const back = now.payments.some((p) => p.status === "SUCCESS") ? "The payment could not be refunded automatically, so refund it by hand." : "The payment has been refunded.";
+    return { ok: false, message: res.kind === "failed" ? `Supplier still couldn't confirm: ${res.reason}. ${back}` : "Retry didn't complete." };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
@@ -121,11 +128,14 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
     if (!closed) {
       await db.$transaction(returned);
       refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
-      return { ok: true, message: `The unmatched payment on ${b.ref} is marked as refunded.` };
+      const amount = unmatched.reduce((a, p) => a + (p.captured ?? p.amount), 0);
+      return { ok: true, message: `The unmatched payment on ${b.ref} is marked as refunded. ${await tellRefunded(id, b.title, amount)}` };
     }
+    const byHand = outstanding(b);
+    const sentBack = byHand.reduce((a, x) => a + x.amount, 0) + unmatched.reduce((a, p) => a + (p.captured ?? p.amount), 0);
     await db.$transaction([
       ...returned,
-      ...outstanding(b).map(({ p, amount }) => {
+      ...byHand.map(({ p, amount }) => {
         const refunded = round2(p.refunded + amount);
         return db.payment.updateMany({ where: { id: p.id, status: "SUCCESS", refunded: p.refunded }, data: { status: refunded >= p.amount - 0.5 ? "REFUNDED" : "SUCCESS", refunded, refundError: null, refundingAt: null } });
       }),
@@ -135,11 +145,26 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
       }),
     ]);
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
-    return { ok: true, message: `Refund for ${b.ref} marked as done.` };
+    return { ok: true, message: `Refund for ${b.ref} marked as done.${sentBack > 0 ? ` ${await tellRefunded(id, b.title, sentBack)}` : ""}` };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
 }
+
+/** The email customers were promised when the automatic refund failed. Says whether it went out. */
+async function tellRefunded(id: string, title: string, amount: number) {
+  const r = await note(id, "Refund sent", "Your refund is on its way", [`We've refunded ${money(amount)} for ${title} to your original payment method. Banks usually show it within 5 to 7 working days.`]);
+  return r ? "The customer was emailed." : "We couldn't email the customer, so please let them know.";
+}
+
+const note = (...a: Parameters<typeof sendBookingNote>) =>
+  sendBookingNote(...a).then((r) => r.sent, (e) => {
+    console.error("[admin] email to the customer failed:", (e as Error).message);
+    return false;
+  });
+
+/** The confirmation goes out while the booking is settled; this only says whether emails are working. */
+const confirmationNote = () => (emailEnabled() && !mailHealth.failedAt ? "The customer has been sent the confirmation." : "The confirmation email didn't go out, so please contact the customer or use Resend confirmation later.");
 
 const COMPANY = ["WALLET", "CREDIT"];
 
@@ -181,7 +206,7 @@ export async function markIssuedAction(_p: R, fd: FormData): Promise<R> {
     const id = String(fd.get("id"));
     const ref = await markIssued(id, String(fd.get("reason") ?? ""));
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
-    return { ok: true, message: `Marked as issued with ${ref}. The customer has been sent the confirmation.` };
+    return { ok: true, message: `Marked as issued with ${ref}. ${confirmationNote()}` };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
@@ -193,7 +218,7 @@ export async function recheckSupplierAction(_p: R, fd: FormData): Promise<R> {
     const id = String(fd.get("id"));
     const status = await recheckSupplier(id);
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
-    if (status === "CONFIRMED") return { ok: true, message: "The supplier has confirmed it. The customer has been sent the confirmation." };
+    if (status === "CONFIRMED") return { ok: true, message: `The supplier has confirmed it. ${confirmationNote()}` };
     if (status === "FAILED") return { ok: true, message: "The supplier says it failed, so the booking is closed and the customer refunded." };
     return { ok: false, message: "The supplier still shows it as pending. Try again in a few minutes." };
   } catch (e) {
@@ -207,15 +232,16 @@ export async function closeChangeRequestAction(_p: R, fd: FormData): Promise<R> 
     await assertAdmin();
     const id = String(fd.get("id"));
     const status = String(fd.get("status")) === "DECLINED" ? "DECLINED" : "DONE";
-    const note = String(fd.get("reason") ?? "").trim().slice(0, 500);
+    const staffNote = String(fd.get("reason") ?? "").trim().slice(0, 500);
     const cr = await db.changeRequest.findUnique({ where: { id } });
     if (!cr || cr.status !== "OPEN") return { ok: false, message: "This request is already closed." };
-    await db.changeRequest.update({ where: { id }, data: { status, staffNote: note || null } });
-    if (status === "DECLINED" && note) {
-      await sendBookingNote(cr.bookingId, "About your date change", "About your date change request", [note]).catch(() => {});
-    }
+    await db.changeRequest.update({ where: { id }, data: { status, staffNote: staffNote || null } });
+    const told = await note(cr.bookingId, "About your date change", status === "DONE" ? "Your dates are changed" : "About your date change request", [
+      status === "DONE" ? "Your date change is done. If your ticket or voucher changed, our desk sends you the new one." : "We couldn't make the date change you asked for, so your booking stays as it is.",
+      ...(staffNote ? [staffNote] : []),
+    ]);
     refreshAdmin(`/admin/bookings/${cr.bookingId}`, "/admin");
-    return { ok: true, message: status === "DONE" ? "Marked as done." : note ? "Declined and the customer was emailed." : "Declined." };
+    return { ok: true, message: `${status === "DONE" ? "Marked as done" : "Declined"}${told ? " and the customer was emailed." : ". We couldn't email the customer, so please let them know."}` };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }

@@ -4,9 +4,10 @@ import { z } from "zod";
 import { createSession, hashPassword, signInWithPassword, CORP_ROLES, type Role } from "@/lib/auth";
 import { isTaken, temporaryPassword, unopened } from "@/lib/accounts";
 import { afterReply } from "@/lib/after-reply";
+import { alertDesk } from "@/lib/alerts";
 import { signupLimit } from "@/lib/auth-throttle";
 import { emailEnabled } from "@/lib/email";
-import { mayMail, sendAlreadyRegistered, sendCompanyLink } from "@/lib/password-reset";
+import { mailWait, sendAlreadyRegistered, sendCompanyLink, tooManyLinks } from "@/lib/password-reset";
 import { db } from "@/lib/db";
 import { consentStamp } from "@/lib/legal/version";
 
@@ -81,13 +82,16 @@ export async function corporateRegisterAction(_: RegisterState, fd: FormData): P
   if (!byEmail && v.password.length < 8) return { error: "Please fix the highlighted fields.", fieldErrors: { password: "Use at least 8 characters." }, values };
   const limited = await signupLimit();
   if (limited) return { error: limited, values };
+  // Checked before anything is looked up or saved, so the page never says "check your email" when none goes out.
+  const mins = byEmail ? await mailWait(v.email) : 0;
+  if (mins) return { error: tooManyLinks(mins), values };
   // With email on, an address that already has an account gets the same answer as a new one, and an email.
   const existing = await db.user.findUnique({ where: { email: v.email }, include: { company: true } });
   // A registration nobody confirmed holds nothing: the address can be used for a new one.
   const reuse = !!existing && unopened(existing) && (!existing.company || existing.company.status === "PENDING");
   if (existing && !reuse && byEmail) {
     await afterReply("register-mail", async () => {
-      if (existing.active && (await mayMail(v.email))) await (unopened(existing) ? sendCompanyLink(existing, existing.company!.name) : sendAlreadyRegistered(existing));
+      if (existing.active) await (unopened(existing) ? sendCompanyLink(existing, existing.company!.name) : sendAlreadyRegistered(existing));
     });
     return { ok: true, company: v.companyName, email: v.email, confirm: true };
   }
@@ -132,10 +136,9 @@ export async function corporateRegisterAction(_: RegisterState, fd: FormData): P
     if (isTaken(e)) return { error: "We've just received this registration. Please don't send it twice.", values };
     throw e;
   }
-  if (byEmail) {
-    await afterReply("register-mail", async () => {
-      if (await mayMail(v.email)) await sendCompanyLink(user, v.companyName, true);
-    });
-  }
+  await afterReply("register-desk", () =>
+    alertDesk(`company-new:${user.companyId}`, `New company registered: ${v.companyName}`, [`${v.companyName} (GSTIN ${v.gstin}, ${v.city}) asked for a business account. Contact: ${v.adminName}, +91 ${v.mobile}, ${v.email}.`, "Check the details and approve it in Admin > Companies."]),
+  );
+  if (byEmail) await afterReply("register-mail", () => sendCompanyLink(user, v.companyName, true));
   return { ok: true, company: v.companyName, email: v.email, confirm: byEmail };
 }

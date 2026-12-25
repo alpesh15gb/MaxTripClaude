@@ -111,7 +111,7 @@ export const TOO_MANY_ENQUIRIES = "You've sent a few enquiries already. Please c
 
 export type EnquiryResult = { ok: true; ref: string; kind: "TOUR" | "VISA" } | { ok: false; errors: Record<string, string>; message?: string };
 
-export async function createEnquiry(raw: Record<string, unknown>, meta: { userId?: string | null }): Promise<EnquiryResult> {
+export async function createEnquiry(raw: Record<string, unknown>, meta: { userId?: string | null; /** Asked only once the form is filled in right, so typing mistakes don't use up anyone's tries. */ allowed?: () => boolean }): Promise<EnquiryResult> {
   const schema = raw.kind === "VISA" ? visaSchema : tourSchema;
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
@@ -119,6 +119,7 @@ export async function createEnquiry(raw: Record<string, unknown>, meta: { userId
     for (const i of parsed.error.issues) errors[String(i.path[0] ?? "form")] ??= i.message;
     return { ok: false, errors, message: "Please check the highlighted fields." };
   }
+  if (meta.allowed && !meta.allowed()) return { ok: false, errors: {}, message: TOO_MANY_ENQUIRIES };
   const e = parsed.data as EnquiryInput;
   const { name: n, phone: p, email: m, city, consent: _agreed, ...rest } = e;
   // Counted in the database, so a new network address or a restart doesn't start again from zero.
@@ -131,7 +132,7 @@ export async function createEnquiry(raw: Record<string, unknown>, meta: { userId
     await alertDesk("enquiry-flood", "Unusually many enquiries", [`More than ${MAIL_PER_HOUR} enquiries came in within an hour, so their emails are paused.`, "They are all listed in Admin > Enquiries."], { everyMinutes: 60 }).catch(() => {});
     return { ok: true, ref: row.ref, kind: e.kind };
   }
-  await notify(row.ref, e).catch((err) => console.warn("[enquiry] email failed:", (err as Error).message));
+  await notify(row.ref, e);
   return { ok: true, ref: row.ref, kind: e.kind };
 }
 
@@ -148,13 +149,15 @@ async function notify(ref: string, e: EnquiryInput) {
   const replyDesk = s["brand.supportEmail"] || BRAND.email;
   const what = e.kind === "TOUR" ? "Tour package" : "Visa";
   const rows: [string, string][] = [["Reference", ref], ["Name", e.name], ["Mobile", `+91 ${e.phone}`], ["Email", e.email], ["City", e.city ?? "—"], ...detailRows(e)];
+  const failed = (who: string) => (err: Error) => console.warn(`[enquiry] ${ref}: email to the ${who} failed:`, err.message);
+  // Two separate emails: one that fails doesn't stop the other. The enquiry itself is saved and listed in admin.
   await sendMail(
     addressList(desk),
     `New ${what.toLowerCase()} enquiry ${ref} · ${e.name}`,
     `<div style="font-family:Arial,sans-serif;color:#1c1f33"><p><b>${esc(what)} enquiry ${esc(ref)}</b> from the website. Please call back.</p>${table(rows)}</div>`,
     `${what} enquiry ${ref}\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}`,
     e.email, // so the desk can reply straight to the customer
-  );
+  ).catch(failed("desk"));
   // Anyone can type any address into the form, so this mail carries nothing they wrote.
   await sendMail(
     e.email,
@@ -162,5 +165,5 @@ async function notify(ref: string, e: EnquiryInput) {
     `<div style="font-family:Arial,sans-serif;color:#1c1f33"><p>Hello,</p><p>Thanks for your ${esc(what.toLowerCase())} enquiry with ${esc(BRAND.name)}. Our travel desk will call you on the number you gave, usually within a few working hours (${esc(BRAND.hours)}).</p><p>Your reference is <b>${esc(ref)}</b>. You can also call us on ${esc(phone)} or write to ${esc(replyDesk)}.</p><p style="color:#636a8a;font-size:13px">If you didn't ask us for this, you can ignore this email.</p></div>`,
     `Hello,\nThanks for your enquiry. Our travel desk will call you on the number you gave (${BRAND.hours}).\nReference: ${ref}\nCall us: ${phone}\nEmail us: ${replyDesk}`,
     replyDesk,
-  );
+  ).catch(failed("customer"));
 }

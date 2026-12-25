@@ -49,7 +49,12 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
   // Round trip picks: default to the cheapest flight each way.
   const cheapestOf = (l: VFlight[]) => [...l].sort((a, b) => a.price - b.price)[0];
   const [pickO, setPickO] = useState(() => ({ id: cheapestOf(onward)?.id ?? "", fare: cheapestOf(onward)?.fares[0]?.id ?? "" }));
-  const [pickR, setPickR] = useState(() => ({ id: cheapestOf(ret)?.id ?? "", fare: cheapestOf(ret)?.fares[0]?.id ?? "" }));
+  const [pickR, setPickR] = useState(() => {
+    // The cheapest one that leaves after the picked flight has landed, when there is one.
+    const landed = cheapestOf(onward)?.arrive ?? "";
+    const r = cheapestOf(ret.filter((x) => x.depart > landed)) ?? cheapestOf(ret);
+    return { id: r?.id ?? "", fare: r?.fares[0]?.id ?? "" };
+  });
 
   useEffect(() => {
     if (state?.error) {
@@ -87,6 +92,7 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
   const selR = ret.find((x) => x.id === pickR.id);
   const fareO = selO?.fares.find((x) => x.id === pickO.fare) ?? selO?.fares[0];
   const fareR = selR?.fares.find((x) => x.id === pickR.fare) ?? selR?.fares[0];
+  const overlap = roundTrip && !!selO && !!selR && selR.depart <= selO.arrive;
   const total = (fareO?.price ?? 0) + (fareR?.price ?? 0);
 
   return (
@@ -218,6 +224,11 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
             </div>
             <div className="h-28" aria-hidden />
             <div data-results-bar className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-ink-900 pb-[env(safe-area-inset-bottom)] text-white shadow-[0_-10px_40px_-10px_rgb(19_23_47/0.5)]">
+              {overlap && (
+                <p role="alert" className="container-page pt-3 text-sm font-semibold text-amber-300">
+                  This return flight leaves before you arrive. Please pick a later one.
+                </p>
+              )}
               <form action={formAction} className="container-page flex items-center gap-3 py-3 sm:gap-6">
                 <input type="hidden" name="product" value="FLIGHT" />
                 <input type="hidden" name="search" value={searchJson} />
@@ -240,7 +251,7 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
                 </div>
                 <button
                   type="submit"
-                  disabled={isPending || !fareO || !fareR}
+                  disabled={isPending || !fareO || !fareR || overlap}
                   aria-busy={isPending}
                   className="inline-flex h-12 shrink-0 items-center gap-2 rounded-xl bg-accent-500 px-5 text-sm font-bold text-white transition hover:bg-accent-600 disabled:opacity-70 sm:px-7"
                 >

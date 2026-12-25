@@ -32,7 +32,7 @@ function slotsFor(it: Itinerary): TravellerSlot[] {
     ];
   }
   if (it.kind === "HOTEL") {
-    return it.search.rooms.map((r, i) => ({ type: "ADULT" as const, label: `Room ${i + 1} · lead guest (${r.adults} adult${r.adults > 1 ? "s" : ""}${r.children ? `, ${r.children} child${r.children > 1 ? "ren" : ""}` : ""})` }));
+    return it.search.rooms.map((r, i) => ({ type: "ADULT" as const, label: `Room ${i + 1} · lead guest (${r.adults} adult${r.adults > 1 ? "s" : ""}${r.children ? `, ${r.children} child${r.children > 1 ? "ren" : ""}${r.childAges?.length ? ` aged ${r.childAges.join(", ")}` : ""}` : ""})` }));
   }
   if (it.kind === "INSURANCE") {
     return it.search.ages.map((age, i) => ({ type: age < 12 ? ("CHILD" as const) : ("ADULT" as const), label: `Traveller ${i + 1} · age ${age}`, age }));
@@ -40,8 +40,16 @@ function slotsFor(it: Itinerary): TravellerSlot[] {
   return [{ type: "ADULT", label: "Lead passenger" }];
 }
 
-export default async function CheckoutPage({ params }: { params: Promise<{ id: string }> }) {
+/** Why "Retry payment" brought someone back here. */
+const RETRY_NOTE: Record<string, string> = {
+  changed: "The price or the extras of this trip changed since you last looked, so nothing was charged. Please check the total below and pay again.",
+  gone: "This trip isn't available at this price any more, so nothing was charged. Please search again.",
+  retry: "We couldn't start the payment just now, so nothing was charged. Please try again in a few minutes, or call us.",
+};
+
+export default async function CheckoutPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ why?: string | string[] }> }) {
   const { id } = await params;
+  const why = RETRY_NOTE[String((await searchParams).why)];
   const b = await getBooking(id);
   if (!b || !(await canAccessBooking(b))) notFound();
   if (!["DRAFT", "PENDING_PAYMENT", "PAYMENT_FAILED"].includes(b.status) || b.payments.some((p) => p.status === "SUCCESS")) redirect(`/booking/${b.id}`);
@@ -142,10 +150,17 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
             {returned} Please check the details and total below before you pay again.
           </Alert>
         )}
-        {b.status === "PAYMENT_FAILED" && !returned && (
-          <Alert tone="error" title="Your last payment didn't go through" className="mb-5">
-            No money was taken. Check your details and try again — your price is still held.
+        {why ? (
+          <Alert tone="warning" title="Your payment hasn't started" className="mb-5">
+            {why}
           </Alert>
+        ) : (
+          b.status === "PAYMENT_FAILED" &&
+          !returned && (
+            <Alert tone="error" title="Your last payment didn't go through" className="mb-5">
+              Check your details and try again. If your bank did take the money, it comes back by itself within 5 to 7 working days.
+            </Alert>
+          )
         )}
         {priceChanged && (
           <div className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">

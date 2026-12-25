@@ -35,7 +35,7 @@ export interface PaymentGateway {
   name: "PAYGLOCAL" | "RAZORPAY" | "MOCK";
   initiate(i: InitiateInput): Promise<InitiateResult>;
   verifyCallback(form: FormData): Promise<CallbackResult>;
-  status(ref: { gid?: string | null; merchantTxnId: string; statusUrl?: string | null }): Promise<{ status: GatewayStatus; raw?: unknown }>;
+  status(ref: { gid?: string | null; merchantTxnId: string; statusUrl?: string | null }): Promise<{ status: GatewayStatus; amount?: number; currency?: string; method?: string; raw?: unknown }>;
   /** ok: false means the gateway refused and nothing was sent. A thrown error means the outcome is unknown. */
   refund(gid: string, amount?: number): Promise<{ ok: boolean; raw?: unknown }>;
   /** Gateways whose webhooks are signed over the raw body (Razorpay). Null = event to ignore. */

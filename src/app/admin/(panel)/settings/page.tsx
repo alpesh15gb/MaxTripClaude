@@ -234,7 +234,7 @@ export default async function SettingsPage() {
                 <ul className="mt-2 space-y-1.5 text-xs text-ink-600">
                   {audit.map((a) => (
                     <li key={a.id}>
-                      <span className="font-semibold text-ink-800">{fmtDateTime(a.at)}</span> · {a.actorEmail} · {a.action === "api-keys" ? a.detail : a.action === "test-razorpay" ? `Razorpay test ${a.detail}` : `TripJack test ${a.detail}`}
+                      <span className="font-semibold text-ink-800">{fmtDateTime(a.at)}</span> · {a.actorEmail} · {a.action === "api-keys" ? a.detail : a.action === "test-razorpay" ? `Razorpay test ${a.detail}` : a.action === "test-tripjack" ? `TripJack test ${a.detail}` : a.detail}
                     </li>
                   ))}
                 </ul>

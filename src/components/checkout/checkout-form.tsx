@@ -49,6 +49,11 @@ export interface TravellerSlot {
 
 type GstForm = { number: string; name: string; email: string; phone: string; address: string };
 
+const EXTRAS = [
+  { type: "baggage", list: "baggage", label: "Extra check-in baggage", none: "No extra baggage", icon: Luggage },
+  { type: "meal", list: "meals", label: "Pre-book a meal", none: "No meal", icon: Utensils },
+] as const;
+
 const NATIONALITIES = [
   ["IN", "Indian"],
   ["US", "American"],
@@ -116,11 +121,8 @@ export function CheckoutForm(props: {
       };
     }),
   );
-  const [addons, setAddons] = useState<Record<number, { baggage?: string; meal?: string }>>(() => {
-    const m: Record<number, { baggage?: string; meal?: string }> = {};
-    for (const a of props.initialAddons) if (a.type !== "seat") m[a.traveller] = { ...m[a.traveller], [a.type]: a.code };
-    return m;
-  });
+  // One bag and one meal per traveller on each flight they are sold for: "0|baggage|<segment>" to code.
+  const [addons, setAddons] = useState<Record<string, string>>(() => Object.fromEntries(props.initialAddons.filter((a) => a.type !== "seat").map((a) => [`${a.traveller}|${a.type}|${a.segmentId ?? ""}`, a.code])));
   const [seats, setSeats] = useState<SelectedAddon[]>(() => props.initialAddons.filter((a) => a.type === "seat"));
   const [contact, setContact] = useState(props.initialContact);
   const [gstOn, setGstOn] = useState(!!props.initialGst?.number);
@@ -159,12 +161,10 @@ export function CheckoutForm(props: {
   const selectedAddons: SelectedAddon[] = useMemo(() => {
     if (it.kind !== "FLIGHT") return [];
     const out: SelectedAddon[] = [];
-    for (const [k, v] of Object.entries(addons)) {
-      const ti = Number(k);
-      const b = it.addons.baggage.find((x) => x.code === v.baggage);
-      const m = it.addons.meals.find((x) => x.code === v.meal);
-      if (b) out.push({ traveller: ti, type: "baggage", code: b.code, label: b.label, amount: b.amount });
-      if (m) out.push({ traveller: ti, type: "meal", code: m.code, label: m.label, amount: m.amount });
+    for (const [k, code] of Object.entries(addons)) {
+      const [ti, type, seg] = k.split("|") as [string, "baggage" | "meal", string];
+      const o = it.addons[type === "baggage" ? "baggage" : "meals"].find((x) => x.code === code && (x.segmentId ?? "") === seg);
+      if (o) out.push({ traveller: Number(ti), type, code: o.code, label: o.label, amount: o.amount, segmentId: o.segmentId });
     }
     return [...out, ...seats];
   }, [addons, it, seats]);
@@ -450,29 +450,24 @@ export function CheckoutForm(props: {
                   )}
                   {it.kind === "FLIGHT" && s.type !== "INFANT" && (it.addons.baggage.length > 0 || it.addons.meals.length > 0) && (
                     <div className="mt-3 grid gap-3 rounded-xl bg-ink-50 p-3 sm:grid-cols-2">
-                      {it.addons.baggage.length > 0 && (
-                        <Field label={<span className="inline-flex items-center gap-1.5"><Luggage className="h-3.5 w-3.5" /> Extra check-in baggage</span>}>
-                          <Select value={addons[i]?.baggage ?? ""} onChange={(e) => setAddons((a) => ({ ...a, [i]: { ...a[i], baggage: e.target.value || undefined } }))} aria-label={`Extra baggage, ${s.label}`}>
-                            <option value="">No extra baggage</option>
-                            {it.addons.baggage.map((b) => (
-                              <option key={b.code} value={b.code}>
-                                {b.label} · {money(b.amount)}
-                              </option>
-                            ))}
-                          </Select>
-                        </Field>
-                      )}
-                      {it.addons.meals.length > 0 && (
-                        <Field label={<span className="inline-flex items-center gap-1.5"><Utensils className="h-3.5 w-3.5" /> Pre-book a meal</span>}>
-                          <Select value={addons[i]?.meal ?? ""} onChange={(e) => setAddons((a) => ({ ...a, [i]: { ...a[i], meal: e.target.value || undefined } }))} aria-label={`Meal, ${s.label}`}>
-                            <option value="">No meal</option>
-                            {it.addons.meals.map((m) => (
-                              <option key={m.code} value={m.code}>
-                                {m.label} · {money(m.amount)}
-                              </option>
-                            ))}
-                          </Select>
-                        </Field>
+                      {EXTRAS.flatMap((x) =>
+                        [...new Set(it.addons[x.list].map((o) => o.segmentId ?? ""))].map((seg) => {
+                          const key = `${i}|${x.type}|${seg}`;
+                          // Named by route when the trip has more than one flight, so a bag for the return isn't taken for the way out.
+                          const leg = Object.keys(it.legs).length > 1 ? it.legs[seg] : undefined;
+                          return (
+                            <Field key={key} label={<span className="inline-flex items-center gap-1.5"><x.icon className="h-3.5 w-3.5" /> {x.label}{leg ? ` · ${leg}` : ""}</span>}>
+                              <Select value={addons[key] ?? ""} onChange={(e) => setAddons((a) => ({ ...a, [key]: e.target.value }))} aria-label={`${x.label}${leg ? ` ${leg}` : ""}, ${s.label}`}>
+                                <option value="">{x.none}</option>
+                                {it.addons[x.list].filter((o) => (o.segmentId ?? "") === seg).map((o) => (
+                                  <option key={o.code} value={o.code}>
+                                    {o.label} · {money(o.amount)}
+                                  </option>
+                                ))}
+                              </Select>
+                            </Field>
+                          );
+                        }),
                       )}
                     </div>
                   )}

@@ -344,7 +344,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
           </Panel>
 
           <Panel title="Travellers & contact">
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full min-w-[520px] text-sm">
                 <thead>
                   <tr className="text-left text-[11px] font-bold uppercase tracking-wider text-ink-500">
@@ -419,7 +419,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
             {b.payments.length === 0 ? (
               <p className="px-5 pb-4 text-sm text-ink-400">No payment attempts yet.</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className="w-full min-w-[640px] text-sm">
                   <thead>
                     <tr className="border-y border-ink-100 bg-ink-50/70 text-left text-[11px] font-bold uppercase tracking-wider text-ink-500">
@@ -707,7 +707,7 @@ function ItineraryView({ it }: { it: Itinerary }) {
               ["Nights", it.nights],
               ["Room", it.room.roomName],
               ["Meal plan", it.room.meal],
-              ["Rooms & guests", `${it.search.rooms.length} room · ${it.search.rooms.reduce((a, r) => a + r.adults + r.children, 0)} guests`],
+              ["Rooms & guests", `${it.search.rooms.length} room · ${it.search.rooms.reduce((a, r) => a + r.adults + r.children, 0)} guests${it.search.rooms.some((r) => r.childAges?.length) ? ` · children aged ${it.search.rooms.flatMap((r) => r.childAges ?? []).join(", ")}` : ""}`],
               ["Cancellation", it.cancellation],
               ["Refundable", it.room.refundable ? "Yes" : "No"],
               ["Per night (net)", money(it.room.perNight)],

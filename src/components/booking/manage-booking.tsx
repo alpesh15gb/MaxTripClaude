@@ -77,7 +77,7 @@ function CancelFlow({ bookingId, product, onClose }: { bookingId: string; produc
   }
   if (result?.done) {
     return (
-      <Alert tone="success" title="Cancellation sent">
+      <Alert tone="success" title="Cancellation received">
         {result.done}
       </Alert>
     );
@@ -122,7 +122,7 @@ function CancelFlow({ bookingId, product, onClose }: { bookingId: string; produc
                 if (r.changed) setQuote(await quoteMyCancellationAction(bookingId));
                 return setResult({ error: r.error });
               }
-              setResult({ done: r.pending ? `We've asked the ${product === "FLIGHT" ? "airline" : "supplier"} to cancel. We'll email you when they confirm and your refund is on its way.` : "Your booking is cancelled and your refund is on its way. We've emailed you the details." });
+              setResult({ done: r.message });
               router.refresh();
             })
           }

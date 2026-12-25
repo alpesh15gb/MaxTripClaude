@@ -4,11 +4,11 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { canEditBooking } from "@/app/actions/booking";
 import { allow } from "@/lib/rate-limit";
-import { CancelError, selfCancelBlocker, cancelBooking, quoteCancellation } from "@/lib/booking/cancellation";
+import { CancelError, cancellationOf, selfCancelBlocker, cancelBooking, quoteCancellation } from "@/lib/booking/cancellation";
 import { customerCancelPreview, type CustomerCancelPreview } from "@/lib/booking/customer-price";
 import { alertDesk } from "@/lib/alerts";
 import { sendBookingNote } from "@/lib/email";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, money } from "@/lib/format";
 import { SupplierError } from "@/lib/providers/types";
 
 // What a customer can do with their own booking: see what cancelling costs, cancel, or ask for a
@@ -42,7 +42,7 @@ export async function quoteMyCancellationAction(bookingId: string): Promise<Quot
   }
 }
 
-export type CancelState = { ok: true; pending: boolean } | { ok: false; error: string; changed?: boolean };
+export type CancelState = { ok: true; message: string } | { ok: false; error: string; changed?: boolean };
 
 export async function cancelMyBookingAction(bookingId: string, reason: string): Promise<CancelState> {
   const b = await ownBooking(bookingId);
@@ -52,7 +52,16 @@ export async function cancelMyBookingAction(bookingId: string, reason: string): 
   try {
     const after = await cancelBooking(b.id, { by: "CUSTOMER", reason: `Cancelled by customer${reason.trim() ? `: ${plain(reason, 200)}` : ""}` });
     revalidatePath(`/booking/${b.id}`);
-    return { ok: true, pending: after.status === "CANCELLING" };
+    const c = cancellationOf(after);
+    const message =
+      after.status === "CANCELLING"
+        ? `We've asked the ${b.product === "FLIGHT" ? "airline" : "supplier"} to cancel. We'll email you when they confirm.`
+        : c?.refundFailed
+          ? `Your booking is cancelled. Our desk is sending your refund of ${money(c.refundFailed)} and will email you once it is on its way.`
+          : c?.refunded
+            ? `Your booking is cancelled and your refund of ${money(c.refunded)} is on its way.`
+            : "Your booking is cancelled. Under its fare and booking rules, no amount is refundable.";
+    return { ok: true, message };
   } catch (e) {
     return { ok: false, error: friendly(e), changed: e instanceof CancelError && e.code === "QUOTE_CHANGED" };
   }

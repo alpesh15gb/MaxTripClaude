@@ -1,3 +1,4 @@
+import { gstRateFrom } from "@/lib/pricing";
 import type { Metadata } from "next";
 import { ContactBlock, LegalPage } from "@/components/legal/legal-page";
 import { sellerDetails } from "@/lib/legal/seller";
@@ -9,7 +10,7 @@ const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 export default async function FeesPage() {
   const s = await sellerDetails();
   const set = s.settings;
-  const gst = Number(set["gst.rate"]) || 18;
+  const gst = gstRateFrom(set["gst.rate"]);
   const fee = (k: string) => Number(set[k]) || 0;
   const rows: [string, number][] = [
     ["Flights", fee("fee.FLIGHT")],

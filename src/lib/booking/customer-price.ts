@@ -29,7 +29,7 @@ export function customerPrice(b: Priced): CustomerPrice {
 
 /** The part of a saved trip the checkout form needs in the browser. Never the supplier's prices or references. */
 export function checkoutItinerary(it: Itinerary): CheckoutItinerary {
-  if (it.kind === "FLIGHT") return { kind: it.kind, refundable: it.fare.refundable, addons: it.addons, requires: it.requires, seatSelection: it.seatSelection };
+  if (it.kind === "FLIGHT") return { kind: it.kind, refundable: it.fare.refundable, addons: it.addons, legs: Object.fromEntries(it.option.segments.map((s) => [s.id, `${s.from}–${s.to}`])), requires: it.requires, seatSelection: it.seatSelection };
   if (it.kind === "CAB") return { kind: it.kind, tripType: it.search.tripType, notes: it.notes };
   return { kind: it.kind };
 }

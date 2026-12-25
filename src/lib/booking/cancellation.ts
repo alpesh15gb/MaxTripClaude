@@ -12,6 +12,7 @@ import { alertDesk } from "@/lib/alerts";
 import { sendBookingNote } from "@/lib/email";
 import { heldAmount, refundMoney } from "./refunds";
 import { releasePromo } from "./promos";
+import { startsAt } from "./trip-time";
 import type { FlightCover } from "./flight-cover";
 
 export class CancelError extends Error {
@@ -126,21 +127,17 @@ export function cancelBlocker(b: Pick<Booking, "status" | "product" | "travelDat
   return null;
 }
 
-/** When a stay or a ride starts, from the saved trip (Indian time; a stay starts at noon on the check-in day). */
-function startsAt(b: { product: string; itinerary?: string }) {
-  const q = safeJson<{ search?: { checkIn?: string; date?: string; time?: string } } | null>(b.itinerary ?? null, null)?.search;
-  const at = b.product === "HOTEL" && q?.checkIn ? `${q.checkIn}T12:00:00+05:30` : b.product === "CAB" && q?.date ? `${q.date}T${q.time ?? "00:00"}:00+05:30` : "";
-  return at ? Date.parse(at) : NaN;
-}
-
 /** Why a customer can't cancel online (null when they can): the general rules plus the online cut-off. */
 export function selfCancelBlocker(b: Pick<Booking, "status" | "product" | "travelDate"> & Partial<Pick<Booking, "insurance" | "updatedAt" | "itinerary">>): string | null {
   const block = cancelBlocker(b);
   if (block) return block;
-  if (b.product === "FLIGHT" && b.travelDate && b.travelDate.getTime() - Date.now() < 4 * 3600_000) {
+  // The first flight's own departure time; the travel date alone is its midnight.
+  const start = startsAt(b);
+  const leaves = Number.isNaN(start) ? b.travelDate?.getTime() : start;
+  if (b.product === "FLIGHT" && leaves !== undefined && leaves - Date.now() < 4 * 3600_000) {
     return "Flights can be cancelled online until 4 hours before departure. Please call us now and we'll help.";
   }
-  if (startsAt(b) <= Date.now()) return `This ${b.product === "HOTEL" ? "stay" : "ride"} has already started, so it can't be cancelled online. Please contact our desk and we'll help.`;
+  if (start <= Date.now()) return `This ${b.product === "HOTEL" ? "stay" : "ride"} has already started, so it can't be cancelled online. Please contact our desk and we'll help.`;
   return null;
 }
 
@@ -312,6 +309,10 @@ export async function progressCancellations() {
           `Reason: ${s.message || "not given"}`,
           "The booking is back to confirmed. Nothing was refunded. Please contact the customer.",
         ]);
+        await sendBookingNote(b.id, "Cancellation not accepted", "Your booking couldn't be cancelled", [
+          `The ${b.product === "FLIGHT" ? "airline" : "supplier"} didn't accept the cancellation of ${b.title}, so your booking is still confirmed and nothing was refunded.`,
+          "Our desk is looking into it and will contact you. If you need an answer sooner, please call us.",
+        ]).catch((e) => console.error("rejection email failed", e));
       } else if (rec.submittedAt && Date.now() - Date.parse(rec.submittedAt) > 48 * 3600_000) {
         await alertDesk(`cancel-slow:${b.id}`, `Cancellation still open for ${b.ref}`, [
           `The cancellation of ${b.ref} (${b.title}) was sent ${rec.submittedAt.slice(0, 16).replace("T", " ")} UTC and isn't settled yet.`,
@@ -320,6 +321,12 @@ export async function progressCancellations() {
       }
     } catch (e) {
       console.warn(`[cancel] ${b.ref}: status check failed`, (e as Error).message);
+      if (rec.submittedAt && Date.now() - Date.parse(rec.submittedAt) > 2 * 3600_000) {
+        await alertDesk(`cancel-check-fails:${b.id}`, `We can't check the cancellation of ${b.ref}`, [
+          `Asking the supplier about the cancellation of ${b.ref} (${b.title}) keeps failing (${(e as Error).message}).`,
+          "Please check it on TripJack. The customer is waiting for the refund.",
+        ], { everyMinutes: 12 * 60 });
+      }
     }
   }
   return { checked: list.length, done };

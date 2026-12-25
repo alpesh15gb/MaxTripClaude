@@ -3,6 +3,7 @@ import type { Company, Payment } from "@prisma/client";
 import { db } from "@/lib/db";
 import { gateway, gatewayFor } from "@/lib/payments";
 import { alertDesk } from "@/lib/alerts";
+import { sendBookingNote } from "@/lib/email";
 import { money } from "@/lib/format";
 
 export interface RefundOutcome {
@@ -139,6 +140,8 @@ export async function refundMismatch(paymentId: string) {
     err ? `The automatic refund failed: ${err}. Refund it from the gateway dashboard, then use Mark refund done on the booking.` : "It was refunded automatically. The customer may need help booking again.",
     `Payment ${p.merchantTxnId}`,
   ]);
+  const told = returnedPayment([{ status: err ? "CAPTURED_MISMATCH" : "REFUNDED", captured: amt, amount: p.amount }]);
+  if (told) await sendBookingNote(p.bookingId, "About your payment", "Your payment couldn't be used", [told]).catch((e) => console.error("mismatch email failed", e));
   return !err;
 }
 

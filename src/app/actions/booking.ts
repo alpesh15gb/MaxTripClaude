@@ -6,6 +6,8 @@ import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import type { Booking } from "@prisma/client";
 import { currentUser, CORP_ROLES, type Role } from "@/lib/auth";
+import { afterReply } from "@/lib/after-reply";
+import { askForApproval } from "@/lib/booking/approval-mail";
 import { track, visitorId } from "@/lib/funnel";
 import { db } from "@/lib/db";
 import {
@@ -190,6 +192,7 @@ export async function submitCheckoutAction(_prev: ActionState, fd: FormData): Pr
     } else if (out.kind === "failed") {
       return { error: out.reason };
     } else {
+      if (out.kind === "approval") await afterReply("approval-mail", () => askForApproval(bookingId));
       dest = `/booking/${bookingId}`;
     }
   } catch (e) {
@@ -222,7 +225,10 @@ export async function removePromoAction(fd: FormData) {
   const bookingId = String(fd.get("bookingId"));
   const b = await db.booking.findUnique({ where: { id: bookingId } });
   if (!b || !(await canEditBooking(b))) return;
-  await removePromo(bookingId);
+  await removePromo(bookingId).catch((e) => {
+    // Paid or changed meanwhile: the page reloads below and shows where the booking stands.
+    if (!(e instanceof BookingError)) throw e;
+  });
   revalidatePath(`/checkout/${bookingId}`);
 }
 
@@ -235,10 +241,12 @@ export async function retryPaymentAction(fd: FormData) {
   const user = await currentUser();
   const out = await startCheckout(bookingId, await appUrl(), { payByCard: fd.get("payByCard") === "1", submittedBy: user?.id }).catch((e) => {
     // The price or the promo code changed, or paying isn't possible right now: checkout shows where it stands.
-    if (e instanceof BookingError || e instanceof SupplierError) return null;
+    if (e instanceof BookingError || e instanceof SupplierError) return e;
     throw e;
   });
-  if (!out) redirect(`/checkout/${bookingId}`);
+  // Only a code goes in the address: its words are on the page (RETRY_NOTE), so a link can't put any there.
+  if (out instanceof Error) redirect(`/checkout/${bookingId}?why=${["FARE_CHANGED", "SEAT"].includes(out.code) ? "changed" : ["SEARCH", "FARE_GONE", "PLAN_GONE"].includes(out.code) ? "gone" : "retry"}`);
+  if (out.kind === "approval") await afterReply("approval-mail", () => askForApproval(bookingId));
   redirect(out.kind === "redirect" ? out.url : `/booking/${bookingId}`);
 }
 

@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { Users, X } from "lucide-react";
+import { has } from "@/lib/contains";
 import { db } from "@/lib/db";
 import { fmtDate, money, timeAgo } from "@/lib/format";
 import { pageOf, sp1, PAGE_SIZE, type SP } from "@/lib/admin/queries";
@@ -19,7 +20,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   const page = pageOf(sp);
   const where: Prisma.UserWhereInput = {
     role: "CUSTOMER",
-    ...(q ? { OR: [{ name: { contains: q } }, { email: { contains: q.toLowerCase() } }, { phone: { contains: q.replace(/\D/g, "") || q } }] } : {}),
+    ...(q ? { OR: [{ name: has(q) }, { email: { contains: q.toLowerCase() } }, { phone: { contains: q.replace(/\D/g, "") || q } }] } : {}),
   };
   const booked: Prisma.BookingWhereInput = { status: "CONFIRMED", user: { is: where } };
   const skip = (page - 1) * PAGE_SIZE;

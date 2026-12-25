@@ -21,13 +21,15 @@ const appUrl = () => (process.env.APP_URL || "http://localhost:3000").replace(/\
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 /**
- * A fresh link for this account. Earlier unused links stop working, except that asking for the sign-up email
- * again keeps the sign-up links already sent good for their 24 hours: they went to the same mailbox, and
- * using any one of them ends the rest. Returns the path with the token.
+ * A fresh link for this account. Links of the same kind already sent stay good until they run out: emails
+ * arrive late and out of order, they all went to the same mailbox, and using any one of them ends the rest.
+ * A company's invitation and a personal sign-up don't cancel each other either: whoever reads the mailbox
+ * picks one. Every other unused link stops working. Returns the path with the token.
  */
+const STAYS: Partial<Record<LinkPurpose, string[]>> = { SIGNUP: ["SIGNUP", "INVITE"], INVITE: ["SIGNUP", "INVITE"], RESET: ["RESET"] };
 export async function issuePasswordLink(userId: string, purpose: LinkPurpose, ttlMs = TTL_MS[purpose]) {
   const token = randomBytes(32).toString("base64url");
-  await db.passwordReset.deleteMany({ where: { userId, usedAt: null, ...(purpose === "SIGNUP" ? { purpose: { not: "SIGNUP" } } : {}) } });
+  await db.passwordReset.deleteMany({ where: { userId, usedAt: null, purpose: { notIn: STAYS[purpose] ?? [] } } });
   await db.passwordReset.create({ data: { tokenHash: hash(token), userId, purpose, expiresAt: new Date(Date.now() + ttlMs) } });
   return `/reset-password?token=${token}`;
 }
@@ -88,7 +90,6 @@ export const mailWait = async (email: string) => {
   const keys = [`reset:${email}`];
   return (await lockedFor(keys)) || (await reserveAttempt(keys));
 };
-export const mayMail = async (email: string) => !(await mailWait(email));
 
 /** Counts typed addresses, with or without an account, so showing it says nothing about who has one. */
 export const tooManyLinks = (mins: number) => `You've asked for several links already. Please check your inbox and spam folder, or try again in ${mins} minute${mins === 1 ? "" : "s"}.`;

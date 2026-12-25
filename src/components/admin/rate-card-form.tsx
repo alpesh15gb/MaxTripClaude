@@ -24,7 +24,7 @@ export function RateCardForm({ card }: { card: RateCard }) {
       <input type="hidden" name="ageCount" value={card.ageLoading.length} />
       {state?.message && !state.ok && <Alert tone="error">{state.message}</Alert>}
 
-      <div className="overflow-x-auto rounded-xl border border-ink-100">
+      <div className="relative overflow-x-auto rounded-xl border border-ink-100">
         <table className="w-full min-w-[760px] text-sm">
           <thead className="bg-ink-50 text-left text-xs text-ink-500">
             <tr>

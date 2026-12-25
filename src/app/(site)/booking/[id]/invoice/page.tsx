@@ -86,7 +86,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const sum = round2(component + b.insuranceTotal + b.convenienceFee + gstAmt - b.discount);
   const roundOff = round2(b.total - sum);
   const paidPayment = b.payments.find((p) => p.status === "SUCCESS") ?? b.payments.find((p) => p.status === "REFUNDED" && p.captured == null);
-  const invoiceDate = paidPayment?.updatedAt ?? b.updatedAt;
+  // Not updatedAt: a refund months later would change the date on an invoice already filed.
+  const invoiceDate = paidPayment?.createdAt ?? b.createdAt;
   const sac = SAC[b.product] ?? SAC.FLIGHT;
   const travellers = safeJson<{ firstName: string; lastName: string; title: string }[]>(b.travellers, []);
   const travelLine =
@@ -187,7 +188,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             <p className="mb-3 text-ink-600">
               <span className="font-semibold text-ink-900">Service:</span> {travelLine}
             </p>
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full min-w-[560px] border-collapse">
                 <thead>
                   <tr className="border-y border-ink-300 bg-ink-50 text-left text-[11px] font-bold uppercase tracking-wider text-ink-500">
