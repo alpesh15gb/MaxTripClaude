@@ -20,10 +20,14 @@ const hash = (t: string) => createHash("sha256").update(t).digest("hex");
 const appUrl = () => (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-/** A fresh link for this account. Earlier unused links stop working. Returns the path with the token. */
+/**
+ * A fresh link for this account. Earlier unused links stop working, except that asking for the sign-up email
+ * again keeps the sign-up links already sent good for their 24 hours: they went to the same mailbox, and
+ * using any one of them ends the rest. Returns the path with the token.
+ */
 export async function issuePasswordLink(userId: string, purpose: LinkPurpose, ttlMs = TTL_MS[purpose]) {
   const token = randomBytes(32).toString("base64url");
-  await db.passwordReset.deleteMany({ where: { userId, usedAt: null } });
+  await db.passwordReset.deleteMany({ where: { userId, usedAt: null, ...(purpose === "SIGNUP" ? { purpose: { not: "SIGNUP" } } : {}) } });
   await db.passwordReset.create({ data: { tokenHash: hash(token), userId, purpose, expiresAt: new Date(Date.now() + ttlMs) } });
   return `/reset-password?token=${token}`;
 }
@@ -79,11 +83,15 @@ export async function sendAlreadyRegistered(user: Pick<User, "email" | "name" | 
 
 export type ResetRequest = { ok: true } | { ok: false; error: string };
 
-/** Counts one email to this address. False when it has had enough of them for now. */
-export const mayMail = async (email: string) => {
+/** Counts one email to this address. Returns the minutes to wait when it has had enough of them for now, else 0. */
+export const mailWait = async (email: string) => {
   const keys = [`reset:${email}`];
-  return !((await lockedFor(keys)) || (await reserveAttempt(keys)));
+  return (await lockedFor(keys)) || (await reserveAttempt(keys));
 };
+export const mayMail = async (email: string) => !(await mailWait(email));
+
+/** Counts typed addresses, with or without an account, so showing it says nothing about who has one. */
+export const tooManyLinks = (mins: number) => `You've asked for several links already. Please check your inbox and spam folder, or try again in ${mins} minute${mins === 1 ? "" : "s"}.`;
 
 export async function requestPasswordReset(emailRaw: string): Promise<ResetRequest> {
   const email = emailRaw.trim().toLowerCase();
@@ -93,7 +101,7 @@ export async function requestPasswordReset(emailRaw: string): Promise<ResetReque
   // Counted before anything else happens, so requests sent together can't all slip under the limit.
   const keys = [`reset:${email}`, ...(ip !== "unknown" ? [`resetip:${ip}`] : [])];
   const mins = (await lockedFor(keys)) || (await reserveAttempt(keys));
-  if (mins) return { ok: false, error: `You've asked for several links already. Please check your inbox, or try again in ${mins} minute${mins === 1 ? "" : "s"}.` };
+  if (mins) return { ok: false, error: tooManyLinks(mins) };
   await afterReply("password-reset", async () => {
     const user = await db.user.findUnique({ where: { email }, include: { company: { select: { name: true } } } });
     if (!user || !user.active) return;

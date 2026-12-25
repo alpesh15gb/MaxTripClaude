@@ -12,7 +12,7 @@ export function SignupForm({ next, byEmail }: { next?: string; /** The password 
   if (state?.sent) {
     return (
       <Alert tone="success" title="Check your inbox">
-        We&apos;ve sent an email to {state.sent}. Open the link in it to choose your password and finish. The link works for 24 hours. Nothing there after a few minutes? Check your spam folder.
+        We&apos;ve sent an email to {state.sent}. Open the link in it to choose your password and finish. The link works once, for 24 hours. Nothing there after a few minutes? Check your spam folder.
       </Alert>
     );
   }

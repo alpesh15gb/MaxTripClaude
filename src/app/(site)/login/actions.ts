@@ -5,7 +5,7 @@ import { pendingCustomer, temporaryPassword, unopened } from "@/lib/accounts";
 import { afterReply } from "@/lib/after-reply";
 import { signupLimit } from "@/lib/auth-throttle";
 import { emailEnabled } from "@/lib/email";
-import { mayMail, sendAlreadyRegistered, sendSignupLink } from "@/lib/password-reset";
+import { mailWait, sendAlreadyRegistered, sendSignupLink, tooManyLinks } from "@/lib/password-reset";
 import { db } from "@/lib/db";
 import { safeNext } from "@/lib/site/safe-next";
 import { CONSENT_NEEDED, consentGiven, consentStamp } from "@/lib/legal/version";
@@ -43,9 +43,11 @@ export async function signupAction(_prev: AuthState, fd: FormData): Promise<Auth
   const limited = await signupLimit();
   if (limited) return { error: limited, fields };
   if (byEmail) {
+    // Checked before anything is looked up, so the page never says "sent" when no email goes out.
+    const mins = await mailWait(email);
+    if (mins) return { error: tooManyLinks(mins), fields };
     // The answer is the same whether or not the address has an account. Only its mailbox learns which.
     await afterReply("signup-mail", async () => {
-      if (!(await mayMail(email))) return;
       const user = (await db.user.findUnique({ where: { email } })) ?? (await pendingCustomer(email, name, mobile));
       if (!user.active) return;
       await (unopened(user) ? sendSignupLink(user) : sendAlreadyRegistered(user));

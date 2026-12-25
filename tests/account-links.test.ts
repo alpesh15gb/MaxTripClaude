@@ -179,6 +179,36 @@ describe("temporary passwords with email off", () => {
   });
 });
 
+describe("asking for the sign-up email again", () => {
+  it("keeps the earlier link working until one of them is used", async () => {
+    mailOn();
+    await signup("twice@links.test");
+    await signup("twice@links.test");
+    const [first, second] = mails.map((m) => tokenIn(m.text));
+    expect(first).not.toBe(second);
+    expect((await resetPassword(first, "my-own-password")).ok).toBe(true);
+    expect((await resetPassword(second, "another-password")).ok).toBe(false);
+  });
+
+  it("says so when no more emails go out, the same with or without an account", async () => {
+    mailOn();
+    await db.user.create({ data: { email: "has@links.test", name: "Has", role: "CUSTOMER", passwordHash: "x" } });
+    const answers = [];
+    for (const email of ["has@links.test", "hasnt@links.test"]) {
+      await db.authThrottle.deleteMany();
+      mails.length = 0;
+      for (let i = 0; i < 5; i++) expect(await signup(email)).toEqual({ sent: email });
+      const r = await signup(email);
+      expect(r?.sent).toBeUndefined();
+      expect(r?.fields?.email).toBe(email);
+      answers.push(r?.error);
+      expect(mails).toHaveLength(5);
+    }
+    expect(answers[0]).toMatch(/several links already.*15 minutes/);
+    expect(answers[1]).toBe(answers[0]);
+  });
+});
+
 describe("mobile numbers", () => {
   it("can't be used to log in until a code confirmed them, and a reset drops an unconfirmed one", async () => {
     vi.stubEnv("SMS_PROVIDER", "log");
