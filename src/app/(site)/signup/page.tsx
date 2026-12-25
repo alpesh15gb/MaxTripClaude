@@ -6,7 +6,7 @@ import { emailEnabled } from "@/lib/email";
 import { safeNext } from "@/lib/site/safe-next";
 import { SignupForm } from "./signup-form";
 
-export const metadata: Metadata = { title: "Create your account" };
+export const metadata: Metadata = { title: "Create your account", robots: { index: false, follow: true } };
 
 export default async function SignupPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const { next } = await searchParams;

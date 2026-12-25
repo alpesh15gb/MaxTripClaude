@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
+import { breadcrumbSchema, pageMetadata, travelAgencySchema } from "@/lib/site/seo";
+import { JsonLd } from "@/components/site/json-ld";
 import { AtSign, Clock, Headset, Mail, MapPin, Navigation, Star } from "lucide-react";
 import { BRAND, altEmailFor, telHref } from "@/lib/brand";
 import { GrievanceBlock } from "@/components/legal/legal-page";
 import { sellerDetails } from "@/lib/legal/seller";
 
-export const metadata: Metadata = {
-  title: "Contact us",
-  description: `Visit or call ${BRAND.name} in Ramgopalpet, Secunderabad. Open ${BRAND.hours}.`,
-};
+export const metadata: Metadata = pageMetadata({ title: "Contact us", description: `Visit or call ${BRAND.name} in Ramgopalpet, Secunderabad, Hyderabad. Open ${BRAND.hours}. Flights, hotels, holidays, bus tickets and visa help.`, path: "/contact" });
 
 export const dynamic = "force-dynamic";
 
@@ -29,27 +28,10 @@ export default async function ContactPage() {
     { icon: <AtSign className="h-5 w-5" />, label: "Instagram", value: BRAND.instagram.handle, href: BRAND.instagram.url, external: true },
   ];
 
-  const ld = {
-    "@context": "https://schema.org",
-    "@type": "TravelAgency",
-    name: BRAND.name,
-    telephone: BRAND.phone.replace(/\s/g, ""),
-    email,
-    address: {
-      "@type": "PostalAddress",
-      streetAddress: "G-10, Golden Hawk Building, 1-8-208, Beside SBI, Jogani, Ramgopalpet",
-      addressLocality: "Secunderabad",
-      addressRegion: "Telangana",
-      postalCode: "500003",
-      addressCountry: "IN",
-    },
-    openingHoursSpecification: [{ "@type": "OpeningHoursSpecification", dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], opens: "09:00", closes: "21:00" }],
-    sameAs: [BRAND.instagram.url],
-  };
 
   return (
     <div className="container-page max-w-4xl py-10 sm:py-14">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, "\\u003c") }} />
+      <JsonLd data={[travelAgencySchema(email), breadcrumbSchema([["Contact us", "/contact"]])]} />
       <p className="text-xs font-bold uppercase tracking-[0.14em] text-brand-600">Contact us</p>
       <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink-900 sm:text-4xl">Talk to a real travel desk</h1>
       <p className="mt-3 max-w-2xl text-ink-600">

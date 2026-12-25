@@ -3,6 +3,7 @@ import { quoteCover } from "@/lib/booking/flight-cover";
 import { searchError } from "@/lib/search/friendly";
 import { currentVisitor, takeLiveSearch } from "@/lib/search/limit";
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site/seo";
 import { Check, HeartPulse, Minus, PlaneTakeoff, ShieldCheck, Luggage, Users, CalendarDays, Globe2, Headset, Smartphone, BadgeCheck } from "lucide-react";
 import { ASSISTANCE, DISCLAIMER } from "@/lib/providers/tripsafe/plans";
 import { InsuranceSearchForm } from "@/components/search/insurance-search-form";
@@ -17,7 +18,7 @@ import { track } from "@/lib/funnel";
 import { cn, fmtDate, money, parseDay } from "@/lib/format";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
-export const metadata: Metadata = { title: "Travel insurance" };
+export const metadata: Metadata = pageMetadata({ title: "Travel insurance", description: "Compare TripSafe travel insurance plans for trips in India and abroad, insured by Aditya Birla Health Insurance, with 24/7 assistance and no medical check-ups.", path: "/insurance" });
 
 const lakh = (n: number) => (n >= 10000000 ? `₹${(n / 10000000).toLocaleString("en-IN", { maximumFractionDigits: 2 })} Cr` : `₹${(n / 100000).toLocaleString("en-IN", { maximumFractionDigits: 1 })} L`);
 

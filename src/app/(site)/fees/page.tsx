@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site/seo";
 import { ContactBlock, LegalPage } from "@/components/legal/legal-page";
 import { sellerDetails } from "@/lib/legal/seller";
 
-export const metadata: Metadata = { title: "Pricing and fees", description: "How Max Travel's prices work: booking fees, GST and cancellation charges, in full." };
+export const metadata: Metadata = pageMetadata({ title: "Pricing and fees", description: "How Max Travel's prices work: booking fees, GST and cancellation charges, in full.", path: "/fees" });
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 

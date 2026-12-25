@@ -8,7 +8,7 @@ import { otpLoginEnabled } from "@/lib/otp-login";
 import { LoginForm } from "./login-form";
 import { OtpLoginForm } from "./otp-form";
 
-export const metadata: Metadata = { title: "Log in" };
+export const metadata: Metadata = { title: "Log in", robots: { index: false, follow: true } };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; reset?: string }> }) {
   const { next, reset } = await searchParams;

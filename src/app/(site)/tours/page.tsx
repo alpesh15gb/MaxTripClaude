@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site/seo";
 import Link from "next/link";
 import { ArrowRight, BedDouble, Mountain, Plane, Sun, TreePalm, Utensils, MapPinned, Waves, Building2 } from "lucide-react";
 import { EnquiryPage } from "@/components/enquiry/enquiry-page";
 
-export const metadata: Metadata = {
-  title: "Tour packages",
-  description: "Holiday packages from Hyderabad to Dubai, Thailand, Bali, Singapore, Kashmir, Kerala and more, planned by the MaxTravel desk in Secunderabad.",
-};
+export const metadata: Metadata = pageMetadata({ title: "Tour packages", description: "Holiday packages from Hyderabad to Dubai, Thailand, Bali, Singapore, Kashmir, Kerala and more, planned by the MaxTravel desk in Secunderabad.", path: "/tours" });
 
 // Starting points for an enquiry, not fixed packages: no prices here, because the desk quotes each
 // plan for the dates and hotels the traveller picks. A card fills in the place and nights.

@@ -21,13 +21,20 @@ import { feeNote, priceList } from "@/lib/pricing";
 import { currentActor } from "@/app/actions/booking";
 import { track } from "@/lib/funnel";
 import { fmtDate, nightsBetween } from "@/lib/format";
+import { cityPath } from "@/lib/site/cities";
+import { pageMetadata } from "@/lib/site/seo";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 
 export async function generateMetadata({ searchParams }: { searchParams: SP }): Promise<Metadata> {
   const q = parseHotelSearch(await searchParams);
   const city = q ? CITY_BY_CODE[q.city]?.name ?? q.city : null;
-  return { title: city ? `Hotels in ${city}` : "Hotels & homestays" };
+  if (city) return { title: `Hotels in ${city}`, alternates: { canonical: cityPath(q!.city) } };
+  return pageMetadata({
+    title: "Hotels, resorts & homestays",
+    description: "Compare hotels, resorts and homestays in Goa, Delhi, Mumbai, Bengaluru, Dubai, Bali and more. Final price with taxes shown upfront, booked with a real travel desk.",
+    path: "/hotels",
+  });
 }
 
 export default async function HotelsPage({ searchParams }: { searchParams: SP }) {
@@ -141,7 +148,7 @@ function Landing() {
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {popular.map((c) => (
               <li key={c.code}>
-                <Link href={`/hotels?city=${c.code}`} className="group block overflow-hidden rounded-2xl ring-1 ring-ink-100 transition hover:-translate-y-0.5 hover:shadow-lift">
+                <Link href={cityPath(c.code)} className="group block overflow-hidden rounded-2xl ring-1 ring-ink-100 transition hover:-translate-y-0.5 hover:shadow-lift">
                   <div className="relative h-32 sm:h-40">
                     <DestinationImage code={c.code} art={c.art} name={c.name} sizes="(min-width: 1024px) 20vw, (min-width: 640px) 33vw, 50vw" />
                     <div className="absolute inset-0 bg-gradient-to-t from-ink-950/75 via-ink-950/10 to-transparent" />

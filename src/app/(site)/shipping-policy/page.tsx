@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site/seo";
 import Link from "next/link";
 import { ContactBlock, LegalPage } from "@/components/legal/legal-page";
 import { sellerDetails } from "@/lib/legal/seller";
 
-export const metadata: Metadata = { title: "Ticket delivery", description: "How and when Max Travel delivers e-tickets, hotel vouchers and insurance policies." };
+export const metadata: Metadata = pageMetadata({ title: "Ticket delivery", description: "How and when Max Travel delivers e-tickets, hotel vouchers and insurance policies.", path: "/shipping-policy" });
 
 export default async function ShippingPolicyPage() {
   const s = await sellerDetails();

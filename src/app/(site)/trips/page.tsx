@@ -12,7 +12,7 @@ import { STATUS_LABEL, STATUS_TONE } from "@/lib/booking/types";
 import { db } from "@/lib/db";
 import { cn, fmtDate, money } from "@/lib/format";
 
-export const metadata: Metadata = { title: "My trips" };
+export const metadata: Metadata = { title: "My trips", robots: { index: false, follow: true } };
 
 const TABS = [
   { key: "upcoming", label: "Upcoming" },

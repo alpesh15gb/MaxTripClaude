@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site/seo";
 import { FileCheck2, Stamp } from "lucide-react";
 import { EnquiryPage } from "@/components/enquiry/enquiry-page";
 
-export const metadata: Metadata = {
-  title: "Visa help",
-  description: "Tourist, business and family visit visa help for Dubai, Schengen, UK, USA, Singapore and more, from the MaxTravel desk in Secunderabad.",
-};
+export const metadata: Metadata = pageMetadata({ title: "Visa help", description: "Tourist, business and family visit visa help for Dubai, Schengen, UK, USA, Singapore and more, from the MaxTravel desk in Secunderabad.", path: "/visa" });
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 

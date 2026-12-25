@@ -3,7 +3,7 @@ import { AIRPORTS, AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
 // Route landing pages (/flights/hyderabad-to-new-delhi) for search engines and shared links. They show
 // recent fares from the fare calendar and never start a live supplier search themselves.
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const BY_SLUG = new Map(AIRPORTS.map((a) => [slug(a.city), a.code]));
 
 /** Routes listed in the sitemap and linked from each other: Hyderabad first, as Max Travel's home city. */
@@ -11,6 +11,8 @@ export const POPULAR_ROUTES: [string, string][] = [
   ["HYD", "DEL"], ["HYD", "BOM"], ["HYD", "BLR"], ["HYD", "MAA"], ["HYD", "CCU"], ["HYD", "GOI"], ["HYD", "PNQ"], ["HYD", "AMD"],
   ["HYD", "COK"], ["HYD", "JAI"], ["HYD", "LKO"], ["HYD", "VNS"], ["HYD", "GAU"], ["HYD", "DXB"], ["HYD", "SIN"], ["HYD", "BKK"],
   ["HYD", "DOH"], ["HYD", "KUL"], ["DEL", "HYD"], ["BOM", "HYD"], ["BLR", "HYD"], ["MAA", "HYD"], ["DEL", "BOM"], ["BLR", "DEL"],
+  // The other routes on the home page.
+  ["BOM", "GOI"], ["DEL", "DXB"], ["MAA", "DEL"], ["BOM", "SIN"], ["CCU", "BLR"],
 ];
 
 export const routeSlug = (from: string, to: string) => `${slug(AIRPORT_BY_CODE[from]?.city ?? from)}-to-${slug(AIRPORT_BY_CODE[to]?.city ?? to)}`;

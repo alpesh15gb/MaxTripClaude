@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site/seo";
 import Link from "next/link";
 import { ContactBlock, GrievanceBlock, LegalPage } from "@/components/legal/legal-page";
 import { sellerDetails } from "@/lib/legal/seller";
 
-export const metadata: Metadata = { title: "Cancellation and refunds", description: "How to cancel a Max Travel booking, what you get back and how long refunds take." };
+export const metadata: Metadata = pageMetadata({ title: "Cancellation and refunds", description: "How to cancel a Max Travel booking, what you get back and how long refunds take.", path: "/refund-policy" });
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 

@@ -1,14 +1,12 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site/seo";
 import Link from "next/link";
 import { BedDouble, Car, Plane, ShieldCheck, Stamp, TreePalm } from "lucide-react";
 import { ContactBlock, GrievanceBlock } from "@/components/legal/legal-page";
 import { BRAND } from "@/lib/brand";
 import { sellerDetails } from "@/lib/legal/seller";
 
-export const metadata: Metadata = {
-  title: "About us",
-  description: `${BRAND.name} is a travel agency in Ramgopalpet, Secunderabad. Who we are, what we book and how we make money.`,
-};
+export const metadata: Metadata = pageMetadata({ title: "About us", description: `${BRAND.name} is a travel agency in Ramgopalpet, Secunderabad. Who we are, what we book and how we make money.`, path: "/about" });
 
 const BOOK = [
   { icon: Plane, t: "Flights", d: "Domestic and international, with the fare rules shown before you pay.", href: "/flights" },
