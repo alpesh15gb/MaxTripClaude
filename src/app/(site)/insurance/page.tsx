@@ -86,7 +86,7 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
                 <h2 className="text-lg font-bold text-ink-900">Compare what&apos;s covered</h2>
                 <p className="text-sm text-ink-500">Maximum benefit per traveller{plans[0]?.sumInsuredLabel ? ", in US dollars" : ""}. Policy wording applies.</p>
               </div>
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className="w-full min-w-[960px] text-sm">
                   <thead>
                     <tr className="bg-ink-50 text-left">

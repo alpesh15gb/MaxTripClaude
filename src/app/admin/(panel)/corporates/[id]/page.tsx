@@ -124,7 +124,7 @@ export default async function CompanyDetail({ params }: { params: Promise<{ id: 
           </Panel>
 
           <Panel title="Employees" sub={`${c.users.length} people`} bodyClass="px-0 pb-1">
-            <div className="overflow-x-auto border-t border-ink-100">
+            <div className="relative overflow-x-auto border-t border-ink-100">
               <table className="w-full min-w-[560px] text-sm">
                 <tbody className="divide-y divide-ink-100">
                   {c.users.map((u) => (
@@ -149,7 +149,7 @@ export default async function CompanyDetail({ params }: { params: Promise<{ id: 
             {c.walletTxns.length === 0 ? (
               <p className="px-5 pb-4 text-sm text-ink-400">No wallet activity yet.</p>
             ) : (
-              <div className="overflow-x-auto border-t border-ink-100">
+              <div className="relative overflow-x-auto border-t border-ink-100">
                 <table className="w-full min-w-[560px] text-sm">
                   <thead>
                     <tr className="bg-ink-50/70 text-left text-[11px] font-bold uppercase tracking-wider text-ink-500">

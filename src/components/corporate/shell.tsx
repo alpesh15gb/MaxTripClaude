@@ -96,7 +96,7 @@ function Sidebar({ role, companyName, balanceLabel, balanceValue, pending, onNav
   return (
     <div className="flex h-full flex-col">
       <div className="px-5 pt-5">
-        <Logo suffix="Business" href="/corporate" />
+        <Logo suffix="Business" imgClassName="h-7" href="/corporate" />
       </div>
       <div className="mx-4 mt-5 rounded-2xl border border-ink-100 bg-ink-50/70 p-3.5">
         <p className="truncate text-sm font-bold text-ink-900" title={companyName}>

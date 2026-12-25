@@ -51,7 +51,7 @@ export function Tabs({ tabs, active }: { tabs: { key: string; label: string; hre
 /** Responsive table wrapper: horizontal scroll on small screens, clean header row. */
 export function Table({ head, children, className }: { head: ReactNode[]; children: ReactNode; className?: string }) {
   return (
-    <div className={cn("overflow-x-auto", className)}>
+    <div className={cn("relative overflow-x-auto", className)}>
       <table className="w-full min-w-[720px] text-left text-sm">
         <thead>
           <tr className="border-b border-ink-100 bg-ink-50/60 text-[11px] font-bold uppercase tracking-wide text-ink-500">

@@ -85,7 +85,7 @@ export function Kpi({ label, value, sub, delta, icon, invert }: { label: string;
 export function Table({ children, className, minWidth = 860, fixed }: { children: ReactNode; className?: string; minWidth?: number; fixed?: boolean }) {
   return (
     <div className={cn("overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft", className)}>
-      <div className="max-h-[72vh] overflow-auto">
+      <div className="relative max-h-[72vh] overflow-auto">
         <table className={cn("w-full border-separate border-spacing-0 text-sm", fixed && "table-fixed")} style={{ minWidth }}>
           {children}
         </table>

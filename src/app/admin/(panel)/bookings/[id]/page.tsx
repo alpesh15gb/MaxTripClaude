@@ -344,7 +344,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
           </Panel>
 
           <Panel title="Travellers & contact">
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full min-w-[520px] text-sm">
                 <thead>
                   <tr className="text-left text-[11px] font-bold uppercase tracking-wider text-ink-500">
@@ -419,7 +419,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
             {b.payments.length === 0 ? (
               <p className="px-5 pb-4 text-sm text-ink-400">No payment attempts yet.</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className="w-full min-w-[640px] text-sm">
                   <thead>
                     <tr className="border-y border-ink-100 bg-ink-50/70 text-left text-[11px] font-bold uppercase tracking-wider text-ink-500">

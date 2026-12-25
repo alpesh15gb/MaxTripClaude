@@ -188,7 +188,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             <p className="mb-3 text-ink-600">
               <span className="font-semibold text-ink-900">Service:</span> {travelLine}
             </p>
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full min-w-[560px] border-collapse">
                 <thead>
                   <tr className="border-y border-ink-300 bg-ink-50 text-left text-[11px] font-bold uppercase tracking-wider text-ink-500">
