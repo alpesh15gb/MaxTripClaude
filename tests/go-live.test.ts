@@ -49,6 +49,7 @@ import { addDays, toDay } from "@/lib/format";
 import { mockGateway } from "@/lib/payments/mock";
 import { razorpay } from "@/lib/payments/razorpay";
 import type { FlightSearch } from "@/lib/providers/types";
+import { hotelSearchQuery, parseHotelSearch } from "@/lib/search-params";
 import { searchedFlights } from "./search-helper";
 
 const day = (n: number) => toDay(addDays(new Date(), n));
@@ -259,6 +260,23 @@ describe("admin", () => {
     mail.broken = true;
     expect((await markRefundDoneAction(null, fd({ id: b.id })))?.message).toMatch(/couldn't email/);
     expect(mailHealth.reason).toMatch(/down/);
+  });
+});
+
+describe("searches that would book the wrong thing", () => {
+  it("keeps the children's ages in the hotel search", () => {
+    const s = { city: "GOA", checkIn: day(20), checkOut: day(22), rooms: [{ adults: 2, children: 2, childAges: [0, 11] }, { adults: 1, children: 0 }] };
+    expect(parseHotelSearch(Object.fromEntries(new URLSearchParams(hotelSearchQuery(s))))?.rooms).toEqual(s.rooms);
+    // An old link without ages still opens.
+    expect(parseHotelSearch({ city: "GOA", rooms: "2-1" })?.rooms).toEqual([{ adults: 2, children: 1 }]);
+  });
+
+  it("refuses a return flight that leaves before the first one lands", async () => {
+    const s = { ...q, returnDate: q.date };
+    const r = await searchedFlights(s);
+    const late = r.onward.toSorted((a, b) => b.segments.at(-1)!.arrive.localeCompare(a.segments.at(-1)!.arrive))[0];
+    const early = r.return.toSorted((a, b) => a.segments[0].depart.localeCompare(b.segments[0].depart))[0];
+    await expect(createFlightDraft({ channel: "B2C" }, s, [late.fares[0].id, early.fares[0].id])).rejects.toThrow(/leaves before you arrive/);
   });
 });
 

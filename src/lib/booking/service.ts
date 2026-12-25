@@ -138,12 +138,14 @@ async function reviewFlight(search: FlightSearch, priceIds: string[]) {
 }
 
 /** The reviewed flights have to be the route and dates of the search: policy and pricing go by those. */
-function assertSameTrip(option: { segments: { from: string; to: string; depart: string }[] }, q: FlightSearch) {
+function assertSameTrip(option: { segments: { from: string; to: string; depart: string; arrive: string }[] }, q: FlightSearch) {
   const s = option.segments;
   const back = q.returnDate ? s.findIndex((x, i) => i > 0 && x.from === q.to && s[i - 1].to === q.to && x.depart.slice(0, 10) === q.returnDate) : -1;
   const lastOut = q.returnDate ? s[back - 1] : s.at(-1);
   const ok = s[0]?.from === q.from && s[0].depart.slice(0, 10) === q.date && lastOut?.to === q.to && (!q.returnDate || (back > 0 && s.at(-1)?.to === q.from));
   if (!ok) throw new BookingError("These flights don't match your search. Please search again.", "SEARCH");
+  // Both times are on the clock of the city they turn round in.
+  if (q.returnDate && s[back].depart <= s[back - 1].arrive) throw new BookingError("The return flight leaves before you arrive. Please pick a later return flight.", "OVERLAP");
 }
 
 const sessionEnd = (seconds: number) => new Date(Date.now() + Math.min(3600, Math.max(60, seconds || 900)) * 1000).toISOString();

@@ -707,7 +707,7 @@ function ItineraryView({ it }: { it: Itinerary }) {
               ["Nights", it.nights],
               ["Room", it.room.roomName],
               ["Meal plan", it.room.meal],
-              ["Rooms & guests", `${it.search.rooms.length} room · ${it.search.rooms.reduce((a, r) => a + r.adults + r.children, 0)} guests`],
+              ["Rooms & guests", `${it.search.rooms.length} room · ${it.search.rooms.reduce((a, r) => a + r.adults + r.children, 0)} guests${it.search.rooms.some((r) => r.childAges?.length) ? ` · children aged ${it.search.rooms.flatMap((r) => r.childAges ?? []).join(", ")}` : ""}`],
               ["Cancellation", it.cancellation],
               ["Refundable", it.room.refundable ? "Yes" : "No"],
               ["Per night (net)", money(it.room.perNight)],

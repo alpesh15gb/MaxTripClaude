@@ -9,7 +9,9 @@ import { prefetchSearch } from "@/lib/prefetch-client";
 import { addDays, cn, fmtDate, nightsBetween, parseDay, toDay } from "@/lib/format";
 import { CompactShell, Counter, DateTile, PlacePicker, PopoverTile, SearchButton, plural, type PlaceItem } from "./primitives";
 
-type Room = { adults: number; children: number };
+/** An age is null until it is chosen. */
+type Room = { adults: number; children: number; childAges: (number | null)[] };
+const agesFor = (r: { children: number; childAges?: (number | null)[] }) => Array.from({ length: r.children }, (_, i) => r.childAges?.[i] ?? null);
 
 const RECENT_KEY = "mt:recent-hotels";
 function readRecent(): HotelSearch[] {
@@ -39,7 +41,7 @@ export function HotelSearchForm({ initial, compact }: { initial?: Partial<HotelS
   const [city, setCity] = useState(initial?.city ?? "GOA");
   const [checkIn, setCheckIn] = useState(initial?.checkIn && initial.checkIn >= today ? initial.checkIn : toDay(addDays(new Date(), 7)));
   const [checkOut, setCheckOut] = useState(initial?.checkOut && initial.checkOut > (initial.checkIn ?? today) ? initial.checkOut : toDay(addDays(parseDay(checkIn), 2)));
-  const [rooms, setRooms] = useState<Room[]>(initial?.rooms?.length ? initial.rooms.map((r) => ({ adults: r.adults, children: r.children })) : [{ adults: 2, children: 0 }]);
+  const [rooms, setRooms] = useState<Room[]>(initial?.rooms?.length ? initial.rooms.map((r) => ({ adults: r.adults, children: r.children, childAges: agesFor(r) })) : [{ adults: 2, children: 0, childAges: [] }]);
   const [error, setError] = useState<string | null>(null);
   const [recent, setRecent] = useState<HotelSearch[]>([]);
   useEffect(() => setRecent(readRecent()), []);
@@ -48,10 +50,13 @@ export function HotelSearchForm({ initial, compact }: { initial?: Partial<HotelS
   const guests = rooms.reduce((a, r) => a + r.adults + r.children, 0);
   const nights = nightsBetween(checkIn, checkOut);
 
+  // Hotels charge, and sometimes refuse, children by age.
+  const agesKnown = rooms.every((r) => r.childAges.every((a) => a !== null));
+
   // Start the hotel search once the shopper has changed something and paused, or reaches for Search.
   const touched = useRef(false);
   const prefetch = () => {
-    if (city && checkOut > checkIn) prefetchSearch("hotel", hotelSearchQuery({ city, checkIn, checkOut, rooms, stars: initial?.stars }));
+    if (city && checkOut > checkIn && agesKnown) prefetchSearch("hotel", hotelSearchQuery({ city, checkIn, checkOut, rooms: rooms as HotelSearch["rooms"], stars: initial?.stars }));
   };
   useEffect(() => {
     if (!touched.current) {
@@ -69,8 +74,9 @@ export function HotelSearchForm({ initial, compact }: { initial?: Partial<HotelS
     e.preventDefault();
     if (!city) return setError("Choose a city.");
     if (checkOut <= checkIn) return setError("Check-out must be after check-in.");
+    if (!agesKnown) return setError("Open Rooms & guests and choose the age of each child. Hotels price rooms by it.");
     setError(null);
-    const q: HotelSearch = { city, checkIn, checkOut, rooms, stars: initial?.stars };
+    const q: HotelSearch = { city, checkIn, checkOut, rooms: rooms as HotelSearch["rooms"], stars: initial?.stars };
     saveRecent(q);
     startTransition(() => router.push(hotelSearchUrl(q)));
   };
@@ -155,13 +161,38 @@ export function HotelSearchForm({ initial, compact }: { initial?: Partial<HotelS
                 )}
               </div>
               <Counter label="Adults" sub="13 years and above" value={r.adults} min={1} max={4} onChange={(n) => setRoom(i, { adults: n })} />
-              <Counter label="Children" sub="0 – 12 years" value={r.children} min={0} max={3} onChange={(n) => setRoom(i, { children: n })} />
+              <Counter label="Children" sub="0 – 12 years" value={r.children} min={0} max={3} onChange={(n) => setRoom(i, { children: n, childAges: agesFor({ children: n, childAges: r.childAges }) })} />
+              {r.childAges.length > 0 && (
+                <div className="grid grid-cols-3 gap-2 pb-3">
+                  {r.childAges.map((age, k) => (
+                    <label key={k} className="text-xs font-semibold text-ink-600">
+                      Child {k + 1} age
+                      <select
+                        value={age ?? ""}
+                        aria-label={`Room ${i + 1}, age of child ${k + 1}`}
+                        onChange={(e) => {
+                          setRoom(i, { childAges: r.childAges.map((x, m) => (m === k ? (e.target.value === "" ? null : Number(e.target.value)) : x)) });
+                          setError(null);
+                        }}
+                        className={cn("mt-1 h-11 w-full rounded-xl border bg-white px-2 text-sm font-bold text-ink-900 focus:border-brand-500 focus:outline-none", age === null ? "border-amber-400" : "border-ink-200")}
+                      >
+                        <option value="">Choose</option>
+                        {Array.from({ length: 13 }, (_, n) => (
+                          <option key={n} value={n}>
+                            {n === 0 ? "Under 1" : n}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
           {rooms.length < 6 && (
             <button
               type="button"
-              onClick={() => setRooms((rs) => [...rs, { adults: 2, children: 0 }])}
+              onClick={() => setRooms((rs) => [...rs, { adults: 2, children: 0, childAges: [] }])}
               className="mt-2 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-brand-300 text-sm font-bold text-brand-700 hover:bg-brand-50"
             >
               <Plus className="h-4 w-4" /> Add another room

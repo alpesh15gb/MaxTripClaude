@@ -32,7 +32,7 @@ function slotsFor(it: Itinerary): TravellerSlot[] {
     ];
   }
   if (it.kind === "HOTEL") {
-    return it.search.rooms.map((r, i) => ({ type: "ADULT" as const, label: `Room ${i + 1} · lead guest (${r.adults} adult${r.adults > 1 ? "s" : ""}${r.children ? `, ${r.children} child${r.children > 1 ? "ren" : ""}` : ""})` }));
+    return it.search.rooms.map((r, i) => ({ type: "ADULT" as const, label: `Room ${i + 1} · lead guest (${r.adults} adult${r.adults > 1 ? "s" : ""}${r.children ? `, ${r.children} child${r.children > 1 ? "ren" : ""}${r.childAges?.length ? ` aged ${r.childAges.join(", ")}` : ""}` : ""})` }));
   }
   if (it.kind === "INSURANCE") {
     return it.search.ages.map((age, i) => ({ type: age < 12 ? ("CHILD" as const) : ("ADULT" as const), label: `Traveller ${i + 1} · age ${age}`, age }));

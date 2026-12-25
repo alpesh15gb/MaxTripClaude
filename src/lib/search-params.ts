@@ -29,7 +29,7 @@ export function flightSearchUrl(q: FlightSearch) {
   return `/flights?${p}`;
 }
 
-/* /hotels?city=GOA&in=YYYY-MM-DD&out=YYYY-MM-DD&rooms=2-0,2-1&stars=4,5   (rooms: adults-children per room) */
+/* /hotels?city=GOA&in=YYYY-MM-DD&out=YYYY-MM-DD&rooms=2-0,2-2-5.9&stars=4,5   (rooms: adults-children-children's ages) */
 export function parseHotelSearch(sp: SP): HotelSearch | null {
   const city = get(sp, "city")?.toUpperCase();
   if (!city || !CITY_BY_CODE[city]) return null;
@@ -40,14 +40,17 @@ export function parseHotelSearch(sp: SP): HotelSearch | null {
     .split(",")
     .slice(0, 6)
     .map((r) => {
-      const [a, c] = r.split("-");
-      return { adults: int(a, 2, 1, 4), children: int(c, 0, 0, 3) };
+      const [a, c, ages = ""] = r.split("-");
+      const children = int(c, 0, 0, 3);
+      const childAges = ages.split(".").filter(Boolean).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 17);
+      // Hotels price and allow children by age, so ages only count when there is one for every child.
+      return { adults: int(a, 2, 1, 4), children, ...(children && childAges.length === children ? { childAges } : {}) };
     });
   const stars = (get(sp, "stars") ?? "").split(",").map(Number).filter((n) => n >= 1 && n <= 5);
   return { city, checkIn, checkOut, rooms: rooms.length ? rooms : [{ adults: 2, children: 0 }], stars: stars.length ? stars : undefined };
 }
 export function hotelSearchQuery(q: HotelSearch) {
-  const p = new URLSearchParams({ city: q.city, in: q.checkIn, out: q.checkOut, rooms: q.rooms.map((r) => `${r.adults}-${r.children}`).join(",") });
+  const p = new URLSearchParams({ city: q.city, in: q.checkIn, out: q.checkOut, rooms: q.rooms.map((r) => `${r.adults}-${r.children}${r.childAges?.length ? "-" + r.childAges.join(".") : ""}`).join(",") });
   if (q.stars?.length) p.set("stars", q.stars.join(","));
   return p.toString();
 }
