@@ -6,7 +6,7 @@ import { logoutAction } from "@/app/actions/auth";
 import { Logo } from "@/components/logo";
 import { currentUser, CORP_ROLES, type Role } from "@/lib/auth";
 
-export const metadata: Metadata = { title: "Account status · MaxTravel Business", robots: { index: false } };
+export const metadata: Metadata = { title: { absolute: "Account status · MaxTravel Business" }, robots: { index: false } };
 
 /** Where requireCorporate() sends members of a company that isn't active. Shows nothing about the company. */
 export default async function AccountStatusPage() {

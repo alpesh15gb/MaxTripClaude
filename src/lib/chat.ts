@@ -21,6 +21,6 @@ export function chatConfig(env: Record<string, string | undefined> = process.env
 
 // Chat's script can read the page it is on and tells the desk which page the visitor is viewing. So it is only
 // allowed on the pages named here: never on checkout, payment, booking, sign-in, account, corporate or admin pages.
-const CHAT_PAGES = /^\/(?:(?:flights|hotels)(?:\/[^/]+)?|cabs|insurance|tours|visa|about|contact|fees|refund-policy|shipping-policy|terms|privacy)?$/;
+const CHAT_PAGES = /^\/(?:(?:flights|hotels)(?:\/[^/]+)?|hotels\/in\/[^/]+|cabs|insurance|tours|visa|about|contact|fees|refund-policy|shipping-policy|terms|privacy)?$/;
 
 export const chatAllowedOn = (pathname: string): boolean => CHAT_PAGES.test(pathname);

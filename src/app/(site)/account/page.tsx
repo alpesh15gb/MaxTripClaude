@@ -13,7 +13,7 @@ import { fmtDate, money } from "@/lib/format";
 import { getSettings } from "@/lib/pricing";
 import { adminHref } from "@/lib/admin/path";
 
-export const metadata: Metadata = { title: "Account" };
+export const metadata: Metadata = { title: "Account", robots: { index: false, follow: true } };
 
 const ROLE_LABEL: Record<string, string> = {
   CUSTOMER: "Traveller",

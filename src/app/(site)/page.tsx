@@ -31,6 +31,16 @@ import { feeNote, priceList } from "@/lib/pricing";
 import { BRAND } from "@/lib/brand";
 import { flightSearchUrl, hotelSearchUrl } from "@/lib/search-params";
 import { currentActor } from "@/app/actions/booking";
+import { JsonLd } from "@/components/site/json-ld";
+import { pageMetadata, travelAgencySchema, websiteSchema } from "@/lib/site/seo";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = pageMetadata({
+  title: "MaxTravel · Flights, Hotels, Cabs & Holidays from Hyderabad",
+  absoluteTitle: true,
+  description: "Book flights, hotels, cabs, travel insurance and holidays with Max Travel, a real travel desk in Secunderabad, Hyderabad. Taxes included, fees shown upfront.",
+  path: "/",
+});
 
 export const dynamic = "force-dynamic";
 
@@ -102,21 +112,24 @@ export default async function Home() {
 
   return (
     <>
+      <JsonLd data={[travelAgencySchema(), websiteSchema()]} />
       {/* Hero */}
       <section className="hero-mesh relative overflow-hidden pb-44 pt-16 text-white sm:pb-48">
         <HeroDecor />
         <div className="container-page absolute inset-x-0 top-0">
-          <Maxi pose="flying" eager float className="absolute right-4 top-[8.75rem] h-11 sm:right-8 sm:top-20 sm:h-16 lg:right-10 lg:top-24 lg:h-44" />
+          <Maxi pose="flying" eager float className="absolute right-4 top-[4.25rem] h-11 sm:right-8 sm:top-20 sm:h-16 lg:right-10 lg:h-28 xl:top-24 xl:h-44" />
         </div>
-        <div className="container-page relative pt-6 sm:pt-16 lg:pt-20">
+        <div className="container-page relative pt-12 sm:pt-16 lg:pt-20">
           <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-white/90 ring-1 ring-white/15 backdrop-blur">
             <Sparkles className="h-3.5 w-3.5 text-accent-300" aria-hidden />
             Flights · Hotels · Cabs · Insurance · Holidays · Visa
           </p>
           <h1 className="mt-5 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight text-balance sm:text-5xl lg:text-6xl">
-            Go further. <span className="bg-gradient-to-r from-accent-300 to-accent-500 bg-clip-text text-transparent">Clear prices.</span> Easy booking.
+            Book flights, hotels &amp; cabs. <span className="bg-gradient-to-r from-accent-300 to-accent-500 bg-clip-text text-transparent">Clear prices.</span> Easy booking.
           </h1>
-          <p className="mt-4 max-w-xl text-base text-white/75 sm:text-lg">Flights, hotels, cabs and travel insurance in one place, with taxes included and our booking fee shown upfront.</p>
+          <p className="mt-4 max-w-xl text-base text-white/75 sm:text-lg">
+            Flights, hotels, cabs, travel insurance and holidays in one place, with taxes included and our booking fee shown upfront. Booked online or with our travel desk in Secunderabad, Hyderabad.
+          </p>
         </div>
       </section>
 

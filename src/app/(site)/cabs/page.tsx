@@ -1,6 +1,7 @@
 import { searchError } from "@/lib/search/friendly";
 import { currentVisitor, takeLiveSearch } from "@/lib/search/limit";
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site/seo";
 import { Car, Check, Clock, Fuel, Luggage, MapPin, Plane, Route, Star, Timer, Users, X, BadgeCheck, CalendarDays } from "lucide-react";
 import { CabSearchForm } from "@/components/search/cab-search-form";
 import { ProductHero, ResultsBar } from "@/components/booking/product-hero";
@@ -17,7 +18,7 @@ import { placeName } from "@/lib/booking/service";
 import { cn, fmtDate, minutesToDuration, money } from "@/lib/format";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
-export const metadata: Metadata = { title: "Cabs & airport transfers" };
+export const metadata: Metadata = pageMetadata({ title: "Cabs & airport transfers", description: "Book airport transfers, outstation trips and local hourly cabs in Hyderabad and across India, from cab partners, with the fare fixed when you book.", path: "/cabs" });
 
 const place = (s?: string) => {
   if (!s) return "";

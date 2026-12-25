@@ -1,11 +1,17 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site/seo";
 import Link from "next/link";
 import { BadgeCheck, ClipboardCheck, FileText, Landmark, Scale } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { emailEnabled } from "@/lib/email";
 import { CorporateRegisterForm } from "@/components/corporate/register-form";
 
-export const metadata: Metadata = { title: "Register your company · MaxTravel Business" };
+export const metadata: Metadata = pageMetadata({
+  title: "Corporate travel booking for companies · MaxTravel Business",
+  absoluteTitle: true,
+  description: "Register your company for MaxTravel Business: travel policies, manager approvals, a company wallet or credit line, and a GST invoice for every booking.",
+  path: "/corporate/register",
+});
 
 const PERKS = [
   { icon: Scale, t: "Travel policy built in" },

@@ -24,11 +24,17 @@ describe("chat settings", () => {
 });
 
 describe("pages with chat", () => {
-  it.each(["/", "/flights", "/flights/hyderabad-to-delhi", "/hotels", "/hotels/abc", "/cabs", "/insurance", "/tours", "/visa", "/contact", "/terms"])("%s has it", (p) => expect(chatAllowedOn(p)).toBe(true));
+  it.each(["/", "/flights", "/flights/hyderabad-to-delhi", "/hotels", "/hotels/abc", "/hotels/in/goa", "/cabs", "/insurance", "/tours", "/visa", "/contact", "/terms"])("%s has it", (p) => expect(chatAllowedOn(p)).toBe(true));
   it.each([
     "/checkout/abc", "/pay/razorpay/abc", "/pay/sandbox/abc", "/booking/abc", "/booking/abc/ticket", "/booking/abc/invoice", "/login", "/signup",
     "/forgot-password", "/reset-password", "/account", "/trips", "/admin", "/admin/login", "/admin/bookings/abc", "/corporate", "/corporate/login", "/flightsx",
   ])("%s doesn't", (p) => expect(chatAllowedOn(p)).toBe(false));
+});
+
+it("both server scripts pass the search engines' ownership codes on to the site", () => {
+  const docker = readFileSync("deploy/vps/maxtravel-docker.sh", "utf8");
+  for (const k of ["GOOGLE_SITE_VERIFICATION", "BING_SITE_VERIFICATION"]) expect(docker).toContain(`"${k}"`);
+  expect(readFileSync("deploy/vps/maxtravel-deploy.sh", "utf8")).toMatch(/\^\(TRIPJACK\|[A-Z0-9|]*GOOGLE\|BING[A-Z0-9|]*\)_/);
 });
 
 it("both server scripts pass the chat settings on to the site", () => {

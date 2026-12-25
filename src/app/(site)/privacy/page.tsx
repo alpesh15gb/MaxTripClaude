@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/site/seo";
 import { ContactBlock, GrievanceBlock, LegalPage } from "@/components/legal/legal-page";
 import { chatConfig } from "@/lib/chat";
 import { sellerDetails } from "@/lib/legal/seller";
 import { RETENTION_KEYS, retentionDays } from "@/lib/legal/retention-days";
 import { analyticsId } from "@/lib/site/cookie-choice";
 
-export const metadata: Metadata = { title: "Privacy policy", description: "How Max Travel collects, uses and protects your personal data, and the rights you have over it." };
+export const metadata: Metadata = pageMetadata({ title: "Privacy policy", description: "How Max Travel collects, uses and protects your personal data, and the rights you have over it.", path: "/privacy" });
 
 export default async function PrivacyPage() {
   const s = await sellerDetails();

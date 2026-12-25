@@ -1,4 +1,6 @@
 import { searchError } from "@/lib/search/friendly";
+import { pageMetadata } from "@/lib/site/seo";
+import { parseRouteSlug, routePath, routeSlug } from "@/lib/site/routes";
 import { currentVisitor, takeBackground } from "@/lib/search/limit";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -30,8 +32,15 @@ type SP = Promise<Record<string, string | string[] | undefined>>;
 
 export async function generateMetadata({ searchParams }: { searchParams: SP }): Promise<Metadata> {
   const q = parseFlightSearch(await searchParams);
-  if (!q) return { title: "Cheap flights, live fares" };
-  return { title: `${airportOf(q.from)?.city ?? q.from} to ${airportOf(q.to)?.city ?? q.to} flights` };
+  if (!q)
+    return pageMetadata({
+      title: "Cheap flights, live fares",
+      description: "Search domestic and international flights from Hyderabad and across India. Live fares from all major airlines, taxes included, e-tickets by email.",
+      path: "/flights",
+    });
+  // A search result page points search engines to the route's own page.
+  const route = parseRouteSlug(routeSlug(q.from, q.to));
+  return { title: `${airportOf(q.from)?.city ?? q.from} to ${airportOf(q.to)?.city ?? q.to} flights`, ...(route ? { alternates: { canonical: routePath(q.from, q.to) } } : {}) };
 }
 
 export default async function FlightsPage({ searchParams }: { searchParams: SP }) {
