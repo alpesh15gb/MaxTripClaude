@@ -567,7 +567,7 @@ wait_port() { local p="$1" i; for i in $(seq 1 60); do port_busy "$p" && return 
 health_check() {  # health_check PORT
   local p="$1" fails=0 path code day
   day="$(date -d '+14 days' +%Y-%m-%d 2>/dev/null || date +%Y-%m-%d)"
-  for path in "/" "/flights?from=DEL&to=BOM&date=$day" "/hotels" "/cabs" "/insurance" "/login" "/admin/login" "/corporate/login"; do
+  for path in "/" "/flights?from=DEL&to=BOM&date=$day" "/hotels" "/cabs" "/tours" "/login" "/admin/login" "/corporate/login"; do
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "http://127.0.0.1:$p$path" || true)"
     if [[ "$code" == 200 ]]; then ok "$path -> $code"; else say "${R}  XX${N}  $path -> $code"; fails=$((fails + 1)); fi
   done

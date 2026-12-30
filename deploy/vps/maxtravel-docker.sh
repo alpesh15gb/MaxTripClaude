@@ -820,7 +820,7 @@ verify_others() {
 # ---------------------------------------------------------------------------------------------------------
 health_paths() {
   local d; d="$(date -u -d '+14 days' +%Y-%m-%d)"
-  printf '%s\n' "/" "/api/health" "/flights?from=DEL&to=BOM&date=$d" "/hotels" "/cabs" "/insurance" "/login" "${1:-/admin}/login" "/corporate/login"
+  printf '%s\n' "/" "/api/health" "/flights?from=DEL&to=BOM&date=$d" "/hotels" "/cabs" "/tours" "/login" "${1:-/admin}/login" "/corporate/login"
 }
 
 # ---------------- The admin panel's address ----------------

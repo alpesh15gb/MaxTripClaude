@@ -161,7 +161,7 @@ sudo bash chatwoot.sh backup-schedule   # nightly backup
 3. Installs and builds in a memory-capped container; full output goes to `/var/log/maxtravel-v2/`.
 4. Creates the tables in the new database (refuses anything that would drop data) and the admin login.
 5. Builds the app image, runs a trial copy, and checks the home page, flight search, hotels, cabs,
-   insurance and the three sign-in pages. Only then does it start `maxtravel-v2-app-1`.
+   tour packages and the three sign-in pages. Only then does it start `maxtravel-v2-app-1`.
 
 `cutover`
 1. Shows what changes, which TripJack server the new app uses and whether Razorpay is in test or live mode; asks.
@@ -229,7 +229,7 @@ If something blocks the cutover, `check` says what and which option fixes it.
    SQL (one transaction on Postgres). Demo data is never loaded into a database that has users.
 5. **Build** while the old version keeps serving the site.
 6. **Start** the new version on `127.0.0.1:<new port>` with the same manager as the old one (PM2 or systemd).
-7. **Health check** of the home page, flight search, hotels, cabs, insurance and the three sign-in
+7. **Health check** of the home page, flight search, hotels, cabs, tour packages and the three sign-in
    pages. Any failure stops the new version; the site never left the old one.
 8. **Switch**: changes only the port in the web server config found in step 1, runs `nginx -t`
    before reloading, then loads the site through the web server. If that fails, it puts the old

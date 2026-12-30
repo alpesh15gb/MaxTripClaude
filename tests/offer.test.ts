@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 // The site as it is sold now: no visa help, no insurance, nothing outside India. The switches are read
@@ -34,6 +35,16 @@ describe("services that are switched off", () => {
     const to = (p: string) => middleware(new NextRequest(`https://maxtravel.in${p}`)).headers.get("x-middleware-rewrite");
     for (const p of ["/visa", "/insurance", "/insurance?trip=INTERNATIONAL&dest=Dubai"]) expect(to(p), p).toContain("/no-such-page");
     for (const p of ["/", "/flights", "/tours", "/hotels"]) expect(to(p), p).toBeNull();
+  });
+
+  it("aren't asked for by the server's check of a new version", async () => {
+    const { pageOff } = await import("@/lib/site/offer");
+    for (const f of ["deploy/vps/maxtravel-docker.sh", "deploy/vps/maxtravel-deploy.sh"]) {
+      const line = readFileSync(f, "utf8").split("\n").find((l) => l.includes('"/hotels" "/cabs"'))!;
+      const paths = [...line.matchAll(/"(\/[^"]*)"/g)].map((m) => m[1]);
+      expect(paths, f).toContain("/tours");
+      expect(paths.filter(pageOff), f).toEqual([]);
+    }
   });
 
   it("can't be reached with a typed or old address", async () => {
