@@ -13,6 +13,7 @@ import { cabs, type CabOption, type CabSearch } from "@/lib/providers";
 import { DateNotice } from "@/components/search/date-notice";
 import { get, parseCabSearch } from "@/lib/search-params";
 import { feeNote, priceList } from "@/lib/pricing";
+import { cityOfPlace } from "@/lib/city-names";
 import { currentActor } from "@/app/actions/booking";
 import { track } from "@/lib/funnel";
 import { placeName } from "@/lib/booking/service";
@@ -44,7 +45,8 @@ export default async function CabsPage({ searchParams }: { searchParams: SP }) {
   const prices = await priceList(
     list,
     (c) => c.total,
-    () => ({ product: "CAB", channel: actor.channel, companyId: actor.companyId, city: q.from }),
+    // The same place the booking is priced by, so the fare here is the fare at checkout.
+    (c) => ({ product: "CAB", channel: actor.channel, companyId: actor.companyId, city: cityOfPlace(c.pickup ?? q.from) }),
   );
   const items = list.map((c, i) => ({ c, price: prices[i] })).sort((a, b) => a.price - b.price);
   const fees = await feeNote("CAB", actor.channel);

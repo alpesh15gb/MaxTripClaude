@@ -20,7 +20,7 @@ describe.each(["deploy/vps/maxtravel-docker.sh", "deploy/vps/maxtravel-deploy.sh
 // The last step of a build compares the server's other apps with how they were. One of them restarting
 // meanwhile is worth a warning, and must not stop the script before its closing messages.
 describe("the check that nothing else changed", () => {
-  const text = readFileSync("deploy/vps/maxtravel-docker.sh", "utf8");
+  const text = readFileSync("deploy/vps/maxtravel-docker.sh", "utf8").replaceAll("\r\n", "\n");
   const verify = text.match(/^verify_others\(\) \{\n[\s\S]*?^\}$/m)?.[0] ?? "";
   const run = (before: string, after: string) => {
     const dir = mkdtempSync(join(tmpdir(), "verify-"));

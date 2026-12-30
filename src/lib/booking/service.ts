@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { amendableFor, cabs, flights, hotels, insurance, supplierMode, supplierOf } from "@/lib/providers";
 import { sold } from "@/lib/booking/search-schema";
 import { airportOf } from "@/lib/airports";
+import { cityOfPlace } from "@/lib/city-names";
 import { isDomestic, CITY_BY_CODE } from "@/lib/providers/mock/data";
 import type { BookResult, CabSearch, FlightSearch, HotelSearch, InsuranceSearch, Product } from "@/lib/providers/types";
 import { isReturnSeg, isUncertain, SupplierError } from "@/lib/providers/types";
@@ -331,7 +332,7 @@ export async function createCabDraft(actor: Actor, search: CabSearch, optionId: 
     travelDate: parseDay(search.date),
     itinerary: { kind: "CAB", search: { ...search, from, to }, cab },
     net: cab.total,
-    ctx: { city: from },
+    ctx: { city: cityOfPlace(from) },
   });
 }
 

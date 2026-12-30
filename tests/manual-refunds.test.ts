@@ -128,6 +128,50 @@ describe("refunds wait for approval", () => {
     expect(refund).not.toHaveBeenCalled();
   });
 
+  it("can be settled by hand on a booking that stands, when the gateway gave no clear answer", async () => {
+    const p = await paid();
+    await refundPart(p.bookingId, 500, "insurance that couldn't be issued");
+    refund.mockRejectedValueOnce(new Error("timeout") as never);
+    expect((await send(await payOf(p.bookingId)))?.ok).toBe(false);
+    expect((await payOf(p.bookingId)).refundingAt).not.toBeNull();
+    expect((await booking(p.bookingId)).status).toBe("CONFIRMED");
+    expect((await markRefundDoneAction(null, fd({ id: p.bookingId })))?.ok).toBe(true);
+    expect(await payOf(p.bookingId)).toMatchObject({ status: "SUCCESS", refunded: 500, refundDue: 0, refundingAt: null, refundError: null });
+    // Counted once, and a later refund works again.
+    expect((await markRefundDoneAction(null, fd({ id: p.bookingId })))?.ok).toBe(false);
+    await refundPart(p.bookingId, 200, "later");
+    expect((await send(await payOf(p.bookingId)))?.ok).toBe(true);
+    expect((await payOf(p.bookingId)).refunded).toBe(700);
+  });
+
+  it("isn't settled by hand while it is still being sent", async () => {
+    const p = await paid();
+    await refundPart(p.bookingId, 500, "insurance");
+    await db.payment.update({ where: { id: p.id }, data: { refundError: "refused earlier" } });
+    let answer: (v: { ok: boolean }) => void = () => {};
+    refund.mockReturnValueOnce(new Promise((r) => (answer = r)) as never);
+    const sending = send(await payOf(p.bookingId));
+    await vi.waitFor(() => expect(refund).toHaveBeenCalled());
+    expect((await markRefundDoneAction(null, fd({ id: p.bookingId })))?.ok).toBe(false);
+    answer({ ok: true });
+    expect((await sending)?.ok).toBe(true);
+    expect(await payOf(p.bookingId)).toMatchObject({ refunded: 500, refundDue: 0, refundingAt: null });
+  });
+
+  it("marks a refund from before the cancellation as done with it, so it can't be sent again", async () => {
+    const p = await paid();
+    await refundPart(p.bookingId, 500, "insurance");
+    await cancelBookingAction(null, fd({ id: p.bookingId, refund: "0" }));
+    await progressCancellations();
+    expect((await booking(p.bookingId)).status).toBe("CANCELLED");
+    expect((await payOf(p.bookingId)).refundDue).toBe(500);
+    expect((await markRefundDoneAction(null, fd({ id: p.bookingId })))?.ok).toBe(true);
+    const after = await payOf(p.bookingId);
+    expect(after).toMatchObject({ refunded: 500, refundDue: 0 });
+    expect((await send({ id: p.id, refundDue: 500 }))?.ok).toBe(false);
+    expect(refund).not.toHaveBeenCalled();
+  });
+
   it("never lets waiting refunds add up to more than was paid", async () => {
     const p = await paid();
     await refundPart(p.bookingId, 500, "insurance");

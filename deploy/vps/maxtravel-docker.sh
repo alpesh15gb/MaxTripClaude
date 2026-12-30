@@ -1711,8 +1711,9 @@ async function look(d){
   return {admins,keep,problem,print:h.digest("hex")};
 }
 
-// Which rows of a table go: all of them, except what belongs to the admin login that is kept.
-const goes=(n,keepIds)=>n==="User"?{id:{notIn:keepIds}}:["PasswordReset","PushDevice"].includes(n)?{userId:{notIn:keepIds}}:{};
+// Which rows of a table go: all of them, except what belongs to the admin login that is kept, and the hotel
+// city list. That list is no customer data, and reading it again from TripJack can keep hotel search closed for an hour.
+const goes=(n,keepIds)=>n==="User"?{id:{notIn:keepIds}}:["PasswordReset","PushDevice"].includes(n)?{userId:{notIn:keepIds}}:n==="SearchSnapshot"?{NOT:{key:{startsWith:"TJ-HOTEL-REGIONS|"}}}:{};
 
 async function show(d,s){
   const keepIds=s.keep.map(a=>a.id);

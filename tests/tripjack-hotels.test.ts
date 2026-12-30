@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { db } from "@/lib/db";
 import { addDays, toDay } from "@/lib/format";
 import type { HotelSearch } from "@/lib/providers/types";
 
@@ -236,6 +237,16 @@ describe("TripJack's city list", () => {
     calls = [];
     expect(await (await load([])).tripjackHotels.search(q)).toHaveLength(2);
     expect(cursors()).toEqual([]);
+  });
+
+  it("doesn't remember an empty answer until the next restart", async () => {
+    let empty = true;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => (empty && url.includes(LIST) ? reply({ status: { success: true, httpStatus: 200 }, hotelCityRegionIds: [], hasMore: false }) : fakeTripJack(url, init))));
+    await db.searchSnapshot.deleteMany({ where: { key: { startsWith: "TJ-HOTEL-REGIONS|" } } });
+    const { tripjackHotels } = await load([]);
+    expect(await tripjackHotels.search(q)).toHaveLength(0);
+    empty = false;
+    expect(await tripjackHotels.search({ ...q, checkOut: day(23) })).toHaveLength(2);
   });
 
   it("searches a city that has turned up already, and asks shoppers of the others to come back", async () => {
