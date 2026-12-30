@@ -1,3 +1,5 @@
+import { gatewayName } from "@/lib/payments/names";
+import { paymentMode } from "@/lib/payments/real-money";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -145,7 +147,7 @@ export default async function Home() {
           {[
             { icon: <Zap className="h-4 w-4" />, t: "E-tickets by email", s: "Usually within minutes" },
             { icon: <ReceiptText className="h-4 w-4" />, t: "No hidden charges", s: "Taxes & fees shown upfront" },
-            { icon: <Lock className="h-4 w-4" />, t: "Secure payments", s: "Powered by Razorpay" },
+            { icon: <Lock className="h-4 w-4" />, t: "Secure payments", s: `Powered by ${gatewayName(paymentMode())}` },
             { icon: <Headset className="h-4 w-4" />, t: "Real travel desk", s: "Secunderabad, 9 AM–9 PM" },
           ].map((x) => (
             <li key={x.t} className="flex items-start gap-2.5 rounded-2xl bg-white/70 px-3 py-3 ring-1 ring-ink-100 sm:items-center sm:gap-3">

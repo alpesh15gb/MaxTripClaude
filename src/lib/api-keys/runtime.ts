@@ -40,7 +40,7 @@ function state(): State {
 }
 
 /** Without these a payment can't be taken, or would be taken with the wrong settings. */
-const PAYMENT_KEYS = ["PAYMENT_MODE", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"];
+const paymentKeys = () => (process.env.PAYMENT_MODE?.trim().toLowerCase() === "phonepe" ? ["PAYMENT_MODE", "PHONEPE_CLIENT_SECRET"] : ["PAYMENT_MODE", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"]);
 
 /** The settings as they would be after saving `changes` (null = back to the server's own value). */
 export function settingsWith(changes: Record<string, string | null>) {
@@ -68,9 +68,10 @@ export async function applyStoredKeys() {
     if (v === undefined) delete process.env[n];
     else process.env[n] = v;
   }
-  const lost = unreadable.filter((n) => PAYMENT_KEYS.includes(n));
+  const needed = paymentKeys();
+  const lost = unreadable.filter((n) => needed.includes(n));
   setPaymentsOff(lost.length ? `saved ${lost.join(", ")} can't be read` : undefined);
-  if (lost.length && lost.join() !== s.unreadable.filter((n) => PAYMENT_KEYS.includes(n)).join()) {
+  if (lost.length && lost.join() !== s.unreadable.filter((n) => needed.includes(n)).join()) {
     console.error(`[keys] ${lost.join(", ")} saved in admin Settings can't be read with this server's KEYS_ENCRYPTION_KEY or AUTH_SECRET. Payments are off until it is entered again.`);
   }
   s.saved = saved;

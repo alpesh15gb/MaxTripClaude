@@ -1,7 +1,8 @@
 import { Car, Check, CircleAlert, CreditCard, Mail, Plane, Webhook, X } from "lucide-react";
 import { supplierMode } from "@/lib/providers";
 import { modeProblem, paymentMode } from "@/lib/payments";
-import { closedNotice, productIsLive } from "@/lib/payments/real-money";
+import { gatewayName } from "@/lib/payments/names";
+import { closedNotice, productIsLive, testPayment } from "@/lib/payments/real-money";
 import { razorpayTestMode } from "@/lib/payments/razorpay";
 import { tripjackPayUserId } from "@/lib/providers/tripjack/account";
 import { getSettings } from "@/lib/pricing";
@@ -43,6 +44,9 @@ export default async function SettingsPage() {
   const base = appUrl();
   const tjTest = /apitest|uat|sandbox/i.test(process.env.TRIPJACK_BASE_URL || "apitest");
   const rzTest = razorpayTestMode();
+  const ppTest = testPayment("PHONEPE");
+  const ppHook = set("PHONEPE_WEBHOOK_USERNAME") && set("PHONEPE_WEBHOOK_PASSWORD");
+  const onPhonepe = process.env.PAYMENT_MODE?.trim().toLowerCase() === "phonepe";
   const secretOk = set("AUTH_SECRET") && (process.env.AUTH_SECRET ?? "").length >= 32 && !/^dev-secret/.test(process.env.AUTH_SECRET ?? "");
   const appUrlHttps = (process.env.APP_URL ?? "").startsWith("https://");
   // On Vercel the Neon integration may prefix its variables (e.g. MAX_DATABASE_URL).
@@ -113,10 +117,21 @@ export default async function SettingsPage() {
       ],
     },
     {
-      title: "Razorpay (payments)",
+      title: "PhonePe",
       icon: <CreditCard className="h-4 w-4" />,
       vars: [
-        { k: "PAYMENT_MODE", ok: process.env.PAYMENT_MODE === "razorpay", note: process.env.PAYMENT_MODE || "sandbox" },
+        { k: "PAYMENT_MODE", ok: ["phonepe", "razorpay"].includes(process.env.PAYMENT_MODE ?? ""), note: process.env.PAYMENT_MODE || "sandbox" },
+        { k: "PHONEPE_ENV", ok: set("PHONEPE_ENV"), note: set("PHONEPE_ENV") ? (ppTest ? "Test" : "Live") : undefined },
+        { k: "PHONEPE_CLIENT_ID", ok: set("PHONEPE_CLIENT_ID") },
+        { k: "PHONEPE_CLIENT_VERSION", ok: set("PHONEPE_CLIENT_VERSION") },
+        { k: "PHONEPE_CLIENT_SECRET", ok: set("PHONEPE_CLIENT_SECRET") },
+        { k: "PHONEPE_WEBHOOK_USERNAME", ok: ppHook, note: "With the password: lets PhonePe confirm payments and refunds by itself" },
+      ],
+    },
+    {
+      title: "Razorpay",
+      icon: <CreditCard className="h-4 w-4" />,
+      vars: [
         { k: "RAZORPAY_KEY_ID", ok: set("RAZORPAY_KEY_ID"), note: set("RAZORPAY_KEY_ID") ? (rzTest ? "Test key (rzp_test_)" : "Live key") : undefined },
         { k: "RAZORPAY_KEY_SECRET", ok: set("RAZORPAY_KEY_SECRET") },
         { k: "RAZORPAY_WEBHOOK_SECRET", ok: set("RAZORPAY_WEBHOOK_SECRET"), note: "Lets Razorpay confirm payments if the shopper closes the page" },
@@ -138,9 +153,17 @@ export default async function SettingsPage() {
     { t: "TripJack base URL points to production", ok: supplier === "TRIPJACK" && !tjTest },
     { t: "Hotel and cab hosts point to production", ok: productIsLive("HOTEL") && productIsLive("CAB") },
     { t: "TripJack wallet user set for cabs and TripSafe", ok: payUser },
-    { t: "Razorpay keys configured, PAYMENT_MODE=razorpay", ok: payment === "RAZORPAY" },
-    { t: "Razorpay live key (not rzp_test_)", ok: payment === "RAZORPAY" && !rzTest },
-    { t: "Razorpay webhook added with RAZORPAY_WEBHOOK_SECRET", ok: payment === "RAZORPAY" && set("RAZORPAY_WEBHOOK_SECRET") },
+    ...(onPhonepe
+      ? [
+          { t: "PhonePe keys saved and chosen for payments", ok: payment === "PHONEPE" },
+          { t: "PhonePe set to live, with the live keys", ok: payment === "PHONEPE" && !ppTest },
+          { t: "PhonePe webhook created, with its username and password saved below", ok: payment === "PHONEPE" && ppHook },
+        ]
+      : [
+          { t: "Razorpay keys configured, PAYMENT_MODE=razorpay", ok: payment === "RAZORPAY" },
+          { t: "Razorpay live key (not rzp_test_)", ok: payment === "RAZORPAY" && !rzTest },
+          { t: "Razorpay webhook added with RAZORPAY_WEBHOOK_SECRET", ok: payment === "RAZORPAY" && set("RAZORPAY_WEBHOOK_SECRET") },
+        ]),
     { t: "APP_URL is your public https:// domain", ok: appUrlHttps },
     { t: "AUTH_SECRET is a long random value (not the dev default)", ok: secretOk },
     { t: "Production database (PostgreSQL) instead of local SQLite", ok: !sqlite },
@@ -169,9 +192,9 @@ export default async function SettingsPage() {
         />
         <ModeCard
           icon={<CreditCard className="h-5 w-5" />}
-          title={payment === "PAYGLOCAL" ? "Payments · PayGlocal" : "Payments · Razorpay"}
+          title={`Payments · ${onPhonepe ? "PhonePe" : gatewayName(payment)}`}
           live={payment !== "MOCK"}
-          liveText={payment === "PAYGLOCAL" ? "PayGlocal" : rzTest ? "Razorpay · test mode, no real money" : "Razorpay · live"}
+          liveText={payment === "UNAVAILABLE" ? "Payments are off: the keys are missing or can't be read" : payment === "PAYGLOCAL" ? "PayGlocal" : payment === "PHONEPE" ? (ppTest ? "PhonePe · test mode, no real money" : "PhonePe · live") : rzTest ? "Razorpay · test mode, no real money" : "Razorpay · live"}
           mockText="Sandbox payment page — no money moves. Customers see a MaxTravel test checkout."
         />
       </div>
@@ -204,6 +227,17 @@ export default async function SettingsPage() {
             </div>
           </Panel>
 
+          <Panel title="PhonePe webhook" sub="In the PhonePe Business Dashboard open Developer Settings > Webhook > Create Webhook. Choose SHA, paste this URL, pick a username and password, and save the same two below under API keys. Do it once with Test Mode on for testing and once with it off for live.">
+            <div className="flex flex-col gap-2 rounded-xl border border-ink-100 p-3 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-ink-500">Webhook URL</p>
+                <p className="break-all font-mono text-sm text-ink-900">{`${base}/api/webhooks/phonepe`}</p>
+              </div>
+              <CopyButton text={`${base}/api/webhooks/phonepe`} label="Copy" toastText="URL copied" />
+            </div>
+            <p className="mt-3 text-xs text-ink-500">Events: checkout.order.completed, checkout.order.failed, pg.refund.completed and pg.refund.failed.</p>
+          </Panel>
+
           <Panel title="Razorpay webhook" sub="In the Razorpay Dashboard, add a webhook with this URL, the events payment.captured, payment.failed and order.paid, and a secret that you also put in RAZORPAY_WEBHOOK_SECRET.">
             <div className="space-y-3">
               {[
@@ -226,7 +260,7 @@ export default async function SettingsPage() {
             </div>
           </Panel>
 
-          <Panel title="API keys" sub="Razorpay and TripJack keys. Saved secrets are encrypted and shown only as their last four characters. An empty field uses extra.env on the server.">
+          <Panel title="API keys" sub="Payment and TripJack keys. Saved secrets are encrypted and shown only as their last four characters. An empty field uses extra.env on the server.">
             <ApiKeysForm keys={keys} canEdit={!keysLocked} lockedReason={keysLocked} notice={modeProblem(payment) ?? closedNotice()} />
             {audit.length > 0 && (
               <div className="mt-5 border-t border-ink-100 pt-4">
@@ -234,7 +268,7 @@ export default async function SettingsPage() {
                 <ul className="mt-2 space-y-1.5 text-xs text-ink-600">
                   {audit.map((a) => (
                     <li key={a.id}>
-                      <span className="font-semibold text-ink-800">{fmtDateTime(a.at)}</span> · {a.actorEmail} · {a.action === "api-keys" ? a.detail : a.action === "test-razorpay" ? `Razorpay test ${a.detail}` : a.action === "test-tripjack" ? `TripJack test ${a.detail}` : a.detail}
+                      <span className="font-semibold text-ink-800">{fmtDateTime(a.at)}</span> · {a.actorEmail} · {a.action === "api-keys" ? a.detail : a.action === "test-phonepe" ? `PhonePe test ${a.detail}` : a.action === "test-razorpay" ? `Razorpay test ${a.detail}` : a.action === "test-tripjack" ? `TripJack test ${a.detail}` : a.detail}
                     </li>
                   ))}
                 </ul>

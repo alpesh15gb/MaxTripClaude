@@ -589,7 +589,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
 }
 
 function providerLabel(p: string) {
-  return p === "RAZORPAY" ? "Razorpay" : p === "PAYGLOCAL" ? "PayGlocal" : p === "MOCK" ? "Sandbox gateway" : p === "WALLET" ? "Company wallet" : p === "CREDIT" ? "Credit line" : p;
+  return p === "RAZORPAY" ? "Razorpay" : p === "PHONEPE" ? "PhonePe" : p === "PAYGLOCAL" ? "PayGlocal" : p === "MOCK" ? "Sandbox gateway" : p === "WALLET" ? "Company wallet" : p === "CREDIT" ? "Credit line" : p;
 }
 
 function Row({ k, v, className }: { k: React.ReactNode; v: React.ReactNode; className?: string }) {

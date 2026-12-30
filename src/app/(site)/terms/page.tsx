@@ -1,3 +1,5 @@
+import { gatewayName } from "@/lib/payments/names";
+import { paymentMode } from "@/lib/payments/real-money";
 import { OFFER } from "@/lib/site/offer";
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site/seo";
@@ -55,7 +57,7 @@ export default async function TermsPage() {
           title: "Payment",
           body: (
             <>
-              <p>Payments are taken by Razorpay, a licensed payment aggregator. We never see or store your full card details.</p>
+              <p>Payments are taken by {gatewayName(paymentMode())}, a licensed payment aggregator. We never see or store your full card details.</p>
               <p>A booking is confirmed only when we show a confirmation and send you an e-ticket or voucher. If payment is taken but the booking can&apos;t be confirmed, we refund the full amount to the way you paid.</p>
             </>
           ),

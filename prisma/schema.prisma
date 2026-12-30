@@ -182,7 +182,7 @@ model Payment {
   id            String   @id @default(cuid())
   bookingId     String
   booking       Booking  @relation(fields: [bookingId], references: [id])
-  // RAZORPAY | PAYGLOCAL | MOCK | WALLET | CREDIT
+  // RAZORPAY | PHONEPE | PAYGLOCAL | MOCK | WALLET | CREDIT
   provider      String
   merchantTxnId String   @unique
   gid           String?
@@ -213,6 +213,28 @@ model Payment {
   raw           String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+  gatewayRefunds GatewayRefund[]
+}
+
+// A refund sent to a gateway that finishes it later (PhonePe). The payment counts it as refunded once the
+// gateway has accepted it; if it fails afterwards, the payment is opened again and the desk is told.
+model GatewayRefund {
+  // The refund number we gave the gateway.
+  id        String    @id
+  paymentId String
+  payment   Payment   @relation(fields: [paymentId], references: [id])
+  amount    Float
+  // PENDING | COMPLETED | FAILED | UNCLEAR (no answer; staff check the dashboard)
+  state     String    @default("PENDING")
+  // The gateway's own number for it.
+  gatewayId String?
+  reason    String?
+  checkedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([paymentId])
+  @@index([state])
 }
 
 model PromoCode {

@@ -21,6 +21,7 @@ import { AutoRefresh } from "@/components/booking/auto-refresh";
 import { ManageBooking } from "@/components/booking/manage-booking";
 import { checkinOpen, checkinUrl } from "@/lib/booking/checkin";
 import { selfCancelBlocker } from "@/lib/booking/cancellation";
+import { gatewayName } from "@/lib/payments/names";
 import { db } from "@/lib/db";
 import { Badge, LinkButton, buttonClass } from "@/components/ui";
 import { Maxi } from "@/components/maxi";
@@ -37,7 +38,7 @@ function paymentLabel(p?: Payment) {
   if (!p) return null;
   if (p.provider === "WALLET") return { icon: Wallet, t: "Company wallet" };
   if (p.provider === "CREDIT") return { icon: Building2, t: "Company credit line" };
-  return { icon: CreditCard, t: `${p.method ? METHOD_LABEL[p.method] ?? p.method : "Online payment"} via ${p.provider === "PAYGLOCAL" ? "PayGlocal" : "Razorpay"}${p.provider === "MOCK" ? " (sandbox)" : ""}` };
+  return { icon: CreditCard, t: `${p.method ? METHOD_LABEL[p.method] ?? p.method : "Online payment"} via ${gatewayName(p.provider)}${p.provider === "MOCK" ? " (sandbox)" : ""}` };
 }
 
 const ISSUING_TITLE: Record<string, string> = {
@@ -348,7 +349,7 @@ function Hero({ b, firstName, violations, latest, supportPhone, canPay, returned
     const ticketing = !confirming && !!b.failureReason;
     return (
       <section className={cn(shell, "hero-mesh")}>
-        <AutoRefresh max={360} />
+        <AutoRefresh max={360} check={confirming && latest?.provider === "PHONEPE" ? `/api/bookings/${b.id}/payment` : undefined} />
         <div className="container-page relative">
           <HeroHead
             icon={<Loader2 className="h-8 w-8 animate-spin" />}

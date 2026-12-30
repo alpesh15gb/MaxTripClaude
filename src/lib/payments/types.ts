@@ -22,7 +22,7 @@ export class RejectedCallback extends Error {}
 
 export interface CallbackResult {
   /** The gateway that vouches for this result. It must be the one the payment was started with. */
-  provider: "PAYGLOCAL" | "RAZORPAY" | "MOCK";
+  provider: "PAYGLOCAL" | "RAZORPAY" | "PHONEPE" | "MOCK";
   merchantTxnId: string;
   gid?: string;
   status: GatewayStatus;
@@ -32,7 +32,7 @@ export interface CallbackResult {
   raw?: unknown;
 }
 export interface PaymentGateway {
-  name: "PAYGLOCAL" | "RAZORPAY" | "MOCK";
+  name: "PAYGLOCAL" | "RAZORPAY" | "PHONEPE" | "MOCK";
   initiate(i: InitiateInput): Promise<InitiateResult>;
   verifyCallback(form: FormData): Promise<CallbackResult>;
   status(ref: { gid?: string | null; merchantTxnId: string; statusUrl?: string | null }): Promise<{ status: GatewayStatus; amount?: number; currency?: string; method?: string; raw?: unknown }>;

@@ -1,3 +1,5 @@
+import { gatewayName } from "@/lib/payments/names";
+import { paymentMode } from "@/lib/payments/real-money";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Briefcase, ChevronRight, Headset, LayoutDashboard, LogOut, Luggage, Mail, Phone, ShieldCheck, Trash2, Users } from "lucide-react";
@@ -115,7 +117,7 @@ export default async function AccountPage() {
         <Row href={`tel:${(settings["brand.supportPhone"] ?? "").replace(/\s/g, "")}`} icon={<Headset className="h-5 w-5" />} title="Call support · 9 AM–9 PM" sub={settings["brand.supportPhone"]} />
         <div className="flex items-center gap-4 p-5 text-sm text-ink-500">
           <ShieldCheck className="h-5 w-5 text-emerald-600" aria-hidden />
-          Payments are processed securely by Razorpay. MaxTravel never stores your card details.
+          Payments are processed securely by {gatewayName(paymentMode())}. MaxTravel never stores your card details.
         </div>
       </Card>
 

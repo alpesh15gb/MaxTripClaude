@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { alertDesk } from "@/lib/alerts";
 import { money } from "@/lib/format";
 import { recheckOpenPayments, recheckPendingBookings } from "@/lib/booking/service";
+import { recheckGatewayRefunds } from "@/lib/booking/refunds";
 import { envNumber } from "@/lib/env-number";
 import { progressCancellations } from "@/lib/booking/cancellation";
 import { supplierMode } from "@/lib/providers";
@@ -35,6 +36,12 @@ async function runAll() {
     if (r.found) notes.push(`lost payments found ${r.found}`);
   } catch (e) {
     notes.push(`payment check error: ${(e as Error).message}`);
+  }
+  try {
+    const r = await recheckGatewayRefunds();
+    if (r.settled) notes.push(`refunds settled ${r.settled}`);
+  } catch (e) {
+    notes.push(`refund check error: ${(e as Error).message}`);
   }
   try {
     const r = await recheckPendingBookings();

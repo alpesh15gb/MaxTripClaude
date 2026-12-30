@@ -1,3 +1,5 @@
+import { gatewayName } from "@/lib/payments/names";
+import { paymentMode } from "@/lib/payments/real-money";
 import { savedTravellers } from "@/lib/saved-travellers";
 import type { Metadata } from "next";
 import { FareHold } from "@/components/checkout/fare-hold";
@@ -189,6 +191,7 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
             promos={promos}
             corporate={corporate}
             travelDate={travelDate}
+            gateway={gatewayName(paymentMode())}
             nights={it.kind === "HOTEL" ? it.nights : undefined}
             cover={cover}
             saved={user ? await savedTravellers(user.id) : undefined}

@@ -232,6 +232,8 @@ def label_for(host, kind):
 EXTRA_KEYS = ("TRIPJACK_API_KEY", "TRIPJACK_BASE_URL", "TRIPJACK_PAY_USER_ID", "TRIPJACK_HOTEL_BASE_URL",
               "TRIPJACK_HOTEL_BOOKER_URL", "TRIPJACK_CABS_BASE_URL", "TRIPJACK_CABS_AGENT_EMAIL", "TRIPJACK_CABS_AGENT_PHONE",
               "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET", "SMTP_URL", "MAIL_FROM")
+# Read from extra.env only. PAYMENT_MODE there picks the provider when more than one has keys.
+PHONEPE_KEYS = ("PHONEPE_ENV", "PHONEPE_CLIENT_ID", "PHONEPE_CLIENT_VERSION", "PHONEPE_CLIENT_SECRET", "PHONEPE_WEBHOOK_USERNAME", "PHONEPE_WEBHOOK_PASSWORD")
 # Optional switches that only come from extra.env (the old app never had them).
 TUNING_KEYS = ("SEARCH_BACKGROUND", "SEARCH_BACKGROUND_PER_DAY", "SEARCH_PERSIST", "SEARCH_NEIGHBOUR_DAYS", "SEARCH_WARM_TOP",
                "SEARCH_WARM_ROUTES", "SEARCH_WARM_DAYS", "SEARCH_CALENDAR_FILL", "FLIGHT_INSURANCE", "ENQUIRY_NOTIFY_EMAIL",
@@ -241,7 +243,7 @@ TUNING_KEYS = ("SEARCH_BACKGROUND", "SEARCH_BACKGROUND_PER_DAY", "SEARCH_PERSIST
                "CHATWOOT_URL", "CHATWOOT_WEBSITE_TOKEN",
                "SMS_PROVIDER", "MSG91_AUTH_KEY", "MSG91_SENDER_ID", "MSG91_OTP_TEMPLATE_ID", "MSG91_BOOKING_TEMPLATE_ID",
                "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_BOOKING_TEMPLATE", "WHATSAPP_TEMPLATE_LANG", "OTP_LOGIN", "LEGAL_PAGES_APPROVED", "AIRLINE_LOGO_URL", "KEYS_ENCRYPTION_KEY")
-EXTRA_KEYS = EXTRA_KEYS + TUNING_KEYS
+EXTRA_KEYS = EXTRA_KEYS + TUNING_KEYS + PHONEPE_KEYS + ("PAYMENT_MODE",)
 
 def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra_path=""):
     info = json.load(open(inspect_path))[0]
@@ -316,6 +318,15 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra
     setv("RAZORPAY_WEBHOOK_SECRET", "RAZORPAY_WEBHOOK_SECRET")
     rz_ready = bool(env.get("RAZORPAY_KEY_ID") and env.get("RAZORPAY_KEY_SECRET"))
 
+    # --- PhonePe (used when extra.env says PAYMENT_MODE=phonepe, or when there are no Razorpay keys)
+    for k in PHONEPE_KEYS:
+        if k in extra: setv(k, k)
+    pp_env = env.get("PHONEPE_ENV", "").lower()
+    pp_ready = pp_env in ("sandbox", "production") and all(env.get(k) for k in ("PHONEPE_CLIENT_ID", "PHONEPE_CLIENT_VERSION", "PHONEPE_CLIENT_SECRET"))
+    pp_wanted = extra.get("PAYMENT_MODE", "").strip().lower() == "phonepe"
+    if pp_wanted and not pp_ready:
+        out.append("WARN extra.env says PAYMENT_MODE=phonepe, but PHONEPE_ENV (sandbox or production), PHONEPE_CLIENT_ID, PHONEPE_CLIENT_VERSION or PHONEPE_CLIENT_SECRET is missing there. PhonePe keys saved in admin Settings still work")
+
     # --- PayGlocal (only used if there are no Razorpay keys)
     provider = old.get("PAYMENT_PROVIDER", "").strip().lower()
     setv("PAYGLOCAL_MERCHANT_ID", "PAYGLOCAL_MERCHANT_ID")
@@ -356,7 +367,13 @@ def envmap(inspect_path, outdir, app_url, write, tj_override, pg_override, extra
         elif has(theirs_path) or has(theirs_inline):
             out.append("WARN could not read the PayGlocal key named by %s" % (theirs_path if has(theirs_path) else theirs_inline))
     pg_ready = all(env.get(k) for k in ("PAYGLOCAL_MERCHANT_ID", "PAYGLOCAL_PRIVATE_KID", "PAYGLOCAL_PUBLIC_KID")) and len(pem_ok) == 2
-    if rz_ready:
+    if pp_ready and (pp_wanted or not rz_ready):
+        env["PAYMENT_MODE"] = "phonepe"
+        out.append("MONEY " + ("real" if pp_env == "production" else "test"))
+        out.append("PAYMENT phonepe|PhonePe " + ("live checkout" if pp_env == "production" else "in test mode (sandbox, no real money)"))
+        if not (env.get("PHONEPE_WEBHOOK_USERNAME") and env.get("PHONEPE_WEBHOOK_PASSWORD")):
+            out.append("WARN no PHONEPE_WEBHOOK_USERNAME and PHONEPE_WEBHOOK_PASSWORD in extra.env. Payments still work, but PhonePe can't report payments and refunds by itself")
+    elif rz_ready:
         env["PAYMENT_MODE"] = "razorpay"
         if not env["RAZORPAY_KEY_ID"].startswith("rzp_live_"):
             out.append("MONEY test")
@@ -1645,9 +1662,9 @@ const {PrismaClient,Prisma}=require("@prisma/client");const crypto=require("cryp
 const base=new PrismaClient();
 const DO=process.env.MT_DO==="1",WANT=(process.env.MT_EMAIL||"").toLowerCase().split(",").map(s=>s.trim()).filter(Boolean);
 // Every table is in one of these lists; a table in neither is reported, never deleted.
-const CLEAR=["ChangeRequest","Payment","PromoRedemption","WalletTxn","Booking","FunnelEvent","FunnelSession","SavedTraveller","PasswordReset","OtpCode","AlertLog","SearchSnapshot","FareDay","TravelPolicy","User","Company"];
+const CLEAR=["ChangeRequest","GatewayRefund","Payment","PromoRedemption","WalletTxn","Booking","FunnelEvent","FunnelSession","SavedTraveller","PasswordReset","OtpCode","AlertLog","SearchSnapshot","FareDay","TravelPolicy","User","Company"];
 const KEEP=["Setting","PromoCode","MarkupRule","Counter","Enquiry","AdminAudit","AuthThrottle","SearchRoute"];
-const NAMES={Booking:"bookings",Payment:"payments",User:"logins (customers, company staff and other admins)",Company:"companies",TravelPolicy:"company travel policies",WalletTxn:"company wallet entries",
+const NAMES={Booking:"bookings",Payment:"payments",GatewayRefund:"refunds sent to PhonePe",User:"logins (customers, company staff and other admins)",Company:"companies",TravelPolicy:"company travel policies",WalletTxn:"company wallet entries",
   ChangeRequest:"booking change requests",PromoRedemption:"promo code uses",FunnelSession:"visitor journeys (abandoned bookings report)",FunnelEvent:"steps in those journeys",SavedTraveller:"saved travellers",
   PasswordReset:"password links",OtpCode:"SMS codes",AlertLog:"past desk alerts",SearchSnapshot:"saved search results (new searches make them again)",FareDay:"saved calendar fares (new searches make them again)"};
 const has=n=>Prisma.dmmf.datamodel.models.some(m=>m.name===n);

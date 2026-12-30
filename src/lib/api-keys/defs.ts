@@ -1,7 +1,7 @@
-// The Razorpay and TripJack settings that can be entered in admin Settings > API keys instead of
+// The payment (PhonePe, Razorpay) and TripJack settings that can be entered in admin Settings > API keys instead of
 // extra.env. A value saved there wins; an empty one falls back to the server's environment.
 
-export type KeyGroup = "razorpay" | "tripjack";
+export type KeyGroup = "payments" | "phonepe" | "razorpay" | "tripjack";
 export interface KeyDef {
   name: string; // the environment variable it stands in for
   group: KeyGroup;
@@ -14,7 +14,13 @@ export interface KeyDef {
 }
 
 export const KEY_DEFS: KeyDef[] = [
-  { name: "PAYMENT_MODE", group: "razorpay", label: "Payments", kind: "select", options: [["razorpay", "Razorpay"], ["mock", "Sandbox page (no money moves)"]], hint: "Razorpay needs the key id and key secret below." },
+  { name: "PAYMENT_MODE", group: "payments", label: "Take payments with", kind: "select", options: [["phonepe", "PhonePe"], ["razorpay", "Razorpay"], ["mock", "Sandbox page (no money moves)"]], hint: "Fill in that provider's keys below and save both together. Keep the other provider's keys: refunds of its payments still need them." },
+  { name: "PHONEPE_ENV", group: "phonepe", label: "Test or live", kind: "select", options: [["sandbox", "Test (sandbox, no real money)"], ["production", "Live (real money)"]], hint: "Must match the keys: PhonePe gives separate ones for Test Mode." },
+  { name: "PHONEPE_CLIENT_ID", group: "phonepe", label: "Client id", kind: "text", hint: "PhonePe Business Dashboard > Developer Settings." },
+  { name: "PHONEPE_CLIENT_VERSION", group: "phonepe", label: "Client version", kind: "text", placeholder: "1", hint: "Shown next to the client id." },
+  { name: "PHONEPE_CLIENT_SECRET", group: "phonepe", label: "Client secret", kind: "text", secret: true },
+  { name: "PHONEPE_WEBHOOK_USERNAME", group: "phonepe", label: "Webhook username", kind: "text", hint: "The username you typed when creating the webhook in the PhonePe dashboard." },
+  { name: "PHONEPE_WEBHOOK_PASSWORD", group: "phonepe", label: "Webhook password", kind: "text", secret: true },
   { name: "RAZORPAY_KEY_ID", group: "razorpay", label: "Key id", kind: "text", placeholder: "rzp_test_… or rzp_live_…", hint: "A rzp_test_ key is test mode, a rzp_live_ key takes real money." },
   { name: "RAZORPAY_KEY_SECRET", group: "razorpay", label: "Key secret", kind: "text", secret: true },
   { name: "RAZORPAY_WEBHOOK_SECRET", group: "razorpay", label: "Webhook secret", kind: "text", secret: true, hint: "The secret you typed when adding the webhook in the Razorpay Dashboard." },
@@ -70,6 +76,7 @@ export function checkKeys(input: KeyInput): { ok: true; changes: Record<string, 
     if (d.kind === "select" && !d.options!.some(([o]) => o === v)) errors[d.name] = "Pick one of the options";
     else if (d.kind === "url" && !tripjackUrlOk(v)) errors[d.name] = "Use an https:// address on tripjack.com";
     else if (d.name === "RAZORPAY_KEY_ID" && !/^rzp_(test|live)_[A-Za-z0-9]{6,}$/.test(v)) errors[d.name] = "A Razorpay key id starts with rzp_test_ or rzp_live_";
+    else if (d.name === "PHONEPE_CLIENT_VERSION" && !/^\d{1,6}$/.test(v)) errors[d.name] = "The client version is a number, such as 1";
     else changes[d.name] = d.kind === "url" ? v.replace(/\/+$/, "") : v;
   }
   if (Object.keys(errors).length) return { ok: false, errors };

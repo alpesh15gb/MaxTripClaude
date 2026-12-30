@@ -45,6 +45,7 @@ async function main() {
   console.log("Resetting data…");
   await db.funnelEvent.deleteMany();
   await db.funnelSession.deleteMany();
+  await db.gatewayRefund.deleteMany();
   await db.payment.deleteMany();
   await db.walletTxn.deleteMany();
   await db.booking.deleteMany();

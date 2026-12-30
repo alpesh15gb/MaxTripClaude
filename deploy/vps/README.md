@@ -98,6 +98,10 @@ the key, `/opt/maxtravel-v2/secrets/data-key`, and records stored earlier are en
   is public. It only cuts down the noise: the password and the phone code are what protect the panel.
   `admin-check` shows the address in use. To go back to `/admin`, delete the line and build again, or run
   `previous` straight after the build that moved it.
+- **PhonePe.** The easiest place for its keys is admin Settings > API keys, which needs no build. They can also
+  go in `extra.env`: `PAYMENT_MODE=phonepe`, `PHONEPE_ENV=production` (or `sandbox`), `PHONEPE_CLIENT_ID`,
+  `PHONEPE_CLIENT_VERSION`, `PHONEPE_CLIENT_SECRET`, `PHONEPE_WEBHOOK_USERNAME` and `PHONEPE_WEBHOOK_PASSWORD`.
+  Keep the Razorpay keys: refunds of payments taken with Razorpay still go through Razorpay.
 - **Which TripJack server, and Razorpay test or live.** The new app uses the same environment as the
   old keys. `check` shows what it found, for example "TripJack test server" or "Razorpay in test mode".
   If the old settings don't say which TripJack server, it uses the test server and tells you; add

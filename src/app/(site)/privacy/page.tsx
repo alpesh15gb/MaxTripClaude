@@ -1,3 +1,5 @@
+import { gatewayName } from "@/lib/payments/names";
+import { paymentMode } from "@/lib/payments/real-money";
 import { OFFER } from "@/lib/site/offer";
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site/seo";
@@ -10,6 +12,7 @@ import { analyticsId } from "@/lib/site/cookie-choice";
 export const metadata: Metadata = pageMetadata({ title: "Privacy policy", description: "How Max Travel collects, uses and protects your personal data, and the rights you have over it.", path: "/privacy" });
 
 export default async function PrivacyPage() {
+  const gateway = gatewayName(paymentMode());
   const s = await sellerDetails();
   const analytics = analyticsId() !== null;
   const idDays = retentionDays(s.settings[RETENTION_KEYS.travellerIds]);
@@ -37,7 +40,7 @@ export default async function PrivacyPage() {
               <li><strong>Booking details:</strong> what you booked, when and for how much, and the messages between you and our desk.</li>
               <li><strong>Enquiry details:</strong> {OFFER.visa ? "for tours and visas, your name, mobile number, email, trip plans, and for visas your nationality and whether you hold a passport" : "for tours, your name, mobile number, email and trip plans"}. We don&apos;t ask for documents on the website.</li>
               <li><strong>Company details:</strong> for business accounts, the company&apos;s name, GSTIN and address, and the names, work email addresses and phone numbers of the people who use the account.</li>
-              <li><strong>Payment details:</strong> Razorpay handles your card, UPI or bank details. We receive only the payment reference, the method type and whether it succeeded.</li>
+              <li><strong>Payment details:</strong> {gateway} handles your card, UPI or bank details. We receive only the payment reference, the method type and whether it succeeded.</li>
               {chat && <li><strong>Chat messages:</strong> what you write or attach in our website chat, the email address you give there, and the page you were on. The chat runs on our own server.</li>}
               <li><strong>Usage details:</strong> searches you run, pages you visit, your device and browser, and your network address, used to keep the site working and secure.</li>
             </ul>
@@ -65,7 +68,7 @@ export default async function PrivacyPage() {
               <ul>
                 <li>{OFFER.insurance ? "Airlines, hotels, cab operators and insurers" : "Airlines, hotels and cab operators"}, to provide what you booked.</li>
                 <li>Our technology and booking partners, which connect us to those providers.</li>
-                <li>Razorpay, to take payments and make refunds.</li>
+                <li>{gateway}, to take payments and make refunds.{gateway !== "Razorpay" && process.env.RAZORPAY_KEY_ID?.trim() ? " Razorpay handled some earlier payments and still makes their refunds." : ""}</li>
                 <li>Our email{process.env.SMS_PROVIDER || process.env.WHATSAPP_TOKEN ? ", SMS and WhatsApp" : ""} providers, to send you messages about your booking.</li>
                 {analytics && <li>Google Analytics, which receives information about how the site is used, only if you accept its cookies.</li>}
                 <li>Government and law enforcement bodies, when the law requires it.</li>

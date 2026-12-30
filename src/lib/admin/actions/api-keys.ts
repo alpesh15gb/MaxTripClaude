@@ -45,7 +45,7 @@ export async function saveApiKeysAction(_p: FormState, fd: FormData): Promise<Fo
     const after = settingsWith(changes);
     const mode = paymentModeOf(after);
     const problem = modeProblem(mode, after);
-    if (problem && mode !== "UNAVAILABLE") return { ok: false, message: `Not saved. ${problem} Fill in both sides and press Save once: live Razorpay keys with TripJack's live server addresses, or test payments with TripJack's test servers.` };
+    if (problem && mode !== "UNAVAILABLE") return { ok: false, message: `Not saved. ${problem} Fill in both sides and press Save once: live payment keys with TripJack's live server addresses, or test payments with TripJack's test servers.` };
     const detail = Object.entries(changes).map(([n, v]) => `${n} ${v === null ? "cleared (extra.env applies)" : "set"}`).join(", ");
     await saveKeys(changes, { actorId: actor.id, actorEmail: actor.email, action: "api-keys", detail });
     refreshAdmin("/admin/settings");
@@ -74,6 +74,22 @@ export async function testRazorpayAction(_p: FormState, _fd: FormData): Promise<
     return { ok: false, message: res.status === 401 ? "Razorpay refused the key id or key secret. Check both and save again." : `Razorpay answered with an error (HTTP ${res.status}).` };
   } catch (e) {
     return { ok: false, message: `Couldn't reach Razorpay: ${errMsg(e)}` };
+  }
+}
+
+export async function testPhonepeAction(_p: FormState, _fd: FormData): Promise<FormState> {
+  try {
+    const actor = await assertKeysAdmin();
+    const { checkPhonepeKeys, phonepeConfig } = await import("@/lib/payments/phonepe");
+    const c = phonepeConfig();
+    if (!c.env || !c.clientId || !c.clientVersion || !c.clientSecret) return { ok: false, message: "Save test or live, the client id, the client version and the client secret first." };
+    const failed = await checkPhonepeKeys().then(() => null, (e: Error) => e.message);
+    await db.adminAudit.create({ data: { actorId: actor.id, actorEmail: actor.email, action: "test-phonepe", detail: failed ? "failed" : "connected" } });
+    if (failed) return { ok: false, message: `${failed}. Check that the keys belong to ${c.env === "production" ? "live, not Test Mode" : "Test Mode"} and save again.` };
+    const hook = c.webhookUser && c.webhookPassword ? "" : " The webhook username and password aren't saved yet.";
+    return { ok: true, message: `PhonePe accepted the keys (${c.env === "production" ? "live" : "test"} mode).${hook}` };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
   }
 }
 

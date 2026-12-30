@@ -12,6 +12,7 @@ import { isReturnSeg, isUncertain, SupplierError } from "@/lib/providers/types";
 import { alertDesk } from "@/lib/alerts";
 import { activeRules, computeTotal, evaluatePromo, feeFor, markupFor, pickRule, type PricingContext } from "@/lib/pricing";
 import { gateway, gatewayFor, modeProblem, paidButNotReal, paymentMode, supplierIsLive, testPayment, type CallbackResult } from "@/lib/payments";
+import { phonepeResult } from "@/lib/payments/phonepe";
 import { currentVisitor } from "@/lib/search/limit";
 import { isEmailAddress } from "@/lib/email-address";
 import { completeJourney } from "@/lib/funnel";
@@ -851,7 +852,7 @@ export async function handlePaymentResult(r: CallbackResult): Promise<Settled> {
   if (CLOSED.includes(pay.status)) return done(pay.status);
   let status = r.status;
   // Never trust the browser redirect alone for real money: confirm with the gateway's own API.
-  // (Razorpay's adapter already read the order from Razorpay before returning SUCCESS.)
+  // (The Razorpay and PhonePe adapters already read the order from the gateway before returning SUCCESS.)
   if (pay.provider === "PAYGLOCAL" && status === "SUCCESS") {
     const s = await (gatewayFor(pay.provider) ?? gateway()).status({ gid: r.gid ?? pay.gid, merchantTxnId: pay.merchantTxnId, statusUrl: pay.statusUrl });
     status = s.status;
@@ -1295,7 +1296,7 @@ const OPEN_PAYMENT_DAYS = 5;
  */
 export async function recheckOpenPayments(now = Date.now()) {
   const list = await db.payment.findMany({
-    where: { status: { in: ["INITIATED", "SUPERSEDED", "FAILED"] }, provider: { in: ["RAZORPAY", "PAYGLOCAL"] }, gid: { not: null }, createdAt: { gt: new Date(now - OPEN_PAYMENT_DAYS * 86400_000), lt: new Date(now - 3 * 60_000) } },
+    where: { status: { in: ["INITIATED", "SUPERSEDED", "FAILED"] }, provider: { in: ["RAZORPAY", "PHONEPE", "PAYGLOCAL"] }, gid: { not: null }, createdAt: { gt: new Date(now - OPEN_PAYMENT_DAYS * 86400_000), lt: new Date(now - 3 * 60_000) } },
     include: { booking: { select: { ref: true } } },
     orderBy: { createdAt: "desc" },
     take: 500,
@@ -1333,6 +1334,18 @@ export async function recheckOpenPayments(now = Date.now()) {
     ], { everyMinutes: 180 });
   }
   return out;
+}
+
+/**
+ * Asks PhonePe about the payment a customer is waiting on. PhonePe's return link proves nothing and a UPI
+ * payment can take a minute, so the waiting page asks through here. At most every four seconds per payment.
+ */
+export async function checkWaitingPayment(bookingId: string, now = Date.now()) {
+  const p = await db.payment.findFirst({ where: { bookingId }, orderBy: { createdAt: "desc" } });
+  if (!p || p.provider !== "PHONEPE" || p.status !== "INITIATED" || (p.test ?? false) !== testPayment(p.provider)) return;
+  if (now - (lastAsked.get(p.id) ?? 0) < 4_000) return;
+  lastAsked.set(p.id, now);
+  await handlePaymentResult(await phonepeResult(p.merchantTxnId));
 }
 
 /* ---------------- Corporate approvals ---------------- */

@@ -1,3 +1,5 @@
+import { gatewayName } from "@/lib/payments/names";
+import { paymentMode } from "@/lib/payments/real-money";
 import Link from "next/link";
 import { AtSign, Briefcase, Clock, Headset, Lock, Mail, MapPin } from "lucide-react";
 import { Logo } from "@/components/logo";
@@ -116,7 +118,7 @@ export async function SiteFooter() {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-4">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-ink-600"><Lock className="h-3.5 w-3.5 text-emerald-600" aria-hidden />Secure payments by Razorpay</span>
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink-600"><Lock className="h-3.5 w-3.5 text-emerald-600" aria-hidden />Secure payments by {gatewayName(paymentMode())}</span>
             <Link href="/corporate" className="inline-flex items-center gap-1.5 font-semibold text-ink-600 hover:text-brand-700"><Briefcase className="h-3.5 w-3.5" aria-hidden />MaxTravel for Business</Link>
           </div>
         </div>

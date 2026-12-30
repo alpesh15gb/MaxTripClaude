@@ -2,7 +2,7 @@
 import { useActionState, useEffect } from "react";
 import { Alert, Badge, Checkbox, Field, Input } from "@/components/ui";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { saveApiKeysAction, testRazorpayAction, testTripjackAction } from "@/lib/admin/actions/api-keys";
+import { saveApiKeysAction, testPhonepeAction, testRazorpayAction, testTripjackAction } from "@/lib/admin/actions/api-keys";
 import type { FormState } from "@/lib/admin/actions/settings";
 import { KEY_DEFS, type KeyGroup } from "@/lib/api-keys/defs";
 import { toast } from "./client";
@@ -76,6 +76,14 @@ export function ApiKeysForm({ keys, canEdit, lockedReason, notice }: { keys: Key
       <form action={action} className="space-y-6" noValidate>
         {state?.message && !state.ok && <Alert tone="error">{state.message}</Alert>}
         <section className="space-y-3">
+          <p className="text-sm font-bold text-ink-800">Payments</p>
+          {group("payments")}
+        </section>
+        <section className="space-y-3">
+          <p className="text-sm font-bold text-ink-800">PhonePe</p>
+          {group("phonepe")}
+        </section>
+        <section className="space-y-3">
           <p className="text-sm font-bold text-ink-800">Razorpay</p>
           {group("razorpay")}
         </section>
@@ -88,7 +96,8 @@ export function ApiKeysForm({ keys, canEdit, lockedReason, notice }: { keys: Key
         </SubmitButton>
       </form>
       {canEdit && (
-        <div className="grid gap-4 border-t border-ink-100 pt-4 sm:grid-cols-2">
+        <div className="grid gap-4 border-t border-ink-100 pt-4 sm:grid-cols-3">
+          <TestButton action={testPhonepeAction} label="Test PhonePe connection" />
           <TestButton action={testRazorpayAction} label="Test Razorpay connection" />
           <TestButton action={testTripjackAction} label="Test TripJack connection" />
         </div>

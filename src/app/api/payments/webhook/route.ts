@@ -1,7 +1,7 @@
 // Server-to-server payment notifications.
 // Razorpay: JSON signed with X-Razorpay-Signature over the raw body (set the webhook secret in
 // RAZORPAY_WEBHOOK_SECRET and point the webhook at /api/payments/webhook, events payment.captured,
-// payment.failed and order.paid). PayGlocal: the same signed token as its browser callback.
+// payment.failed and order.paid). PhonePe has its own address, /api/webhooks/phonepe. PayGlocal: the same signed token as its browser callback.
 //
 // Answers: 200 when the event was handled, was handled before, or can never be accepted (bad
 // signature, unreadable, not our order), so the gateway stops sending it. 500 when a genuine event
@@ -9,13 +9,15 @@
 import { NextResponse } from "next/server";
 import { BodyTooLarge, readForm, readText } from "@/lib/http-body";
 import { gateway, RejectedCallback } from "@/lib/payments";
+import { razorpay } from "@/lib/payments/razorpay";
 import { BookingError, handlePaymentResult } from "@/lib/booking/service";
 
 const MAX_BODY = 512 * 1024;
 
 export async function POST(req: Request) {
   try {
-    const g = gateway();
+    // Razorpay keeps reporting on its own payments after the site has moved to another gateway.
+    const g = req.headers.has("x-razorpay-signature") ? razorpay : gateway();
     if (g.verifyWebhook) {
       const raw = await readText(req, MAX_BODY);
       const result = await g.verifyWebhook(raw, req.headers);

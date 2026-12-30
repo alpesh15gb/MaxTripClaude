@@ -1,10 +1,11 @@
 import "server-only";
 import type { Company, Payment } from "@prisma/client";
 import { db } from "@/lib/db";
-import { gateway, gatewayFor } from "@/lib/payments";
+import { gateway, gatewayFor, testPayment } from "@/lib/payments";
+import { readRefund, type RefundState } from "@/lib/payments/phonepe";
 import { alertDesk } from "@/lib/alerts";
 import { sendBookingNote } from "@/lib/email";
-import { money } from "@/lib/format";
+import { money, safeJson } from "@/lib/format";
 
 export interface RefundOutcome {
   /** Money the gateway, wallet or credit line accepted. */
@@ -143,6 +144,78 @@ export async function refundMismatch(paymentId: string) {
   const told = returnedPayment([{ status: err ? "CAPTURED_MISMATCH" : "REFUNDED", captured: amt, amount: p.amount }]);
   if (told) await sendBookingNote(p.bookingId, "About your payment", "Your payment couldn't be used", [told]).catch((e) => console.error("mismatch email failed", e));
   return !err;
+}
+
+/* ---------------- Refunds the gateway finishes later ---------------- */
+
+/**
+ * Records how a PhonePe refund ended. One that failed after PhonePe had accepted it puts the money back on
+ * the payment as still owed, exactly like a refund that was refused straight away, and tells the desk.
+ */
+export async function settleGatewayRefund(id: string, now: { state: RefundState; gatewayId?: string; reason?: string }) {
+  const r = await db.gatewayRefund.findUnique({ where: { id }, include: { payment: { include: { booking: true } } } });
+  if (!r || r.state !== "PENDING") return false;
+  // Our own refund call hasn't written its result yet; the next check picks this up.
+  if (r.payment.refundingAt) return false;
+  if (now.state === "PENDING") {
+    await db.gatewayRefund.updateMany({ where: { id, state: "PENDING" }, data: { checkedAt: new Date(), ...(now.gatewayId ? { gatewayId: now.gatewayId } : {}) } });
+    return false;
+  }
+  const row = { state: now.state, reason: now.reason ?? null, checkedAt: new Date(), ...(now.gatewayId ? { gatewayId: now.gatewayId } : {}) };
+  if (now.state === "COMPLETED") return (await db.gatewayRefund.updateMany({ where: { id, state: "PENDING" }, data: row })).count === 1;
+  const p = r.payment;
+  const err = `PhonePe accepted the refund but couldn't complete it${now.reason ? ` (${now.reason})` : ""}`;
+  const done = await db.$transaction(async (tx) => {
+    if (!(await tx.gatewayRefund.updateMany({ where: { id, state: "PENDING" }, data: row })).count) return false;
+    const w = await tx.payment.updateMany({
+      where: { id: p.id, status: p.status, refunded: p.refunded, refundingAt: null },
+      data: { refunded: round2(Math.max(0, p.refunded - r.amount)), refundError: stamp(r.amount, err), status: p.captured != null ? "CAPTURED_MISMATCH" : "SUCCESS" },
+    });
+    if (!w.count) throw new Moved(); // changed meanwhile: undone here, and tried again at the next check
+    if (p.captured != null) return true;
+    // "Mark refund done" goes by what a cancellation still owes, and by whether staff already ticked it off.
+    const b = await tx.booking.findUniqueOrThrow({ where: { id: p.bookingId }, select: { cancellation: true } });
+    const c = safeJson<{ state?: string; refunded?: number; refundFailed?: number } | null>(b.cancellation, null);
+    const cancellation = c?.state === "DONE" ? JSON.stringify({ ...c, refunded: round2(Math.max(0, (c.refunded ?? 0) - r.amount)), refundFailed: round2((c.refundFailed ?? 0) + r.amount) }) : undefined;
+    await tx.booking.update({ where: { id: p.bookingId }, data: { refundVerifiedAt: null, cancellation } });
+    return true;
+  }).catch((e) => {
+    if (e instanceof Moved) return false;
+    throw e;
+  });
+  if (!done) return false;
+  await alertDesk(`refund-late:${id}`, `Refund failed for ${p.booking.ref}`, [
+    `${money(r.amount)} for ${p.booking.ref} (${p.booking.title}) didn't reach the customer. ${err}.`,
+    "The customer may have been told it was on its way. Refund it from the PhonePe dashboard, then use Mark refund done on the booking.",
+    `Refund ${id}, payment ${p.merchantTxnId}`,
+  ]);
+  return true;
+}
+
+/** Background job: asks PhonePe about refunds it hasn't finished, newer ones more often. */
+export async function recheckGatewayRefunds(now = Date.now()) {
+  const list = await db.gatewayRefund.findMany({ where: { state: "PENDING" }, orderBy: [{ checkedAt: "asc" }], include: { payment: { include: { booking: { select: { ref: true } } } } }, take: 200 });
+  const out = { asked: 0, settled: 0 };
+  for (const r of list) {
+    const age = now - r.createdAt.getTime();
+    if (out.asked >= 40) break;
+    if (r.checkedAt && now - r.checkedAt.getTime() < Math.min(6 * 3600_000, Math.max(4 * 60_000, age / 4))) continue;
+    // One sent with test keys can't be looked up with live ones, or the other way round.
+    if ((r.payment.test ?? false) !== testPayment(r.payment.provider)) continue;
+    out.asked++;
+    try {
+      if (await settleGatewayRefund(r.id, await readRefund(r.id))) out.settled++;
+    } catch (e) {
+      console.warn(`[refunds] ${r.payment.booking.ref}: couldn't ask PhonePe about refund ${r.id}:`, (e as Error).message);
+    }
+    if (age > 7 * 86400_000) {
+      await alertDesk(`refund-slow:${r.id}`, `Refund for ${r.payment.booking.ref} is taking long`, [
+        `${money(r.amount)} for ${r.payment.booking.ref} was sent to PhonePe more than a week ago and isn't finished.`,
+        `Ask PhonePe about refund ${r.id}.`,
+      ], { everyMinutes: 24 * 60 });
+    }
+  }
+  return out;
 }
 
 /** What to tell the customer about their newest payment that arrived but couldn't be used, or null. */
