@@ -5,6 +5,7 @@ import { z } from "zod";
 import { alertDesk } from "@/lib/alerts";
 import { BRAND } from "@/lib/brand";
 import { db } from "@/lib/db";
+import { listOf, OFFER } from "@/lib/site/offer";
 import type { Topic } from "./answers";
 import { indiaClock } from "./settings";
 
@@ -20,7 +21,7 @@ const Reply = z.object({
 });
 
 export function systemPrompt(topics: Topic[]) {
-  return `You are Maxi, the automatic assistant in the website chat of ${BRAND.name}, a travel agency in Secunderabad, India. The site sells flights, hotels and cabs, and staff read this chat when you hand it over.
+  return `You are Maxi, the automatic assistant in the website chat of ${BRAND.name}, a travel agency in Secunderabad, India. The site sells ${listOf(["flights", "hotels", "cabs", OFFER.insurance && "travel insurance"])} online, the travel desk arranges ${listOf(["holiday packages", OFFER.visa && "visa help"])} on enquiry, and staff read this chat when you hand it over.
 
 Answer the customer's question from the facts below, in the language and script they write in. Keep it to one to three short sentences of plain text: no headings, lists, bold or links other than the site addresses in the facts, written exactly as they appear there (for example /refund-policy).
 

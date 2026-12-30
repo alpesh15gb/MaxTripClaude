@@ -1,5 +1,5 @@
 import { duplicateOf } from "@/lib/providers/types";
-import { dueRefunds } from "@/lib/booking/refunds";
+import { dueRefunds, unclearRefunds } from "@/lib/booking/refunds";
 import { requireAdmin } from "@/lib/auth";
 import { coverStatus } from "@/components/booking/price-breakdown";
 import Link from "next/link";
@@ -99,6 +99,8 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
 
   // Refunds nobody has approved yet.
   const due = dueRefunds(b.payments);
+  // Sent, but the gateway gave no clear answer: only staff can settle these.
+  const unclear = unclearRefunds(b.payments);
 
   // Status timeline
   const events: Ev[] = [{ at: b.createdAt, title: "Booking created", sub: `${b.channel === "CORPORATE" ? "Corporate" : "B2C"} · ${PRODUCT_SINGULAR[b.product]}`, tone: "brand", icon: <CircleDot className="h-3.5 w-3.5" /> }];
@@ -196,13 +198,13 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 <RefreshCw className="h-4 w-4" /> Retry supplier
               </ConfirmAction>
             )}
-            {(heldMismatch || due.length > 0 || (["FAILED", "CANCELLED"].includes(b.status) && b.payments.length > 0 && !refundVerified)) && (
+            {(heldMismatch || due.length > 0 || unclear.length > 0 || (["FAILED", "CANCELLED"].includes(b.status) && b.payments.length > 0 && !refundVerified)) && (
               <ConfirmAction
                 action={markRefundDoneAction}
                 fields={{ id: b.id }}
                 title="Mark the refund as done?"
                 body={
-                  (heldMismatch || due.length > 0) && !["FAILED", "CANCELLED"].includes(b.status)
+                  (heldMismatch || due.length > 0 || unclear.length > 0) && !["FAILED", "CANCELLED"].includes(b.status)
                     ? "Confirm you've already sent the refund shown on this page yourself, on the gateway dashboard. The booking itself stays as it is."
                     : "Confirm you've checked the refund reached the customer (gateway dashboard or wallet ledger). This adds a note to the booking and marks any held payment as refunded."
                 }

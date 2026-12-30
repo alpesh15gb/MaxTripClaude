@@ -57,7 +57,7 @@ sudo bash maxtravel-docker.sh clear-demo --delete   # lists it again, asks you t
 - **Goes:** all bookings, payments, customers, companies, their staff logins, saved travellers, visitor journeys,
   markup rules made for one company, and saved search prices. This is everything, not only the sample data, so
   read the list for real people first.
-- **Stays:** Settings and saved keys, your admin login, promo codes (use counts go back to 0), general markup
+- **Stays:** Settings and saved keys, your admin login, the hotel city list read from TripJack, promo codes (use counts go back to 0), general markup
   rules, the record of admin changes, and the invoice counter (numbers carry on from the last one used, so none
   is ever used twice).
 - **Your choice:** website chats and tour and visa enquiries are listed, and stay unless you add `--with-chats` or

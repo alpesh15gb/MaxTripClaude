@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, BedDouble, Car, ShieldCheck, Plane } from "lucide-react";
 import type { Itinerary } from "@/lib/booking/types";
 import { airportOf } from "@/lib/airports";
-import { AIRPORTS, CITIES, isDomestic, sellsCity } from "@/lib/providers/mock/data";
+import { AIRPORTS, CITIES, CITY_BY_CODE, isDomestic, sellsCity } from "@/lib/providers/mock/data";
 import { isReturnSeg } from "@/lib/providers/types";
 import { cabSearchUrl, flightSearchUrl, hotelSearchUrl, insuranceSearchUrl } from "@/lib/search-params";
 import { addDays, toDay } from "@/lib/format";
@@ -61,7 +61,9 @@ export function crossSellFor(it: Itinerary): Offer[] {
       tone: "bg-emerald-50 text-emerald-600",
     });
   } else if (it.kind === "HOTEL") {
-    const ap = airportForCity(it.hotel.city);
+    // The supplier may name the hotel's town or spell the city its own way, so go by the city that was searched.
+    const city = CITY_BY_CODE[it.search.city];
+    const ap = airportForCity(city?.name ?? it.hotel.city);
     if (ap) {
       out.push({
         href: cabSearchUrl({ tripType: "AIRPORT", from: `${ap.city} Airport (${ap.code})`, to: `${it.hotel.area}, ${it.hotel.city}`, date: it.search.checkIn, time: "12:00" }),
@@ -72,7 +74,7 @@ export function crossSellFor(it: Itinerary): Offer[] {
       });
       out.push({ href: `/flights?to=${ap.code}&date=${it.search.checkIn}`, icon: Plane, title: `Flights to ${it.hotel.city}`, body: "Compare fares across airlines.", tone: "bg-brand-50 text-brand-600" });
     }
-    const intl = CITIES.find((c) => c.name === it.hotel.city)?.country !== "India";
+    const intl = !!city && city.country !== "India";
     const guests = it.search.rooms.reduce((a, r) => a + r.adults, 0);
     if (OFFER.insurance) out.push({
       href: insuranceSearchUrl({ tripType: intl ? "INTERNATIONAL" : "DOMESTIC", destination: it.hotel.city, startDate: it.search.checkIn, endDate: it.search.checkOut, travellers: guests, ages: Array(Math.min(9, guests)).fill(30) }),

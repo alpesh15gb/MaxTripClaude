@@ -13,6 +13,7 @@ import { aboutSummary, contentRooms, hotelAbout, hotelPhotos, photoKey, plainTex
 import { hotelPenaltyAt } from "../penalties";
 import { SupplierError } from "../types";
 import { nightsBetween } from "@/lib/format";
+import { namesOfCity } from "@/lib/city-names";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -53,20 +54,10 @@ const S = (g.__tjHotel ??= makeState());
 
 /* ---------------- city -> TripJack region ids ---------------- */
 
-// Names TripJack may use for our cities (its city list uses its own spellings).
-const ALIASES: Record<string, string[]> = {
-  GOA: ["Goa", "North Goa", "South Goa", "Panaji", "Panjim", "Calangute", "Candolim", "Baga"],
-  DEL: ["New Delhi", "Delhi"],
-  BOM: ["Mumbai", "Bombay"],
-  BLR: ["Bengaluru", "Bangalore"],
-  COK: ["Kochi", "Cochin"],
-  MAA: ["Chennai", "Madras"],
-  CCU: ["Kolkata", "Calcutta"],
-  DPS: ["Bali", "Denpasar"],
-};
 const COUNTRY: Record<string, string[]> = { UAE: ["United Arab Emirates", "UAE"] };
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
-const cityNames = (code: string) => (ALIASES[code] ?? [CITY_BY_CODE[code]?.name ?? code]).map(norm);
+// TripJack's city list uses its own spellings.
+const cityNames = (code: string) => namesOfCity(code).map(norm);
 const countryNames = (country: string) => (COUNTRY[country] ?? [country]).map(norm);
 
 /** Optional fixed ids, e.g. TRIPJACK_HOTEL_REGION_IDS={"GOA":["123"],"DEL":["456"]}. */
@@ -199,7 +190,11 @@ async function savedOrScan(): Promise<Record<string, string[]>> {
 function allRegions(): Promise<Record<string, string[]>> {
   if (S.regions) return Promise.resolve(S.regions);
   return (S.regionScan ??= savedOrScan()
-    .then((r) => (S.regions = r))
+    .then((r) => {
+      // An empty answer isn't remembered, or no city would have hotels until the next restart.
+      if (Object.keys(r).length) S.regions = r;
+      return r;
+    })
     .finally(() => {
       S.regionScan = null;
       S.regionPaused = false;

@@ -329,5 +329,7 @@ describe("Claude", () => {
       { role: "user", content: "b" }, { role: "assistant", content: "c" }, { role: "user", content: "d" },
     ]);
     for (const t of await chatTopics()) expect(systemPrompt(await chatTopics())).toContain(t.text);
+    // Everything on sale, so it doesn't tell anyone that we don't do visas or insurance.
+    expect(systemPrompt([])).toContain("sells flights, hotels, cabs and travel insurance online, the travel desk arranges holiday packages and visa help on enquiry");
   });
 });

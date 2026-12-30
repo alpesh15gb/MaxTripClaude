@@ -267,6 +267,10 @@ async function holdMismatch(p: Payment & { booking: Booking }) {
 /** Refunds of a booking that wait for approval. One being sent, or without a clear answer, isn't offered again. */
 export const dueRefunds = <P extends Pick<Payment, "status" | "refundDue" | "refundingAt">>(payments: P[]) => payments.filter((p) => p.refundDue > 0 && !p.refundingAt && ["SUCCESS", "CAPTURED_MISMATCH"].includes(p.status));
 
+/** Refunds staff sent that got no clear answer. They stay locked until someone checks the gateway dashboard and marks them done. */
+export const unclearRefunds = <P extends Pick<Payment, "status" | "refundDue" | "refundingAt" | "refundError">>(payments: P[]) =>
+  payments.filter((p) => p.refundDue > 0 && !!p.refundingAt && !!p.refundError && ["SUCCESS", "CAPTURED_MISMATCH"].includes(p.status));
+
 /**
  * Staff approved a waiting refund: sends exactly the amount they saw, once. If the gateway refuses it, it
  * keeps waiting and can be sent again; without a clear answer it is locked until staff check the dashboard.
@@ -275,7 +279,7 @@ export async function sendDueRefund(paymentId: string, seen: number): Promise<{ 
   const p = await db.payment.findUnique({ where: { id: paymentId } });
   if (!p || !dueRefunds([p]).length || Math.abs(p.refundDue - seen) > 0.001) return { ok: false, error: "This refund has just changed or was already handled. Reload the page and look again." };
   const amt = p.refundDue;
-  const claimed = await db.payment.updateMany({ where: { id: p.id, status: p.status, refunded: p.refunded, refundDue: p.refundDue, refundingAt: null }, data: { refundingAt: new Date() } });
+  const claimed = await db.payment.updateMany({ where: { id: p.id, status: p.status, refunded: p.refunded, refundDue: p.refundDue, refundingAt: null }, data: { refundingAt: new Date(), refundError: null } });
   if (!claimed.count) return { ok: false, error: "Someone else has just handled this refund. Reload the page." };
   const r = await sendToGateway(p, amt);
   if (!r.ok) {

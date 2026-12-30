@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { fulfill, fullyPaid, markIssued, recheckSupplier, refundAndClose, renewForRetry } from "@/lib/booking/service";
 import { cancelBooking, cancellationOf, quoteCancellation } from "@/lib/booking/cancellation";
 import { takePromo } from "@/lib/booking/promos";
-import { dueRefunds, refundMoney, sendDueRefund } from "@/lib/booking/refunds";
+import { dueRefunds, refundMoney, sendDueRefund, unclearRefunds } from "@/lib/booking/refunds";
 import { money, round2 } from "@/lib/format";
 import { fmtDateTime } from "@/lib/format";
 import { emailEnabled, mailHealth, sendBookingConfirmation, sendBookingNote } from "@/lib/email";
@@ -118,7 +118,8 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
     const closed = ["FAILED", "CANCELLED"].includes(b.status);
     const unmatched = b.payments.filter((p) => p.status === "CAPTURED_MISMATCH");
     // Part of a booking that otherwise stands, such as insurance that couldn't be issued.
-    const parts = closed ? [] : dueRefunds(b.payments.filter((p) => p.status === "SUCCESS"));
+    const own = b.payments.filter((p) => p.status === "SUCCESS");
+    const parts = closed ? [] : [...dueRefunds(own), ...unclearRefunds(own)];
     if (!closed && !unmatched.length && !parts.length) return { ok: false, message: "Only failed or cancelled bookings have refunds to verify." };
     // Company wallet and credit money is ours to give back: send it, instead of only noting that it was.
     const owed = b.payments.filter((p) => p.status === "SUCCESS" && COMPANY.includes(p.provider) && (b.status === "FAILED" || p.refundError));
@@ -134,7 +135,7 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
     if (!closed) {
       await db.$transaction([
         ...returned,
-        ...parts.map((p) => db.payment.updateMany({ where: { id: p.id, status: "SUCCESS", refunded: p.refunded, refundDue: p.refundDue }, data: { refunded: round2(p.refunded + p.refundDue), refundDue: 0, refundError: null } })),
+        ...parts.map((p) => db.payment.updateMany({ where: { id: p.id, status: "SUCCESS", refunded: p.refunded, refundDue: p.refundDue, refundingAt: p.refundingAt }, data: { refunded: round2(p.refunded + p.refundDue), refundDue: 0, refundError: null, refundingAt: null } })),
       ]);
       refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
       const amount = unmatched.reduce((a, p) => a + (p.captured ?? p.amount), 0) + parts.reduce((a, p) => a + p.refundDue, 0);
@@ -199,7 +200,9 @@ const COMPANY = ["WALLET", "CREDIT"];
  * refund that didn't go through for a cancelled one (the rest is what the supplier kept).
  */
 function outstanding(b: Booking & { payments: Payment[] }) {
-  let left = b.status === "FAILED" ? Infinity : (cancellationOf(b)?.refundFailed ?? 0);
+  // What already waited before the cancellation (such as insurance that couldn't be issued) goes back with it.
+  const waiting = round2(b.payments.filter((p) => p.status === "SUCCESS").reduce((a, p) => a + p.refundDue, 0));
+  let left = b.status === "FAILED" ? Infinity : Math.max(cancellationOf(b)?.refundFailed ?? 0, waiting);
   const out: { p: Payment; amount: number }[] = [];
   for (const p of b.payments) {
     if (p.status !== "SUCCESS" || COMPANY.includes(p.provider)) continue;
