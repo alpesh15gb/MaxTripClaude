@@ -13,6 +13,7 @@ import { bookingWhere } from "@/lib/admin/queries";
 import { createSession } from "@/lib/auth";
 import { cancellationOf, progressCancellations } from "@/lib/booking/cancellation";
 import { refundPart, createFlightDraft, handlePaymentResult, saveDetails, startCheckout } from "@/lib/booking/service";
+import { sendDueRefund } from "@/lib/booking/refunds";
 import { db } from "@/lib/db";
 import { addDays, toDay } from "@/lib/format";
 import { mockGateway } from "@/lib/payments/mock";
@@ -65,6 +66,13 @@ describe("refunds wait for approval", () => {
     return payOf(p.bookingId);
   }
 
+  it.each(["", "abc", "NaN", "699"])("doesn't send when the amount seen is %j", async (amount) => {
+    const p = await cancelled();
+    expect((await sendRefundAction(null, fd({ paymentId: p.id, amount })))?.ok).toBe(false);
+    expect((await sendDueRefund(p.id, Number(amount || NaN))).ok).toBe(false);
+    expect(refund).not.toHaveBeenCalled();
+    expect(await payOf(p.bookingId)).toMatchObject({ refunded: 0, refundDue: 700, refundingAt: null });
+  });
   it("holds a cancellation refund until it is sent, and sends it once", async () => {
     const p = await cancelled();
     expect(refund).not.toHaveBeenCalled();

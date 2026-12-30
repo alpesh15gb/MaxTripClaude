@@ -7,8 +7,8 @@ import { BRAND } from "@/lib/brand";
 import { db } from "@/lib/db";
 import { appUrl, emailEnabled, mailLayout, sendMail } from "@/lib/email";
 import { getSettings } from "@/lib/pricing";
-import { allow } from "@/lib/rate-limit";
-import { aiAnswer, pruneAiCounts } from "./ai";
+import { allow, allowAddress } from "@/lib/rate-limit";
+import { aiAnswer, aiReady, pruneAiCounts } from "./ai";
 import { chatTopics, preparedAnswer, wantsPerson } from "./answers";
 import { pushToStaff } from "./push";
 import { chatSettings, clockText, staffHours, type ChatSettings } from "./settings";
@@ -20,6 +20,7 @@ import { chatSettings, clockText, staffHours, type ChatSettings } from "./settin
 export const MAX_TEXT = 1000;
 /** A person's turn ends after this long without a word from staff: the next message counts as a new request. */
 const STAFF_GONE_MS = 30 * 60_000;
+const DAY = 24 * 3600_000;
 
 export const currentChatSettings = async () => chatSettings(await getSettings());
 
@@ -174,8 +175,9 @@ export async function customerSays(chat: ChatConversation, raw: unknown, v: Visi
   const topics = await chatTopics();
   const s = await currentChatSettings();
   const turns = (await db.chatMessage.findMany({ where: { conversationId: c.id, id: { lte: mine.id }, sender: { in: ["CUSTOMER", "BOT", "STAFF"] } }, orderBy: { id: "desc" }, take: 20 })).reverse();
-  // One chat can't use up the day's answers.
-  const ai = allow(`chat-ai:${c.id}`, 40, 24 * 3600_000) ? await aiAnswer(turns, topics, s.aiPerDay) : null;
+  // Neither one chat nor one address (a third of the allowance, as many phones can share an address) can use up the day's answers.
+  const mayAsk = aiReady() && allow(`chat-ai:${c.id}`, 40, DAY) && (await allowAddress("chat-ai-from", Math.ceil(s.aiPerDay / 3), DAY));
+  const ai = mayAsk ? await aiAnswer(turns, topics, s.aiPerDay) : null;
   // The same prepared answer twice in a row means it didn't help.
   const last = turns.findLast((t) => t.sender !== "CUSTOMER");
   const again = last?.sender === "BOT" ? last.text : null;

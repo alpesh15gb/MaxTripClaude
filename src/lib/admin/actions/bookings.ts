@@ -166,9 +166,11 @@ export async function sendRefundAction(_p: R, fd: FormData): Promise<R> {
     const admin = await assertAdmin();
     const pay = await db.payment.findUnique({ where: { id: String(fd.get("paymentId")) }, include: { booking: { select: { id: true, ref: true, title: true } } } });
     if (!pay) return { ok: false, message: "Payment not found." };
-    const r = await sendDueRefund(pay.id, Number(fd.get("amount")));
+    const seen = Number(fd.get("amount") || NaN);
+    if (!Number.isFinite(seen)) return { ok: false, message: "The refund amount is missing. Reload the page and look again." };
+    const r = await sendDueRefund(pay.id, seen);
     const b = pay.booking;
-    await db.adminAudit.create({ data: { actorId: admin.id, actorEmail: admin.email, action: "refund", detail: `${b.ref}: refund of ${money(Number(fd.get("amount")))} ${r.ok ? "sent" : "not sent"} (${pay.merchantTxnId})` } }).catch(() => {});
+    await db.adminAudit.create({ data: { actorId: admin.id, actorEmail: admin.email, action: "refund", detail: `${b.ref}: refund of ${money(seen)} ${r.ok ? "sent" : "not sent"} (${pay.merchantTxnId})` } }).catch(() => {});
     refreshAdmin(`/admin/bookings/${b.id}`, "/admin/bookings", "/admin");
     if (!r.ok) return { ok: false, message: r.error };
     return { ok: true, message: `Refund of ${money(r.amount)} for ${b.ref} sent. ${await tellRefunded(b.id, b.title, r.amount)}` };

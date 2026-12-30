@@ -324,6 +324,19 @@ describe("Claude", () => {
     expect(await aiAnswer(turns, topics, 1)).toBeNull();
     expect(asked).toHaveLength(1);
   });
+  it("one address can't use up the day's answers with new chats", async () => {
+    await set(CHAT_KEYS.aiPerDay, "6");
+    reply = answer({ reply: "From Claude", hand_over: false });
+    const answers: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      jar.clear(); // a new chat each time
+      answers.push((await texts(await say({ do: "say", text: "How do I cancel?" }))).at(-1)!);
+    }
+    await db.setting.deleteMany({ where: { key: CHAT_KEYS.aiPerDay } });
+    expect(asked).toHaveLength(2); // a third of 6
+    expect(answers.slice(0, 2)).toEqual(["assistant: From Claude", "assistant: From Claude"]);
+    expect(answers[2]).toMatch(/^assistant: Call/); // still answered, from the prepared ones
+  });
   it("gets the conversation from the customer's first message, without notes", async () => {
     expect(toMessages([{ sender: "BOT", text: "a" }, { sender: "NOTE", text: "n" }, { sender: "CUSTOMER", text: "b" }, { sender: "PRIVATE", text: "p" }, { sender: "STAFF", text: "c" }, { sender: "CUSTOMER", text: "d" }])).toEqual([
       { role: "user", content: "b" }, { role: "assistant", content: "c" }, { role: "user", content: "d" },
