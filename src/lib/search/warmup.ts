@@ -58,9 +58,13 @@ export function startWarmup() {
   if (g.__mtWarmup) return;
   g.__mtWarmup = true;
 
-  setTimeout(() => {
-    warmHotelStatic(CITIES.filter((c) => c.popular && sellsCity(c.code)).map((c) => c.code)).catch((e) => console.warn("[warmup] hotels:", (e as Error).message));
-  }, 5000);
+  // Tried again later when TripJack was down, so hotels come back without waiting for a shopper's search.
+  const cities = CITIES.filter((c) => c.popular && sellsCity(c.code)).map((c) => c.code);
+  const hotels = async () => {
+    const ready = await warmHotelStatic(cities).catch((e) => (console.warn("[warmup] hotels:", (e as Error).message), 0));
+    if (!ready) setTimeout(hotels, 15 * 60_000).unref?.();
+  };
+  setTimeout(hotels, 5000);
 
   if (!backgroundOn()) return;
   const every = Math.max(10, Number(process.env.SEARCH_WARM_EVERY_MIN) || 30) * 60_000;

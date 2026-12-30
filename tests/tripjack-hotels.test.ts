@@ -199,11 +199,11 @@ describe("TripJack's city list", () => {
       const r = fakeTripJack(url, init);
       return url.includes("cursor=p2") && times-- > 0 ? tooMany() : r;
     }));
-  const load = async (refused: number[]) => {
+  const load = async (retry: number[]) => {
     vi.resetModules();
     delete (globalThis as { __tjHotel?: unknown }).__tjHotel;
     const m = await import("@/lib/providers/tripjack/hotels");
-    Object.assign(m.pace, { gap: 1, refused });
+    Object.assign(m.pace, { gap: 1, retry });
     return m;
   };
 
@@ -212,6 +212,18 @@ describe("TripJack's city list", () => {
     const { tripjackHotels } = await load([1, 1, 1]);
     expect(await tripjackHotels.search(q)).toHaveLength(2);
     expect(cursors()).toEqual([null, "p2", "p2", "p2"]);
+  });
+
+  it("waits and goes on when TripJack's server fails, with a smaller page if it keeps failing", async () => {
+    let bad = 3;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      const r = fakeTripJack(url, init);
+      return url.includes("cursor=p2") && bad-- > 0 ? new Response("<html>Service Unavailable</html>", { status: bad ? 503 : 502 }) : r;
+    }));
+    const { tripjackHotels, warmHotelStatic } = await load([1, 1, 1]);
+    expect(await warmHotelStatic(["GOA"])).toBe(1);
+    expect(calls.filter((c) => c.url.includes(LIST)).map((c) => new URL(c.url).searchParams.get("limit"))).toEqual(["2000", "2000", "2000", "500", "500"]);
+    expect(await tripjackHotels.search(q)).toHaveLength(2);
   });
 
   it("goes on from the saved page after a restart, and keeps the finished list for the next one", async () => {
