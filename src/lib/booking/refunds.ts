@@ -273,7 +273,7 @@ export const dueRefunds = <P extends Pick<Payment, "status" | "refundDue" | "ref
  */
 export async function sendDueRefund(paymentId: string, seen: number): Promise<{ ok: true; amount: number } | { ok: false; error: string }> {
   const p = await db.payment.findUnique({ where: { id: paymentId } });
-  if (!p || !dueRefunds([p]).length || Math.abs(p.refundDue - seen) > 0.001) return { ok: false, error: "This refund has just changed or was already handled. Reload the page and look again." };
+  if (!p || !dueRefunds([p]).length || !(Math.abs(p.refundDue - seen) <= 0.001)) return { ok: false, error: "This refund has just changed or was already handled. Reload the page and look again." };
   const amt = p.refundDue;
   const claimed = await db.payment.updateMany({ where: { id: p.id, status: p.status, refunded: p.refunded, refundDue: p.refundDue, refundingAt: null }, data: { refundingAt: new Date() } });
   if (!claimed.count) return { ok: false, error: "Someone else has just handled this refund. Reload the page." };
