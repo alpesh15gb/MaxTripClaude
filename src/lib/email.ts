@@ -14,8 +14,22 @@ export const emailEnabled = () => !!process.env.SMTP_URL;
 let transport: Transporter | null = null;
 function mailer() {
   if (!emailEnabled()) return null;
-  transport ??= nodemailer.createTransport({ url: withTls(process.env.SMTP_URL!), ...PATIENCE });
+  transport ??= nodemailer.createTransport({ url: withTls(process.env.SMTP_URL!), name: greetingName(), ...PATIENCE });
   return transport;
+}
+
+/**
+ * The name we greet the mail server with (EHLO): the site's own domain. Without it nodemailer uses the machine's
+ * name, and in a container that has no domain, so it says "[127.0.0.1]". Google's relay can answer that with
+ * "421-4.7.0 Try again later, closing connection. (EHLO)". Undefined (nodemailer's default) when there's no domain.
+ */
+export function greetingName() {
+  try {
+    const host = new URL(appUrl()).hostname;
+    return /\.[a-z][a-z0-9-]*$/i.test(host) ? host : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** People wait on some of these emails (the page after paying is one), so a mail server that hangs is given up on. */

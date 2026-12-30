@@ -191,7 +191,9 @@ def mail_settings(app_env):
     except ValueError: return {}
     if u.scheme not in ("smtp", "smtps") or not host: return {}
     direct_tls = u.scheme == "smtps"
-    out = {"SMTP_ADDRESS": host, "SMTP_PORT": str(port or (465 if direct_tls else 587)), "SMTP_DOMAIN": host,
+    # SMTP_DOMAIN is the name Chatwoot greets the mail server with. It should be our own domain, not the mail server's.
+    ours = urllib.parse.urlparse(str(site.get("APP_URL") or "")).hostname or host
+    out = {"SMTP_ADDRESS": host, "SMTP_PORT": str(port or (465 if direct_tls else 587)), "SMTP_DOMAIN": ours,
            "SMTP_ENABLE_STARTTLS_AUTO": "false" if direct_tls else "true", "SMTP_OPENSSL_VERIFY_MODE": "peer"}
     if direct_tls: out["SMTP_TLS"] = "true"
     if u.username:
