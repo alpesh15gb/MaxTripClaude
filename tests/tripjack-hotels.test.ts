@@ -92,7 +92,9 @@ describe("TripJack hotels (API v3)", () => {
   it("searches by TripJack region, prices rooms, reviews and books on the v3 hosts with the one TripJack key", async () => {
     const { mkdir } = await import("node:fs/promises");
     await mkdir(process.env.TMPDIR!, { recursive: true });
-    const { tripjackHotels } = await import("@/lib/providers/tripjack/hotels");
+    const { tripjackHotels, warmHotelStatic, pace } = await import("@/lib/providers/tripjack/hotels");
+    pace.gap = 1;
+    await warmHotelStatic(["GOA"]); // reads the whole city list, as at start-up
 
     const list = await tripjackHotels.search(q);
     expect(list.map((h) => h.id)).toEqual(["5003", "5001"]); // sold-out hotel dropped, cheapest first
@@ -224,15 +226,21 @@ describe("TripJack's city list", () => {
     expect(cursors()).toEqual([]);
   });
 
-  it("tells shoppers to come back while TripJack makes us wait", async () => {
+  it("searches a city that has turned up already, and asks shoppers of the others to come back", async () => {
     refusing(1);
     const { tripjackHotels, warmHotelStatic } = await load([2500]);
     const warm = warmHotelStatic(["GOA"]);
     await vi.waitFor(() => expect(cursors()).toEqual([null, "p2"]));
     await new Promise((r) => setTimeout(r, 200));
-    await expect(tripjackHotels.search(q)).rejects.toMatchObject({ code: "WARMING" });
-    await warm;
+    const mapped = () => calls.filter((c) => c.url.includes("fetch-hotel-mapping")).map((c) => c.body!.regionIds);
+    // Goa is on the first page, Bengaluru only on the refused one.
     expect(await tripjackHotels.search(q)).toHaveLength(2);
+    expect(mapped()).toEqual([["111"]]);
+    await expect(tripjackHotels.search({ ...q, city: "BLR" })).rejects.toMatchObject({ code: "WARMING" });
+    await warm;
+    // Once the list is complete, every region of the city is used.
+    expect(mapped().at(-1)).toEqual(["111", "112"]);
+    expect(await tripjackHotels.search({ ...q, city: "BLR" })).toHaveLength(2);
   });
 });
 

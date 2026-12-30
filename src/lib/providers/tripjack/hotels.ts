@@ -45,6 +45,8 @@ function makeState() {
     regionScan: null as Promise<Record<string, string[]>> | null,
     /** TripJack said "too many requests" and the scan is waiting before it goes on. */
     regionPaused: false,
+    /** Cities found so far while the list is still being read. */
+    regionsSoFar: null as Record<string, string[]> | null,
   };
 }
 const S = (g.__tjHotel ??= makeState());
@@ -118,6 +120,7 @@ async function scanRegions(): Promise<Record<string, string[]>> {
   const want = CITIES.map((c) => ({ code: c.code, names: new Set(cityNames(c.code)), countries: new Set(countryNames(c.country)) }));
   const started = Date.now();
   let refusals = 0;
+  S.regionsSoFar = p.regions;
   while (!p.done) {
     let res: { hotelCityRegionIds?: unknown[]; hasMore?: boolean; nextCursor?: unknown };
     try {
@@ -136,6 +139,7 @@ async function scanRegions(): Promise<Record<string, string[]>> {
       if (resumed && e instanceof SupplierError && e.httpStatus && e.httpStatus < 500) {
         resumed = false;
         p = fresh();
+        S.regionsSoFar = p.regions;
         await sleep(pace.gap);
         continue;
       }
@@ -161,7 +165,10 @@ async function scanRegions(): Promise<Record<string, string[]>> {
       break;
     }
     p.cursor = next;
-    if (p.pages % 10 === 0) await saveRegionProgress(host, p);
+    if (p.pages % 10 === 0) {
+      console.info("[tripjack-hotel] city list:", p.pages, "pages read so far; cities found:", Object.keys(p.regions).sort().join(" ") || "none");
+      await saveRegionProgress(host, p);
+    }
     await sleep(pace.gap);
   }
   console.warn("[tripjack-hotel] city list read:", p.pages, "pages in", Math.round((Date.now() - started) / 1000), "s; cities matched:", Object.keys(p.regions).sort().join(" ") || "none");
@@ -193,29 +200,34 @@ function allRegions(): Promise<Record<string, string[]>> {
     .finally(() => {
       S.regionScan = null;
       S.regionPaused = false;
+      S.regionsSoFar = null;
     }));
 }
 
-async function regionIds(code: string): Promise<string[]> {
+/** partial: the list is still being read, so the city may have more regions than these. */
+async function regionIds(code: string): Promise<{ ids: string[]; partial?: boolean }> {
   const fixed = configuredRegions()[code];
-  if (fixed?.length) return fixed;
-  // The first search reads TripJack's city list. Don't hold the page longer than ~25s for it, and
-  // hardly at all while TripJack has asked us to wait.
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const ready = await Promise.race([
-    allRegions(),
-    new Promise<null>((r) => {
-      timer = setTimeout(() => r(null), S.regionPaused ? 1000 : 25000);
-    }),
-  ]).finally(() => clearTimeout(timer));
-  if (!ready) throw new SupplierError("Hotel search is getting ready. Please try again in a few minutes.", "WARMING");
-  return ready[code] ?? [];
+  if (fixed?.length) return { ids: fixed };
+  if (S.regions) return { ids: S.regions[code] ?? [] };
+  // The first search reads TripJack's city list. A city that has turned up already can be searched at
+  // once. For the others, don't hold the page longer than ~25s, and hardly at all while TripJack has
+  // asked us to wait.
+  const scan = allRegions();
+  scan.catch(() => {}); // it may fail after this search has its answer
+  const until = Date.now() + (S.regionPaused ? 1000 : 25000);
+  do {
+    const soFar = S.regionsSoFar?.[code];
+    if (soFar?.length) return { ids: [...soFar], partial: true };
+    const all = await Promise.race([scan, sleep(250).then(() => null)]);
+    if (all) return { ids: all[code] ?? [] };
+  } while (Date.now() < until);
+  throw new SupplierError("Hotel search is getting ready. Please try again in a few minutes.", "WARMING");
 }
 
 async function hotelIdsFor(code: string): Promise<string[]> {
   const cached = S.hids.get(code);
   if (cached) return cached;
-  const regions = await regionIds(code);
+  const { ids: regions, partial } = await regionIds(code);
   if (!regions.length) return [];
   const read = () => tjh<{ hotels?: unknown[] }>("hms", "/hms/v3/content/fetch-hotel-mapping", { regionIds: regions.slice(0, 20), page: 0, size: 100 }, { timeoutMs: 20000 });
   const res = await read().catch(async (e) => {
@@ -224,7 +236,7 @@ async function hotelIdsFor(code: string): Promise<string[]> {
     return read();
   });
   const ids = [...new Set(arr(res.hotels).map((h) => String(obj(h).tjHotelId ?? "")).filter((s) => /^\d{1,30}$/.test(s)))].slice(0, 100);
-  if (ids.length) S.hids.set(code, ids);
+  if (ids.length && !partial) S.hids.set(code, ids);
   return ids;
 }
 
