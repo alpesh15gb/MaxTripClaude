@@ -1,19 +1,46 @@
 "use client";
-import { useActionState, useEffect, useId, useState } from "react";
+import { startTransition, useActionState, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { Calculator, CheckCircle2, Info } from "lucide-react";
-import { Alert, Field, Input, Select } from "@/components/ui";
-import { SubmitButton } from "@/components/ui/submit-button";
+import { Alert, Button, Field, Input, Select, Spinner } from "@/components/ui";
 import { cn } from "@/lib/format";
 import { useAirports } from "@/components/search/use-airports";
 import { AIRLINES, CITIES } from "@/lib/providers/mock/data";
-import { CABINS, FEE_KEYS, PRODUCT_LABEL } from "@/lib/admin/constants";
+import { CABINS, FEE_KEYS, PRODUCTS, PRODUCT_LABEL, PRODUCT_SINGULAR } from "@/lib/admin/constants";
 import { saveFeesAction, saveRuleAction, testPriceAction, type FormState, type TestResult } from "@/lib/admin/actions/markups";
 import { useAdminHref } from "./admin-path";
 import { toast } from "./client";
+import { SaveBar } from "./sections";
+import { ProductIcon } from "./ui";
 
 const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
-const inr2 = (n: number) => "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const SAMPLE: Record<string, number> = { FLIGHT: 6500, HOTEL: 9000, CAB: 1800, INSURANCE: 900 };
+const num = (v: string) => Number(v.replace(/[,₹%\s]/g, "")) || 0;
+
+/** Runs a form's action without React clearing the fields afterwards, which would lose what was typed or picked. */
+const submitWith = (action: (fd: FormData) => void) => (e: FormEvent<HTMLFormElement>) => {
+  e.preventDefault();
+  const fd = new FormData(e.currentTarget);
+  startTransition(() => action(fd));
+};
+
+function Affix({ before, after, children }: { before?: string; after?: string; children: ReactNode }) {
+  return (
+    <div className="relative">
+      {before && <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-ink-500">{before}</span>}
+      {children}
+      {after && <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm text-ink-500">{after}</span>}
+    </div>
+  );
+}
+
+function Line({ label, value, strong, className }: { label: ReactNode; value: string; strong?: boolean; className?: string }) {
+  return (
+    <div className={cn("flex items-baseline justify-between gap-3", className)}>
+      <dt className={strong ? "font-bold text-ink-900" : "text-ink-600"}>{label}</dt>
+      <dd className={cn("tabular", strong && "text-base font-extrabold text-ink-900")}>{value}</dd>
+    </div>
+  );
+}
 
 function Segmented<T extends string>({ name, value, options, onChange }: { name: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   return (
@@ -67,7 +94,7 @@ export interface RuleInitial {
   id?: string;
   name: string;
   product: string;
-  channel: string;
+  channel: "ALL" | "B2C" | "CORPORATE";
   companyId: string;
   airline: string;
   origin: string;
@@ -84,58 +111,77 @@ export interface RuleInitial {
   active: boolean;
 }
 
+/** A name for a rule nobody named: "Hotels in Goa, 4★ and above". */
+function suggestName(v: RuleInitial, company?: string) {
+  const parts = [
+    v.product === "FLIGHT" && v.domestic !== "ANY" ? (v.domestic === "DOMESTIC" ? "Domestic flights" : "International flights") : PRODUCT_LABEL[v.product],
+    v.product === "FLIGHT" && v.airline ? AIRLINES.find((a) => a.code === v.airline)?.name : "",
+    v.product === "FLIGHT" && (v.origin || v.destination) ? `${v.origin || "any"} to ${v.destination || "any"}` : "",
+    v.product === "FLIGHT" && v.cabin ? CABINS.find((c) => c.value === v.cabin)?.label : "",
+    (v.product === "HOTEL" || v.product === "CAB") && v.city ? CITIES.find((c) => c.code === v.city)?.name : "",
+    v.product === "HOTEL" && v.minStars ? (v.minStars === "5" ? "5★" : `${v.minStars}★ and above`) : "",
+    company ?? (v.channel === "B2C" ? "customers" : v.channel === "CORPORATE" ? "companies" : ""),
+  ].filter(Boolean);
+  return parts.join(", ").slice(0, 80);
+}
+
+function Step({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
+      <h2 className="text-[15px] font-bold text-ink-900">{title}</h2>
+      {sub && <p className="mt-0.5 text-xs text-ink-500">{sub}</p>}
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
+
 export function RuleForm({ initial, companies }: { initial: RuleInitial; companies: { id: string; name: string }[] }) {
-  const [state, action] = useActionState<FormState, FormData>(saveRuleAction, null);
+  const [state, action, saving] = useActionState<FormState, FormData>(saveRuleAction, null);
   const adminHref = useAdminHref();
   const [v, setV] = useState(initial);
+  const [sample, setSample] = useState("");
   const set = <K extends keyof RuleInitial>(k: K, val: RuleInitial[K]) => setV((x) => ({ ...x, [k]: val }));
   const err = (k: string) => state?.errors?.[k];
-  const value = Number(v.value) || 0;
-  const sample = v.product === "FLIGHT" ? 6500 : v.product === "HOTEL" ? 9000 : v.product === "CAB" ? 1800 : 900;
-  let m = v.markupType === "FLAT" ? value : (sample * value) / 100;
-  if (v.minAmount) m = Math.max(m, Number(v.minAmount));
-  if (v.maxAmount) m = Math.min(m, Number(v.maxAmount));
-  const scope = [
-    v.companyId ? companies.find((c) => c.id === v.companyId)?.name : v.channel === "ALL" ? "everyone" : v.channel === "B2C" ? "B2C customers" : "corporate customers",
-    v.product === "FLIGHT" && v.airline ? AIRLINES.find((a) => a.code === v.airline)?.name : null,
-    v.product === "FLIGHT" && (v.origin || v.destination) ? `${v.origin || "any"} → ${v.destination || "any"}` : null,
-    v.product === "FLIGHT" && v.cabin ? CABINS.find((c) => c.value === v.cabin)?.label : null,
-    v.product === "FLIGHT" && v.domestic !== "ANY" ? v.domestic.toLowerCase() : null,
-    v.product !== "FLIGHT" && v.city ? CITIES.find((c) => c.code === v.city)?.name ?? v.city : null,
-    v.product === "HOTEL" && v.minStars ? `${v.minStars}★ and above` : null,
-  ].filter(Boolean);
+  const company = v.channel === "CORPORATE" ? companies.find((c) => c.id === v.companyId)?.name : undefined;
+  const name = suggestName(v, company);
+  const net = sample.trim() ? num(sample) : SAMPLE[v.product];
+  let m = v.markupType === "FLAT" ? num(v.value) : (net * num(v.value)) / 100;
+  if (v.minAmount) m = Math.max(m, num(v.minAmount));
+  if (v.maxAmount) m = Math.min(m, num(v.maxAmount));
+  m = Math.round(m);
 
   return (
-    <form action={action} className="grid gap-6 xl:grid-cols-[1fr_360px]" noValidate>
+    <form onSubmit={submitWith(action)} className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]" noValidate>
       {initial.id && <input type="hidden" name="id" value={initial.id} />}
       <div className="space-y-5">
         {state?.message && !state.ok && <Alert tone="error">{state.message}</Alert>}
-        <section className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
-          <h2 className="mb-4 text-[15px] font-bold text-ink-900">Rule</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Name" error={err("name")} className="sm:col-span-2">
-              <Input name="name" value={v.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Goa hotels peak season" aria-invalid={!!err("name")} />
-            </Field>
-            <Field label="Product">
-              <Select name="product" value={v.product} onChange={(e) => set("product", e.target.value)}>
-                {Object.entries(PRODUCT_LABEL).map(([k, l]) => (
-                  <option key={k} value={k}>
-                    {l}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Channel" hint={v.companyId ? "Company rules apply to corporate bookings" : undefined}>
-              <Select name="channel" value={v.companyId ? "CORPORATE" : v.channel} disabled={!!v.companyId} onChange={(e) => set("channel", e.target.value)}>
-                <option value="ALL">All channels</option>
-                <option value="B2C">B2C only</option>
-                <option value="CORPORATE">Corporate only</option>
-              </Select>
-              {v.companyId && <input type="hidden" name="channel" value="CORPORATE" />}
-            </Field>
-            <Field label="Company" className="sm:col-span-2" hint="Pick a company to give it its own negotiated margin.">
+
+        <Step title="What is it for?">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="radiogroup" aria-label="Product">
+            {PRODUCTS.map((p) => (
+              <label key={p} className={cn("flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 text-sm font-semibold transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500", v.product === p ? "border-brand-500 bg-brand-50/50 text-ink-900 ring-1 ring-brand-500" : "border-ink-200 text-ink-600 hover:border-ink-300")}>
+                <input type="radio" name="product" value={p} checked={v.product === p} onChange={() => set("product", p)} className="sr-only" />
+                <ProductIcon product={p} size="sm" /> {PRODUCT_LABEL[p]}
+              </label>
+            ))}
+          </div>
+        </Step>
+
+        <Step title="Who does it apply to?">
+          <Segmented
+            name="channel"
+            value={v.channel}
+            onChange={(x) => set("channel", x)}
+            options={[
+              { value: "ALL", label: "Everyone" },
+              { value: "B2C", label: "Customers" },
+              { value: "CORPORATE", label: "Companies" },
+            ]}
+          />
+          {v.channel === "CORPORATE" && (
+            <Field label="Company" className="mt-4" hint="Pick one to give it its own markup.">
               <Select name="companyId" value={v.companyId} onChange={(e) => set("companyId", e.target.value)}>
-                <option value="">Any company</option>
+                <option value="">All companies</option>
                 {companies.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -143,184 +189,195 @@ export function RuleForm({ initial, companies }: { initial: RuleInitial; compani
                 ))}
               </Select>
             </Field>
-          </div>
-        </section>
+          )}
+        </Step>
 
-        <section className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
-          <h2 className="text-[15px] font-bold text-ink-900">Applies when…</h2>
-          <p className="mb-4 mt-0.5 text-xs text-ink-500">Leave a field on “Any” to match everything. Each field you set makes the rule more specific.</p>
-          {v.product === "FLIGHT" ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Airline">
-                <Select name="airline" value={v.airline} onChange={(e) => set("airline", e.target.value)}>
-                  <option value="">Any airline</option>
-                  {AIRLINES.map((a) => (
-                    <option key={a.code} value={a.code}>
-                      {a.name} ({a.code})
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Cabin">
-                <Select name="cabin" value={v.cabin} onChange={(e) => set("cabin", e.target.value)}>
-                  <option value="">Any cabin</option>
-                  {CABINS.map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {c.label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Origin" error={err("origin")}>
-                <AirportInput name="origin" value={v.origin} onChange={(x) => set("origin", x)} />
-              </Field>
-              <Field label="Destination" error={err("destination")}>
-                <AirportInput name="destination" value={v.destination} onChange={(x) => set("destination", x)} />
-              </Field>
-              <Field label="Route type" className="sm:col-span-2">
-                <Segmented
-                  name="domestic"
-                  value={v.domestic}
-                  onChange={(x) => set("domestic", x)}
-                  options={[
-                    { value: "ANY", label: "Any" },
-                    { value: "DOMESTIC", label: "Domestic" },
-                    { value: "INTERNATIONAL", label: "International" },
-                  ]}
-                />
-              </Field>
-            </div>
-          ) : v.product === "INSURANCE" ? (
-            <p className="rounded-xl bg-ink-50 px-4 py-3 text-sm text-ink-600">Insurance rules match by channel and company only.</p>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={v.product === "CAB" ? "Pickup city" : "City"}>
-                <Select name="city" value={v.city} onChange={(e) => set("city", e.target.value)}>
-                  <option value="">Any city</option>
-                  {CITIES.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              {v.product === "HOTEL" && (
-                <Field label="Minimum stars">
-                  <Select name="minStars" value={v.minStars} onChange={(e) => set("minStars", e.target.value)}>
-                    <option value="">Any rating</option>
-                    {[3, 4, 5].map((n) => (
-                      <option key={n} value={n}>
-                        {n}★ and above
+        {v.product !== "INSURANCE" && (
+          <Step title={`Which ${PRODUCT_LABEL[v.product].toLowerCase()}?`} sub="Leave everything on “Any” to cover all of them. A rule with more detail is used before a general one.">
+            {v.product === "FLIGHT" ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Route type" className="sm:col-span-2">
+                  <Segmented
+                    name="domestic"
+                    value={v.domestic}
+                    onChange={(x) => set("domestic", x)}
+                    options={[
+                      { value: "ANY", label: "Any" },
+                      { value: "DOMESTIC", label: "Domestic" },
+                      { value: "INTERNATIONAL", label: "International" },
+                    ]}
+                  />
+                </Field>
+                <Field label="Airline">
+                  <Select name="airline" value={v.airline} onChange={(e) => set("airline", e.target.value)}>
+                    <option value="">Any airline</option>
+                    {AIRLINES.map((a) => (
+                      <option key={a.code} value={a.code}>
+                        {a.name} ({a.code})
                       </option>
                     ))}
                   </Select>
                 </Field>
-              )}
-            </div>
-          )}
-          {v.product !== "FLIGHT" && <input type="hidden" name="domestic" value="ANY" />}
-        </section>
+                <Field label="Cabin">
+                  <Select name="cabin" value={v.cabin} onChange={(e) => set("cabin", e.target.value)}>
+                    <option value="">Any cabin</option>
+                    {CABINS.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="From" error={err("origin")}>
+                  <AirportInput name="origin" value={v.origin} onChange={(x) => set("origin", x)} />
+                </Field>
+                <Field label="To" error={err("destination")}>
+                  <AirportInput name="destination" value={v.destination} onChange={(x) => set("destination", x)} />
+                </Field>
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label={v.product === "CAB" ? "Pickup city" : "City"}>
+                  <Select name="city" value={v.city} onChange={(e) => set("city", e.target.value)}>
+                    <option value="">Any city</option>
+                    {CITIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                {v.product === "HOTEL" && (
+                  <Field label="Hotel rating">
+                    <Select name="minStars" value={v.minStars} onChange={(e) => set("minStars", e.target.value)}>
+                      <option value="">Any rating</option>
+                      {[...new Set(["3", "4", "5", v.minStars])].filter(Boolean).sort().map((n) => (
+                        <option key={n} value={n}>
+                          {n === "5" ? "5★" : `${n}★ and above`}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
+              </div>
+            )}
+          </Step>
+        )}
 
-        <section className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
-          <h2 className="mb-4 text-[15px] font-bold text-ink-900">Markup</h2>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Type">
+        <Step title="How much do you add?">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Kind of markup">
               <Segmented
                 name="markupType"
                 value={v.markupType}
                 onChange={(x) => set("markupType", x)}
                 options={[
-                  { value: "PERCENT", label: "Percent %" },
-                  { value: "FLAT", label: "Flat ₹" },
+                  { value: "PERCENT", label: "Percent" },
+                  { value: "FLAT", label: "Fixed amount" },
                 ]}
               />
             </Field>
-            <Field label={v.markupType === "PERCENT" ? "Markup %" : "Markup ₹ per booking"} error={err("value")}>
-              <Input name="value" inputMode="decimal" value={v.value} onChange={(e) => set("value", e.target.value)} placeholder={v.markupType === "PERCENT" ? "3" : "149"} aria-invalid={!!err("value")} />
+            <Field label={v.markupType === "PERCENT" ? "Percent of the supplier's price" : "Amount per booking"} error={err("value")}>
+              <Affix before={v.markupType === "FLAT" ? "₹" : undefined} after={v.markupType === "PERCENT" ? "%" : undefined}>
+                <Input name="value" inputMode="decimal" value={v.value} onChange={(e) => set("value", e.target.value)} placeholder={v.markupType === "PERCENT" ? "3" : "149"} aria-invalid={!!err("value")} className={v.markupType === "FLAT" ? "pl-8" : "pr-9"} />
+              </Affix>
             </Field>
-            <Field label="Priority" error={err("priority")} hint="Breaks ties between equally specific rules">
+            <Field label="At least" error={err("minAmount")} hint="Per booking, for very cheap ones. Optional.">
+              <Affix before="₹">
+                <Input name="minAmount" inputMode="decimal" value={v.minAmount} onChange={(e) => set("minAmount", e.target.value)} placeholder="No minimum" className="pl-8" />
+              </Affix>
+            </Field>
+            <Field label="At most" error={err("maxAmount")} hint="Per booking, for very expensive ones. Optional.">
+              <Affix before="₹">
+                <Input name="maxAmount" inputMode="decimal" value={v.maxAmount} onChange={(e) => set("maxAmount", e.target.value)} placeholder="No maximum" className="pl-8" />
+              </Affix>
+            </Field>
+          </div>
+        </Step>
+
+        <Step title="Name and order">
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_160px]">
+            <Field label="Name" error={err("name")} hint="Only staff see it. Leave it empty to use the suggestion.">
+              <Input value={v.name} onChange={(e) => set("name", e.target.value)} placeholder={name} aria-invalid={!!err("name")} aria-label="Name" />
+              <input type="hidden" name="name" value={v.name.trim() || name} />
+            </Field>
+            <Field label="Priority" error={err("priority")} hint="Higher goes first when two rules are equally detailed.">
               <Input name="priority" inputMode="numeric" value={v.priority} onChange={(e) => set("priority", e.target.value)} placeholder="0" />
             </Field>
-            <Field label="Minimum ₹ per booking" error={err("minAmount")} hint="Floor">
-              <Input name="minAmount" inputMode="decimal" value={v.minAmount} onChange={(e) => set("minAmount", e.target.value)} placeholder="No floor" />
-            </Field>
-            <Field label="Maximum ₹ per booking" error={err("maxAmount")} hint="Cap">
-              <Input name="maxAmount" inputMode="decimal" value={v.maxAmount} onChange={(e) => set("maxAmount", e.target.value)} placeholder="No cap" />
-            </Field>
-            <Field label="Status">
-              <label className="flex h-11 cursor-pointer items-center gap-3 rounded-xl border border-ink-200 px-3.5 text-sm font-medium text-ink-700">
-                <input type="checkbox" name="active" checked={v.active} onChange={(e) => set("active", e.target.checked)} className="h-4.5 w-4.5 accent-brand-600" />
-                Active
-              </label>
-            </Field>
           </div>
-        </section>
+        </Step>
       </div>
 
-      <aside className="xl:sticky xl:top-24 xl:self-start">
-        <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
-          <p className="text-xs font-bold uppercase tracking-[0.14em] text-ink-500">Summary</p>
-          <p className="mt-3 text-sm leading-relaxed text-ink-700">
-            Adds{" "}
-            <span className="font-bold text-ink-900">
-              {v.markupType === "PERCENT" ? `${value || 0}%` : inr(value)}
-              {v.minAmount ? ` (min ${inr(Number(v.minAmount))})` : ""}
-              {v.maxAmount ? ` (max ${inr(Number(v.maxAmount))})` : ""}
-            </span>{" "}
-            to <span className="font-semibold">{PRODUCT_LABEL[v.product]?.toLowerCase()}</span> for {scope.join(" · ")}.
-          </p>
-          <div className="mt-4 rounded-xl bg-ink-50 p-4 text-sm">
-            <p className="text-xs text-ink-500">Example on a {inr(sample)} net fare</p>
-            <div className="mt-2 flex justify-between">
-              <span className="text-ink-600">Markup</span>
-              <span className="font-semibold tabular">{inr(m)}</span>
-            </div>
-            <div className="mt-1 flex justify-between">
-              <span className="text-ink-600">Sell price (before fee & GST)</span>
-              <span className="font-bold text-ink-900 tabular">{inr(sample + m)}</span>
-            </div>
-          </div>
-          <SubmitButton className="mt-5 w-full" pendingText="Saving…">
-            {initial.id ? "Save rule" : "Create rule"}
-          </SubmitButton>
-          <Link href={adminHref("/admin/markups")} className="mt-2 block py-2 text-center text-sm font-semibold text-ink-500 hover:text-ink-800">
-            Cancel
-          </Link>
-        </div>
+      <aside className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft xl:sticky xl:top-24">
+        <h2 className="text-[15px] font-bold text-ink-900">Example</h2>
+        <Field label="Supplier's price" className="mt-3">
+          <Affix before="₹">
+            <Input inputMode="decimal" value={sample} onChange={(e) => setSample(e.target.value)} placeholder={String(SAMPLE[v.product])} className="pl-8 tabular" aria-label="Supplier's price for the example" />
+          </Affix>
+        </Field>
+        <dl className="mt-4 space-y-2 text-sm">
+          <Line label="Your markup" value={inr(m)} />
+          <Line label="Price with markup" value={inr(net + m)} strong className="border-t border-ink-100 pt-2" />
+        </dl>
+        <p className="mt-1 text-xs text-ink-500">Before the booking fee and GST.</p>
+        <label className="mt-5 flex cursor-pointer items-center gap-3 border-t border-ink-100 pt-4 text-sm font-medium text-ink-800">
+          <input type="checkbox" name="active" checked={v.active} onChange={(e) => set("active", e.target.checked)} className="h-4.5 w-4.5 accent-brand-600" />
+          Use this rule now
+        </label>
+        <Button type="submit" className="mt-4 w-full" disabled={saving} aria-busy={saving}>
+          {saving && <Spinner className="h-4 w-4" />}
+          {initial.id ? "Save rule" : "Create rule"}
+        </Button>
+        <Link href={adminHref(`/admin/markups?product=${initial.product}`)} className="mt-2 block py-2 text-center text-sm font-semibold text-ink-500 hover:text-ink-800">
+          Cancel
+        </Link>
       </aside>
     </form>
   );
 }
 
-/* ---------------- Test a price ---------------- */
+/* ---------------- Check a price ---------------- */
 
-export function PriceTester({ companies }: { companies: { id: string; name: string }[] }) {
-  const [state, action, pending] = useActionState<TestResult, FormData>(testPriceAction, null);
+export function PriceTester({ product, companies, stamp }: { product: string; companies: { id: string; name: string }[]; /** Changes when the rules or fees do, to work the price out again. */ stamp: string }) {
   const adminHref = useAdminHref();
-  const [product, setProduct] = useState("FLIGHT");
-  const [channel, setChannel] = useState("B2C");
+  const form = useRef<HTMLFormElement>(null);
+  const run = useRef(0);
+  const [channel, setChannel] = useState<"B2C" | "CORPORATE">("B2C");
+  const [edits, setEdits] = useState(0);
+  const [res, setRes] = useState<TestResult>(null);
+  const [busy, setBusy] = useState(true);
+
+  // Answers as you type. Only the newest question counts, so a slow older answer can't replace it.
+  useEffect(() => {
+    const id = ++run.current;
+    setBusy(true);
+    const t = setTimeout(async () => {
+      if (!form.current) return;
+      const r = await testPriceAction(null, new FormData(form.current)).catch(() => ({ ok: false as const, message: "Couldn't work out the price. Check your connection and try again." }));
+      if (id !== run.current) return;
+      setRes(r);
+      setBusy(false);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [edits, channel, stamp]);
+
+  const again = () => setEdits((n) => n + 1);
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
-      <form action={action} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <Field label="Product">
-          <Select name="product" value={product} onChange={(e) => setProduct(e.target.value)}>
-            {Object.entries(PRODUCT_LABEL).map(([k, l]) => (
-              <option key={k} value={k}>
-                {l}
-              </option>
-            ))}
-          </Select>
+    <div>
+      <form ref={form} onChange={again} onSubmit={(e) => { e.preventDefault(); again(); }} className="grid grid-cols-2 gap-3">
+        <input type="hidden" name="product" value={product} />
+        <Field label="Supplier's price" className="col-span-2">
+          <Affix before="₹">
+            <Input name="net" inputMode="decimal" defaultValue={SAMPLE[product]} className="pl-8 tabular" aria-label="Supplier's price" />
+          </Affix>
         </Field>
-        <Field label="Channel">
-          <Select name="channel" value={channel} onChange={(e) => setChannel(e.target.value)}>
-            <option value="B2C">B2C customer</option>
-            <option value="CORPORATE">Corporate</option>
-          </Select>
+        <Field label="Sold to" className="col-span-2">
+          <Segmented name="channel" value={channel} onChange={setChannel} options={[{ value: "B2C", label: "Customer" }, { value: "CORPORATE", label: "Company" }]} />
         </Field>
         {channel === "CORPORATE" && (
-          <Field label="Company">
-            <Select name="companyId" defaultValue="">
-              <option value="">No specific company</option>
+          <Field label="Company" className="col-span-2">
+            <Select name="companyId" defaultValue="" aria-label="Company">
+              <option value="">Any company</option>
               {companies.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -331,8 +388,14 @@ export function PriceTester({ companies }: { companies: { id: string; name: stri
         )}
         {product === "FLIGHT" && (
           <>
+            <Field label="From">
+              <AirportInput name="origin" defaultValue="DEL" onChange={again} />
+            </Field>
+            <Field label="To">
+              <AirportInput name="destination" defaultValue="BOM" onChange={again} />
+            </Field>
             <Field label="Airline">
-              <Select name="airline" defaultValue="6E">
+              <Select name="airline" defaultValue="6E" aria-label="Airline">
                 {AIRLINES.map((a) => (
                   <option key={a.code} value={a.code}>
                     {a.name}
@@ -340,14 +403,8 @@ export function PriceTester({ companies }: { companies: { id: string; name: stri
                 ))}
               </Select>
             </Field>
-            <Field label="From">
-              <AirportInput name="origin" defaultValue="DEL" />
-            </Field>
-            <Field label="To">
-              <AirportInput name="destination" defaultValue="BOM" />
-            </Field>
             <Field label="Cabin">
-              <Select name="cabin" defaultValue="ECONOMY">
+              <Select name="cabin" defaultValue="ECONOMY" aria-label="Cabin">
                 {CABINS.map((c) => (
                   <option key={c.value} value={c.value}>
                     {c.label}
@@ -358,8 +415,8 @@ export function PriceTester({ companies }: { companies: { id: string; name: stri
           </>
         )}
         {(product === "HOTEL" || product === "CAB") && (
-          <Field label={product === "CAB" ? "Pickup city" : "City"}>
-            <Select name="city" defaultValue="GOA">
+          <Field label={product === "CAB" ? "Pickup city" : "City"} className={product === "CAB" ? "col-span-2" : undefined}>
+            <Select name="city" defaultValue="GOA" aria-label="City">
               {CITIES.map((c) => (
                 <option key={c.code} value={c.code}>
                   {c.name}
@@ -369,8 +426,8 @@ export function PriceTester({ companies }: { companies: { id: string; name: stri
           </Field>
         )}
         {product === "HOTEL" && (
-          <Field label="Hotel stars">
-            <Select name="stars" defaultValue="4">
+          <Field label="Rating">
+            <Select name="stars" defaultValue="4" aria-label="Hotel rating">
               {[2, 3, 4, 5].map((n) => (
                 <option key={n} value={n}>
                   {n}★
@@ -379,70 +436,35 @@ export function PriceTester({ companies }: { companies: { id: string; name: stri
             </Select>
           </Field>
         )}
-        <Field label="Supplier net price ₹">
-          <Input name="net" inputMode="decimal" defaultValue="6500" required />
-        </Field>
-        <div className="flex items-end sm:col-span-2 xl:col-span-1">
-          <SubmitButton variant="secondary" className="w-full" pendingText="Calculating…">
-            <Calculator className="h-4 w-4" /> Calculate
-          </SubmitButton>
-        </div>
       </form>
 
-      <div className={cn("rounded-2xl border p-5 transition", state?.ok ? "border-brand-100 bg-brand-50/50" : "border-dashed border-ink-200 bg-ink-50/50", pending && "opacity-60")} aria-live="polite">
-        {!state ? (
-          <div className="flex h-full flex-col items-center justify-center py-6 text-center text-sm text-ink-500">
-            <Calculator className="mb-2 h-6 w-6 text-ink-300" />
-            Pick a scenario and calculate to see which rule wins and what the customer pays.
-          </div>
-        ) : !state.ok ? (
-          <Alert tone="error">{state.message}</Alert>
+      <div className={cn("mt-4 min-h-52 border-t border-ink-100 pt-4 text-sm transition-opacity", busy && "opacity-50")} aria-live="polite" aria-busy={busy}>
+        {!res ? (
+          <p className="text-ink-500">Working out the price…</p>
+        ) : !res.ok ? (
+          <Alert tone="warning">{res.message}</Alert>
         ) : (
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-ink-500">Winning rule</p>
-            {state.rule ? (
-              <Link href={adminHref(`/admin/markups/${state.rule.id}`)} className="mt-1 flex items-start gap-2 font-bold text-brand-700 hover:underline">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> {state.rule.name}
+          <>
+            <p className="text-xs text-ink-500">Rule used</p>
+            {res.rule ? (
+              <Link href={adminHref(`/admin/markups/${res.rule.id}`)} className="font-semibold text-brand-700 hover:underline">
+                {res.rule.name}
               </Link>
             ) : (
-              <p className="mt-1 flex items-start gap-2 font-semibold text-amber-700">
-                <Info className="mt-0.5 h-4 w-4 shrink-0" /> No rule matches — sold at net
-              </p>
+              <p className="font-semibold text-amber-800">None, so no markup is added</p>
             )}
-            <p className="mt-1 text-xs text-ink-500">
-              {state.candidates} active rule{state.candidates === 1 ? "" : "s"} matched{state.rule ? `; this one is the most specific${state.candidates > 1 ? " (or highest priority)" : ""}.` : "."}
-            </p>
-            <dl className="mt-4 space-y-1.5 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-ink-600">Net fare</dt>
-                <dd className="tabular">{inr2(state.net)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-ink-600">
-                  Markup {state.rule ? `(${state.rule.type === "PERCENT" ? `${state.rule.value}%` : inr(state.rule.value)})` : ""}
-                </dt>
-                <dd className="tabular">{inr2(state.markup)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-ink-600">Convenience fee</dt>
-                <dd className="tabular">{inr2(state.fee)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-ink-600">GST on fee & markup</dt>
-                <dd className="tabular">{inr2(state.gst)}</dd>
-              </div>
-              <div className="flex justify-between border-t border-brand-100 pt-2 text-base">
-                <dt className="font-bold text-ink-900">Customer pays</dt>
-                <dd className="font-extrabold text-ink-900 tabular">{inr(state.total)}</dd>
-              </div>
-              <div className="flex justify-between text-emerald-700">
-                <dt className="font-semibold">Your margin</dt>
-                <dd className="font-bold tabular">
-                  {inr(state.margin)} · {((state.margin / state.total) * 100).toFixed(1)}%
-                </dd>
-              </div>
+            <dl className="mt-3 space-y-1.5">
+              <Line label="Supplier's price" value={inr(res.net)} />
+              <Line label="Your markup" value={inr(res.markup)} />
+              <Line label="Booking fee" value={inr(res.fee)} />
+              <Line label="GST on markup and fee" value={inr(res.gst)} />
+              <Line label={channel === "CORPORATE" ? "Company pays" : "Customer pays"} value={inr(res.total)} strong className="border-t border-ink-100 pt-2" />
             </dl>
-          </div>
+            <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2.5 font-semibold text-emerald-800">
+              You earn {inr(res.margin)}, {((res.margin / res.total) * 100).toFixed(1)}% of what they pay
+            </p>
+            <p className="mt-2 text-xs text-ink-500">Search results show {inr(res.searchPrice)}. The booking fee and its GST are added at checkout.</p>
+          </>
         )}
       </div>
     </div>
@@ -451,45 +473,65 @@ export function PriceTester({ companies }: { companies: { id: string; name: stri
 
 /* ---------------- Fees & GST ---------------- */
 
+const FEE_FIELDS = [...FEE_KEYS.map((f) => f.key as string), "gst.rate"];
+
 export function FeesForm({ values }: { values: Record<string, string> }) {
-  const [state, action] = useActionState<FormState, FormData>(saveFeesAction, null);
+  const [state, action, saving] = useActionState<FormState, FormData>(saveFeesAction, null);
+  const stored = JSON.stringify(FEE_FIELDS.map((k) => values[k] ?? ""));
+  const fromStored = () => Object.fromEntries(FEE_FIELDS.map((k) => [k, values[k] ?? ""]));
+  const [v, setV] = useState<Record<string, string>>(fromStored);
+  const [seen, setSeen] = useState(stored);
+  if (seen !== stored) {
+    setSeen(stored);
+    setV(fromStored());
+  }
   useEffect(() => {
     if (state?.ok) toast(state.message ?? "Saved");
   }, [state]);
-  const b2c = FEE_KEYS.filter((f) => f.channel === "B2C");
-  const corp = FEE_KEYS.filter((f) => f.channel === "CORPORATE");
+  const dirty = FEE_FIELDS.some((k) => v[k] !== (values[k] ?? ""));
+  const has = (k: string) => FEE_FIELDS.includes(k);
   const box = (key: string, label: string) => (
-    <Field key={key} label={label} error={state?.errors?.[key]}>
-      <div className="relative">
-        <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-ink-400">₹</span>
-        <Input name={key} inputMode="numeric" defaultValue={values[key] ?? ""} className="pl-8 tabular" aria-label={`${label} fee`} />
-      </div>
-    </Field>
+    <>
+      <Affix before={key === "gst.rate" ? undefined : "₹"} after={key === "gst.rate" ? "%" : undefined}>
+        <Input name={key} inputMode="decimal" value={v[key]} onChange={(e) => setV((x) => ({ ...x, [key]: e.target.value }))} className={cn("tabular", key === "gst.rate" ? "pr-9" : "pl-8", state?.errors?.[key] && "border-rose-400")} aria-label={label} aria-invalid={!!state?.errors?.[key]} />
+      </Affix>
+      {state?.errors?.[key] && <p className="mt-1 text-xs font-medium text-rose-600">{state.errors[key]}</p>}
+    </>
   );
   return (
-    <form action={action}>
-      {state && !state.ok && <Alert tone="error" className="mb-4">{state.message}</Alert>}
-      <p className="mb-2 text-sm font-semibold text-ink-800">B2C convenience fee per booking</p>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{b2c.map((f) => box(f.key, f.label))}</div>
-      <p className="mb-2 mt-5 text-sm font-semibold text-ink-800">Corporate convenience fee per booking</p>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {corp.map((f) => box(f.key, f.label))}
-        <p className="col-span-2 self-end pb-3 text-xs text-ink-500">Cabs & insurance for corporates use the B2C fee.</p>
+    <form onSubmit={submitWith(action)} className="max-w-3xl space-y-5" noValidate>
+      {state && !state.ok && <Alert tone="error">{state.message}</Alert>}
+      <section className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
+        <h2 className="text-[15px] font-bold text-ink-900">Booking fee</h2>
+        <p className="mt-0.5 text-xs text-ink-500">Charged once per booking and shown at checkout, on top of your markup. Enter 0 for no fee.</p>
+        <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-[minmax(0,1fr)_170px_170px] sm:items-center sm:gap-y-3">
+          <span className="hidden sm:block" />
+          <span className="text-xs font-semibold text-ink-500">Customers</span>
+          <span className="text-xs font-semibold text-ink-500">Companies</span>
+          {PRODUCTS.map((p) => (
+            <div key={p} className="contents">
+              <span className="col-span-2 -mb-2 flex items-center gap-2.5 text-sm font-semibold text-ink-900 sm:col-span-1 sm:mb-0">
+                <ProductIcon product={p} size="sm" /> {PRODUCT_LABEL[p]}
+              </span>
+              <div>{box(`fee.${p}`, `${PRODUCT_SINGULAR[p]} booking fee for customers`)}</div>
+              <div>{has(`fee.corporate.${p}`) ? box(`fee.corporate.${p}`, `${PRODUCT_SINGULAR[p]} booking fee for companies`) : <p className="flex h-11 items-center text-sm text-ink-500">Same as customers</p>}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <section className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
+          <h2 className="text-[15px] font-bold text-ink-900">Cancellation fee</h2>
+          <p className="mb-4 mt-0.5 text-xs text-ink-500">Kept from the refund per booking, on top of the airline, hotel or operator charges. With 0, only their charges and the booking fee are kept.</p>
+          {box("fee.cancellation", "Cancellation fee")}
+        </section>
+        <section className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
+          <h2 className="text-[15px] font-bold text-ink-900">GST rate</h2>
+          <p className="mb-4 mt-0.5 text-xs text-ink-500">Added to your markup and booking fee, not to the supplier&apos;s price. Check with your accountant before changing it.</p>
+          {box("gst.rate", "GST rate")}
+        </section>
       </div>
-      <p className="mb-2 mt-5 text-sm font-semibold text-ink-800">MaxTravel cancellation fee per booking</p>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {box("fee.cancellation", "Cancellation")}
-        <p className="col-span-2 self-end pb-3 text-xs text-ink-500">Kept on top of the airline, hotel or operator charges. 0 keeps only their charges and the booking fee.</p>
-      </div>
-      <div className="mt-5 flex flex-wrap items-end justify-between gap-4 border-t border-ink-100 pt-5">
-        <Field label="GST rate on fee & markup" error={state?.errors?.["gst.rate"]} className="w-60">
-          <div className="relative">
-            <Input name="gst.rate" inputMode="decimal" defaultValue={values["gst.rate"] ?? "18"} className="pr-8 tabular" />
-            <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm text-ink-400">%</span>
-          </div>
-        </Field>
-        <SubmitButton pendingText="Saving…">Save fees & GST</SubmitButton>
-      </div>
+      <SaveBar dirty={dirty} saving={saving} label="Save fees & GST" onDiscard={() => setV(fromStored())} />
     </form>
   );
 }

@@ -105,6 +105,11 @@ describe("saving in admin", () => {
     expect(trips).toMatchObject({ ok: false, message: expect.stringMatching(/^Not saved\. TripJack makes real bookings/) });
     expect(await saved()).toBe(0);
   });
+  it("leaves a key alone when the form didn't send it, and clears one sent empty", async () => {
+    expect(await save({ TRIPJACK_PAY_USER_ID: "42", PHONEPE_CLIENT_ID: "C1" })).toMatchObject({ ok: true });
+    expect(await save({ PHONEPE_CLIENT_ID: "" })).toMatchObject({ ok: true });
+    expect((await db.setting.findMany({ where: { key: { startsWith: "apikey." } } })).map((s) => [s.key, s.value])).toEqual([["apikey.TRIPJACK_PAY_USER_ID", "42"]]);
+  });
   it("saves both together and names what stays closed", async () => {
     expect(await save({ ...LIVE_PAY, ...TJ, ...FLIGHTS })).toMatchObject({ ok: true, message: expect.stringMatching(/^Saved\. Customers can't pay for hotels and cabs yet/) });
     expect(await save({ ...LIVE_PAY, ...TJ, ...FLIGHTS, ...HOTELS, ...CABS })).toMatchObject({ ok: true, message: expect.stringMatching(/in use now/) });

@@ -13,7 +13,7 @@ export default async function NewRule({ searchParams }: { searchParams: Promise<
   const product = ["FLIGHT", "HOTEL", "CAB", "INSURANCE"].includes(sp.product ?? "") ? sp.product! : "FLIGHT";
   return (
     <div className="animate-fade-up">
-      <PageHeader back={{ href: adminHref("/admin/markups"), label: "Margins & markups" }} title="New markup rule" sub="Rules apply to new searches immediately." />
+      <PageHeader back={{ href: adminHref(`/admin/markups?product=${product}`), label: "Margins & markups" }} title="New markup rule" sub="New searches use it as soon as you create it." />
       <RuleForm
         companies={companies}
         initial={{ name: "", product, channel: "ALL", companyId: "", airline: "", origin: "", destination: "", cabin: "", domestic: "ANY", city: "", minStars: "", markupType: "PERCENT", value: "", minAmount: "", maxAmount: "", priority: "0", active: true }}

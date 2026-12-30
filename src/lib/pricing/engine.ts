@@ -16,7 +16,7 @@ export interface PricingContext {
 }
 
 /** How specific a rule is. More specific rules win over generic ones; then priority breaks ties. */
-function specificity(r: MarkupRule) {
+export function specificity(r: MarkupRule) {
   let s = 0;
   if (r.companyId) s += 32;
   if (r.airline) s += 8;
@@ -44,10 +44,31 @@ export function ruleMatches(r: MarkupRule, c: PricingContext) {
   return true;
 }
 
+/** The order rules are tried in: the first one that matches a trip is used. */
+export const inOrder = (a: MarkupRule, b: MarkupRule) => specificity(b) - specificity(a) || b.priority - a.priority;
+
 export function pickRule(rules: MarkupRule[], c: PricingContext) {
-  return rules
-    .filter((r) => ruleMatches(r, c))
-    .sort((a, b) => specificity(b) - specificity(a) || b.priority - a.priority)[0];
+  return rules.filter((r) => ruleMatches(r, c)).sort(inOrder)[0];
+}
+
+/** Two active rules that can match the same trip with nothing to say which one goes first. */
+export function rulesClash(a: MarkupRule, b: MarkupRule) {
+  if (a.id === b.id || !a.active || !b.active || a.product !== b.product || inOrder(a, b) !== 0) return false;
+  if (a.channel !== "ALL" && b.channel !== "ALL" && a.channel !== b.channel) return false;
+  if ((a.companyId && b.channel === "B2C") || (b.companyId && a.channel === "B2C")) return false;
+  return (["companyId", "airline", "origin", "destination", "cabin", "city", "domestic"] as const).every((k) => a[k] == null || b[k] == null || a[k] === b[k]);
+}
+
+/** Trips of this product that no general rule covers, so they can be sold at the supplier's price. */
+export function uncovered(rules: MarkupRule[], product: PricingContext["product"]) {
+  const general = rules.filter((r) => r.active && r.product === product && !r.companyId && !r.airline && !r.origin && !r.destination && !r.cabin && !r.city && r.minStars == null);
+  const gaps: { channel: PricingContext["channel"]; domestic?: boolean }[] = [];
+  for (const channel of ["B2C", "CORPORATE"] as const) {
+    for (const domestic of product === "FLIGHT" ? [true, false] : [undefined]) {
+      if (!general.some((r) => ruleMatches(r, { product, channel, domestic }))) gaps.push({ channel, domestic });
+    }
+  }
+  return gaps;
 }
 
 export function markupFor(net: number, rule?: MarkupRule) {

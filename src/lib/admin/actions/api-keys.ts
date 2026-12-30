@@ -21,6 +21,8 @@ export async function saveApiKeysAction(_p: FormState, fd: FormData): Promise<Fo
     const actor = await assertKeysAdmin();
     const input: KeyInput = {};
     for (const d of KEY_DEFS) {
+      // A field the form didn't send is left as it is. Only an empty one goes back to the server's own value.
+      if (!fd.has(d.name) && !fd.has(`${d.name}__clear`)) continue;
       const value = fd.get(d.name);
       input[d.name] = { value: typeof value === "string" ? value : undefined, clear: fd.get(`${d.name}__clear`) === "on" };
     }

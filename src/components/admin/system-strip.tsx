@@ -35,7 +35,7 @@ function Mail() {
   const problem = !emailEnabled() ? "Email isn't set up, so no emails go out" : mailHealth.failedAt ? `The last email failed ${timeAgo(mailHealth.failedAt)}` : null;
   if (!problem) return null;
   return (
-    <a href={adminHref("/admin/settings")} title={mailHealth.reason} className="inline-flex items-center gap-1.5 font-semibold text-rose-600 hover:underline">
+    <a href={adminHref("/admin/settings?section=contact")} title={mailHealth.reason} className="inline-flex items-center gap-1.5 font-semibold text-rose-600 hover:underline">
       <MailX className="h-4 w-4" /> {problem}
     </a>
   );

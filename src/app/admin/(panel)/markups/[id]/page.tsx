@@ -20,7 +20,7 @@ export default async function EditRule({ params }: { params: Promise<{ id: strin
   return (
     <div className="animate-fade-up">
       <PageHeader
-        back={{ href: adminHref("/admin/markups"), label: "Margins & markups" }}
+        back={{ href: adminHref(`/admin/markups?product=${r.product}`), label: "Margins & markups" }}
         title={r.name}
         sub={`Applied to ${used._count} confirmed booking${used._count === 1 ? "" : "s"}, earning ${money(used._sum.markup ?? 0)} in markup`}
         actions={
@@ -43,7 +43,7 @@ export default async function EditRule({ params }: { params: Promise<{ id: strin
           id: r.id,
           name: r.name,
           product: r.product,
-          channel: r.channel,
+          channel: r.companyId || r.channel === "CORPORATE" ? "CORPORATE" : r.channel === "B2C" ? "B2C" : "ALL",
           companyId: r.companyId ?? "",
           airline: r.airline ?? "",
           origin: r.origin ?? "",

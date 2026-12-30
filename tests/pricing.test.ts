@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MarkupRule, PromoCode } from "@prisma/client";
-import { computeTotal, evaluatePromo, markupFor, pickRule } from "@/lib/pricing/engine";
+import { computeTotal, evaluatePromo, inOrder, markupFor, pickRule, rulesClash, uncovered } from "@/lib/pricing/engine";
 
 const rule = (p: Partial<MarkupRule>): MarkupRule => ({
   id: p.id ?? "r", name: "r", product: "FLIGHT", channel: "ALL", companyId: null, airline: null, origin: null, destination: null,
@@ -41,6 +41,29 @@ describe("markup rules", () => {
     expect(markupFor(1000, rule({ value: 5, minAmount: 150 }))).toBe(150);
     expect(markupFor(100000, rule({ value: 5, maxAmount: 2000 }))).toBe(2000);
     expect(markupFor(5000)).toBe(0);
+  });
+});
+
+describe("what the markups page says about the rules", () => {
+  it("lists rules in the order they are used", () => {
+    const rules = [rule({ id: "all", priority: 50 }), rule({ id: "home", domestic: true }), rule({ id: "acme", companyId: "acme" }), rule({ id: "low", airline: "6E" }), rule({ id: "high", airline: "AI", priority: 1 })];
+    expect([...rules].sort(inOrder).map((r) => r.id)).toEqual(["acme", "high", "low", "home", "all"]);
+  });
+  it("warns only about rules that can meet with nothing to choose between them", () => {
+    const goa = rule({ id: "a", product: "HOTEL", city: "GOA" });
+    expect(rulesClash(goa, { ...goa, id: "b" })).toBe(true);
+    expect(rulesClash(goa, goa)).toBe(false);
+    expect(rulesClash(goa, { ...goa, id: "b", priority: 1 })).toBe(false);
+    expect(rulesClash(goa, { ...goa, id: "b", city: "DEL" })).toBe(false);
+    expect(rulesClash(goa, { ...goa, id: "b", active: false })).toBe(false);
+    expect(rulesClash(rule({ id: "c", channel: "B2C" }), rule({ id: "d", channel: "CORPORATE" }))).toBe(false);
+    expect(rulesClash(rule({ id: "e", domestic: true }), rule({ id: "f", channel: "B2C" }))).toBe(true);
+  });
+  it("finds trips no general rule covers", () => {
+    expect(uncovered([rule({})], "FLIGHT")).toEqual([]);
+    expect(uncovered([rule({ domestic: true }), rule({ id: "x", domestic: false })], "FLIGHT")).toEqual([]);
+    expect(uncovered([rule({ domestic: true }), rule({ id: "x", domestic: false, channel: "B2C" })], "FLIGHT")).toEqual([{ channel: "CORPORATE", domestic: false }]);
+    expect(uncovered([rule({ product: "HOTEL", city: "GOA" })], "HOTEL")).toHaveLength(2);
   });
 });
 

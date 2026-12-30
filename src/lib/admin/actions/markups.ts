@@ -47,6 +47,7 @@ const RuleSchema = z
 
 export async function saveRuleAction(_p: FormState, fd: FormData): Promise<FormState> {
   const id = String(fd.get("id") ?? "");
+  let product = "";
   try {
     const admin = await assertAdmin();
     const r = RuleSchema.safeParse({
@@ -74,6 +75,7 @@ export async function saveRuleAction(_p: FormState, fd: FormData): Promise<FormS
       return { ok: false, message: "Please fix the highlighted fields.", errors };
     }
     const v = r.data;
+    product = v.product;
     const flight = v.product === "FLIGHT";
     const stay = v.product === "HOTEL";
     const data = {
@@ -105,7 +107,7 @@ export async function saveRuleAction(_p: FormState, fd: FormData): Promise<FormS
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
-  redirect(adminHref("/admin/markups?saved=1"));
+  redirect(adminHref(`/admin/markups?product=${product}&saved=1`));
 }
 
 export async function toggleRuleAction(_p: R, fd: FormData): Promise<R> {
@@ -125,6 +127,7 @@ export async function toggleRuleAction(_p: R, fd: FormData): Promise<R> {
 }
 
 export async function deleteRuleAction(_p: R, fd: FormData): Promise<R> {
+  let product = "";
   try {
     const admin = await assertAdmin();
     const r = await db.$transaction(async (tx) => {
@@ -132,12 +135,13 @@ export async function deleteRuleAction(_p: R, fd: FormData): Promise<R> {
       await audit(tx, admin, "markup-delete", `Rule "${row.name}"`, row, null);
       return row;
     });
+    product = r.product;
     refreshAdmin("/admin/markups");
     if (!fd.get("back")) return { ok: true, message: `“${r.name}” deleted.` };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
-  redirect(adminHref("/admin/markups"));
+  redirect(adminHref(`/admin/markups?product=${product}`));
 }
 
 export async function saveFeesAction(_p: FormState, fd: FormData): Promise<FormState> {
@@ -173,6 +177,8 @@ export type TestResult =
       gst: number;
       total: number;
       margin: number;
+      /** What the search results show: the booking fee is only added at checkout. */
+      searchPrice: number;
     }
   | { ok: false; message: string }
   | null;
@@ -219,6 +225,7 @@ export async function testPriceAction(_p: TestResult, fd: FormData): Promise<Tes
       gst: t.gstOnFee,
       total: t.total,
       margin: markup + fee,
+      searchPrice: Math.round(net + markup * (1 + gstRate / 100)),
     };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
