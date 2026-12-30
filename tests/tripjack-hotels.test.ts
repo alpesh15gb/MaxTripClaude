@@ -71,9 +71,11 @@ function fakeTripJack(url: string, init: RequestInit): Response {
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   calls = [];
   vi.resetModules();
+  const { db } = await import("@/lib/db");
+  await db.searchSnapshot.deleteMany({ where: { key: { startsWith: "TJ-HOTEL-REGIONS" } } });
   delete (globalThis as { __tjHotel?: unknown }).__tjHotel;
   // A leftover separate hotel key must be ignored: one TripJack key covers every product.
   vi.stubEnv("TRIPJACK_HOTEL_API_KEY", "old-hotel-key");
@@ -182,6 +184,55 @@ describe("TripJack hotels (API v3)", () => {
     const d = await tripjackHotels.detail("5001", q);
     expect(d!.rooms).toEqual([]);
     expect(d!.name).toBe("Content 5001");
+  });
+});
+
+describe("TripJack's city list", () => {
+  const LIST = "fetch-city-regionIds";
+  const cursors = () => calls.filter((c) => c.url.includes(LIST)).map((c) => new URL(c.url).searchParams.get("cursor"));
+  const tooMany = () => reply({ status: { success: false, httpStatus: 429 }, errors: [{ errCode: "429", message: "Too many requests" }] }, 429);
+  /** Refuses the city list `times` times, from the second page on. */
+  const refusing = (times: number) =>
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      const r = fakeTripJack(url, init);
+      return url.includes("cursor=p2") && times-- > 0 ? tooMany() : r;
+    }));
+  const load = async (refused: number[]) => {
+    vi.resetModules();
+    delete (globalThis as { __tjHotel?: unknown }).__tjHotel;
+    const m = await import("@/lib/providers/tripjack/hotels");
+    Object.assign(m.pace, { gap: 1, refused });
+    return m;
+  };
+
+  it("asks for a refused page again instead of failing or starting over", async () => {
+    refusing(2);
+    const { tripjackHotels } = await load([1, 1, 1]);
+    expect(await tripjackHotels.search(q)).toHaveLength(2);
+    expect(cursors()).toEqual([null, "p2", "p2", "p2"]);
+  });
+
+  it("goes on from the saved page after a restart, and keeps the finished list for the next one", async () => {
+    refusing(1);
+    await expect((await load([])).tripjackHotels.search(q)).rejects.toMatchObject({ httpStatus: 429 });
+    calls = [];
+    expect(await (await load([])).tripjackHotels.search(q)).toHaveLength(2);
+    expect(cursors()).toEqual(["p2"]);
+    expect(calls.find((c) => c.url.includes("fetch-hotel-mapping"))!.body).toMatchObject({ regionIds: ["111", "112"] });
+    calls = [];
+    expect(await (await load([])).tripjackHotels.search(q)).toHaveLength(2);
+    expect(cursors()).toEqual([]);
+  });
+
+  it("tells shoppers to come back while TripJack makes us wait", async () => {
+    refusing(1);
+    const { tripjackHotels, warmHotelStatic } = await load([2500]);
+    const warm = warmHotelStatic(["GOA"]);
+    await vi.waitFor(() => expect(cursors()).toEqual([null, "p2"]));
+    await new Promise((r) => setTimeout(r, 200));
+    await expect(tripjackHotels.search(q)).rejects.toMatchObject({ code: "WARMING" });
+    await warm;
+    expect(await tripjackHotels.search(q)).toHaveLength(2);
   });
 });
 

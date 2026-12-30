@@ -20,6 +20,8 @@ export async function startNodeTasks() {
   const { startJobs } = await import("./lib/jobs");
   startJobs();
   if (process.env.SUPPLIER_MODE !== "tripjack" || !process.env.TRIPJACK_API_KEY || process.env.SEARCH_WARMUP === "off") return;
+  // A deploy's trial run (JOBS=off) sits beside the live site: both reading TripJack's lists at once gets us refused.
+  if (process.env.JOBS === "off") return;
   const { startWarmup } = await import("./lib/search/warmup");
   startWarmup();
 }

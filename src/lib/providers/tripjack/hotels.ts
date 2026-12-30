@@ -4,10 +4,9 @@
 // Field names follow the v3 responses the earlier MaxTravel app handled in production.
 import { cleanText, fixFreeWording, placeLine, splitAmenities, tidyPlace } from "@/lib/hotels/text";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
 import { TtlMap } from "@/lib/ttl-map";
-import { tjh } from "./hotel-client";
+import { hotelHost, tjh } from "./hotel-client";
+import { loadRegionProgress, saveRegionProgress, type RegionProgress } from "./region-store";
 import { CITIES, CITY_BY_CODE } from "../mock/data";
 import type { BookResult, HotelDetail, HotelPenalty, HotelProvider, HotelSearch, HotelSummary, RoomOption, HotelAbout } from "../types";
 import { aboutSummary, contentRooms, hotelAbout, hotelPhotos, photoKey, plainText, roomPhotos } from "./hotel-content";
@@ -44,6 +43,8 @@ function makeState() {
     options: new TtlMap<{ hid: string; reviewHash: string; correlationId: string; total: number; query: string }>(10 * MIN, 50000),
     regions: null as Record<string, string[]> | null,
     regionScan: null as Promise<Record<string, string[]>> | null,
+    /** TripJack said "too many requests" and the scan is waiting before it goes on. */
+    regionPaused: false,
   };
 }
 const S = (g.__tjHotel ??= makeState());
@@ -82,9 +83,6 @@ function configuredRegions(): Record<string, string[]> {
   return out;
 }
 
-/** Kept in the app's own folder: anyone on the server can write to the shared temp folder. */
-const regionFile = () => join(process.env.MAXTRAVEL_CACHE_DIR || join(process.cwd(), ".next", "cache"), "maxtravel", "hotel-regions.json");
-
 /** Only our own cities with ids that look like TripJack's. */
 function savedRegions(v: unknown): Record<string, string[]> {
   const out: Record<string, string[]> = {};
@@ -95,63 +93,122 @@ function savedRegions(v: unknown): Record<string, string[]> {
   return out;
 }
 
-/** Reads TripJack's whole city list once and keeps the region ids of our cities. */
+/** Waits used while reading the city list, in ms (tests shorten them). */
+export const pace = {
+  /** Between two pages, so TripJack doesn't see a burst. */
+  gap: 1000,
+  /** After each "too many requests" in a row. When they run out, the scan stops and a later search goes on from there. */
+  refused: [5, 15, 30, 60, 120, 300, 300, 300].map((s) => s * 1000),
+};
+const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
+const refused = (e: unknown) => e instanceof SupplierError && (e.httpStatus === 429 || e.code === "429");
+
+/**
+ * Reads TripJack's whole city list once and keeps the region ids of our cities. TripJack limits how fast
+ * it can be read, so a refused page is asked for again after a wait, and what was read so far is saved.
+ */
 async function scanRegions(): Promise<Record<string, string[]>> {
-  try {
-    const saved = JSON.parse(await readFile(regionFile(), "utf8")) as { at: number; regions: unknown };
-    const regions = savedRegions(saved.regions);
-    if (Date.now() - saved.at < 7 * 24 * 60 * MIN && Object.keys(regions).length) return regions;
-  } catch {
-    /* none saved yet */
-  }
+  const host = hotelHost("hms");
+  const saved = await loadRegionProgress(host, false);
+  const kept = savedRegions(saved?.regions);
+  const fresh = (): RegionProgress => ({ at: Date.now(), regions: {}, pages: 0, done: false });
+  let p: RegionProgress = saved?.cursor ? { ...saved, regions: kept } : fresh();
+  let resumed = !!p.cursor;
+
   const want = CITIES.map((c) => ({ code: c.code, names: new Set(cityNames(c.code)), countries: new Set(countryNames(c.country)) }));
-  const found: Record<string, string[]> = {};
-  let cursor: string | undefined;
-  let pages = 0;
   const started = Date.now();
-  do {
-    const res = await tjh<{ hotelCityRegionIds?: unknown[]; hasMore?: boolean; nextCursor?: unknown }>(
-      "hms",
-      `/hms/v3/content/fetch-city-regionIds?limit=2000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
-      undefined,
-      { method: "GET", timeoutMs: 30000 },
-    );
+  let refusals = 0;
+  while (!p.done) {
+    let res: { hotelCityRegionIds?: unknown[]; hasMore?: boolean; nextCursor?: unknown };
+    try {
+      res = await tjh("hms", `/hms/v3/content/fetch-city-regionIds?limit=2000${p.cursor ? `&cursor=${encodeURIComponent(p.cursor)}` : ""}`, undefined, { method: "GET", timeoutMs: 30000 });
+    } catch (e) {
+      if (refused(e)) {
+        if (refusals === 0) await saveRegionProgress(host, p);
+        if (refusals >= pace.refused.length) throw e;
+        const wait = pace.refused[refusals++];
+        console.warn(`[tripjack-hotel] city list: refused after ${p.pages} pages, going on in ${Math.round(wait / 1000)}s`);
+        S.regionPaused = true;
+        await sleep(wait);
+        continue;
+      }
+      // The saved page may no longer exist at TripJack: start over once.
+      if (resumed && e instanceof SupplierError && e.httpStatus && e.httpStatus < 500) {
+        resumed = false;
+        p = fresh();
+        await sleep(pace.gap);
+        continue;
+      }
+      await saveRegionProgress(host, p);
+      throw e;
+    }
+    refusals = 0;
+    resumed = false;
+    S.regionPaused = false;
     for (const raw of arr(res.hotelCityRegionIds)) {
       const r = obj(raw);
       const id = r.cityRegionId != null ? String(r.cityRegionId) : "";
       if (!/^\d{1,30}$/.test(id)) continue;
       const city = norm(String(r.cityName ?? ""));
       const country = norm(String(r.countryName ?? ""));
-      for (const w of want) if (w.names.has(city) && w.countries.has(country)) (found[w.code] ??= []).includes(id) || found[w.code].push(id);
+      for (const w of want) if (w.names.has(city) && w.countries.has(country)) (p.regions[w.code] ??= []).includes(id) || p.regions[w.code].push(id);
     }
+    p.pages++;
     const next = res.hasMore ? String(res.nextCursor ?? "") : "";
-    if (res.hasMore && (!next || next === cursor)) break;
-    cursor = next || undefined;
-    pages++;
-  } while (cursor && pages < 1000);
-  console.warn("[tripjack-hotel] city list read:", pages + 1, "pages in", Math.round((Date.now() - started) / 1000), "s; cities matched:", Object.keys(found).sort().join(" ") || "none");
-  await mkdir(dirname(regionFile()), { recursive: true, mode: 0o700 })
-    .then(() => writeFile(regionFile(), JSON.stringify({ at: Date.now(), regions: found }), { mode: 0o600 }))
-    .catch(() => {});
-  return found;
+    if (!next || next === p.cursor || p.pages >= 1000) {
+      p.cursor = undefined;
+      p.done = true;
+      break;
+    }
+    p.cursor = next;
+    if (p.pages % 10 === 0) await saveRegionProgress(host, p);
+    await sleep(pace.gap);
+  }
+  console.warn("[tripjack-hotel] city list read:", p.pages, "pages in", Math.round((Date.now() - started) / 1000), "s; cities matched:", Object.keys(p.regions).sort().join(" ") || "none");
+  if (Object.keys(p.regions).length) await saveRegionProgress(host, p);
+  return p.regions;
+}
+
+/** The saved list when there is one. An old one still works, so it is used while a new one is read. */
+async function savedOrScan(): Promise<Record<string, string[]>> {
+  const saved = await loadRegionProgress(hotelHost("hms"), true);
+  const regions = savedRegions(saved?.regions);
+  if (!saved || !Object.keys(regions).length) return scanRegions();
+  if (Date.now() - saved.at > 7 * 24 * 60 * MIN) {
+    scanRegions().then(
+      (r) => {
+        if (Object.keys(r).length) S.regions = r;
+      },
+      (e) => console.warn("[tripjack-hotel] city list not refreshed, the saved one stays in use:", (e as Error).message),
+    );
+  }
+  return regions;
+}
+
+/** The whole list, read at most once at a time. */
+function allRegions(): Promise<Record<string, string[]>> {
+  if (S.regions) return Promise.resolve(S.regions);
+  return (S.regionScan ??= savedOrScan()
+    .then((r) => (S.regions = r))
+    .finally(() => {
+      S.regionScan = null;
+      S.regionPaused = false;
+    }));
 }
 
 async function regionIds(code: string): Promise<string[]> {
   const fixed = configuredRegions()[code];
   if (fixed?.length) return fixed;
-  if (S.regions) return S.regions[code] ?? [];
-  if (!S.regionScan) {
-    S.regionScan = scanRegions().then(
-      (r) => (S.regions = r),
-      (e) => {
-        S.regionScan = null;
-        throw e;
-      },
-    );
-  }
-  // The first search reads TripJack's city list. Don't hold the page longer than ~25s for it.
-  const ready = await Promise.race([S.regionScan, new Promise<null>((r) => setTimeout(() => r(null), 25000))]);
-  if (!ready) throw new SupplierError("Hotel search is getting ready. Please try again in a minute.", "WARMING");
+  // The first search reads TripJack's city list. Don't hold the page longer than ~25s for it, and
+  // hardly at all while TripJack has asked us to wait.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const ready = await Promise.race([
+    allRegions(),
+    new Promise<null>((r) => {
+      timer = setTimeout(() => r(null), S.regionPaused ? 1000 : 25000);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  if (!ready) throw new SupplierError("Hotel search is getting ready. Please try again in a few minutes.", "WARMING");
   return ready[code] ?? [];
 }
 
@@ -160,7 +217,12 @@ async function hotelIdsFor(code: string): Promise<string[]> {
   if (cached) return cached;
   const regions = await regionIds(code);
   if (!regions.length) return [];
-  const res = await tjh<{ hotels?: unknown[] }>("hms", "/hms/v3/content/fetch-hotel-mapping", { regionIds: regions.slice(0, 20), page: 0, size: 100 }, { timeoutMs: 20000 });
+  const read = () => tjh<{ hotels?: unknown[] }>("hms", "/hms/v3/content/fetch-hotel-mapping", { regionIds: regions.slice(0, 20), page: 0, size: 100 }, { timeoutMs: 20000 });
+  const res = await read().catch(async (e) => {
+    if (!refused(e)) throw e;
+    await sleep(pace.gap * 3);
+    return read();
+  });
   const ids = [...new Set(arr(res.hotels).map((h) => String(obj(h).tjHotelId ?? "")).filter((s) => /^\d{1,30}$/.test(s)))].slice(0, 100);
   if (ids.length) S.hids.set(code, ids);
   return ids;
@@ -556,8 +618,12 @@ async function hotelStatus(supplierRef: string): Promise<BookResult> {
 export async function warmHotelStatic(cityCodes: string[]) {
   const t0 = Date.now();
   let ok = 0;
+  const fixed = configuredRegions();
   for (const code of cityCodes) {
     try {
+      // Wait for the whole list here, however long TripJack makes us wait; only shoppers get the short wait.
+      if (!fixed[code]?.length) await allRegions();
+      if (code !== cityCodes[0]) await sleep(pace.gap);
       if ((await hotelIdsFor(code)).length) ok++;
     } catch (e) {
       // Usually the city list itself failed (key, network): stop rather than retry it per city.
