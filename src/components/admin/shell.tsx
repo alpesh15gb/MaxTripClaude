@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { useAdminHref } from "@/components/admin/admin-path";
+import "@/components/admin/install-app"; // listens for Chrome's offer from the first page on
 import { Logo } from "@/components/logo";
 import { cn } from "@/lib/format";
 import { logoutAction } from "@/app/actions/auth";

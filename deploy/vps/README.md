@@ -151,8 +151,8 @@ The site has its own chat, run by the site itself: nothing else to install. An a
 hands over to staff, who reply in the admin panel under **Chats**. It is off until you switch it on.
 
 1. **On each staff iPhone** (iOS 16.4 or newer): open the admin panel in Safari, tap Share, then **Add to Home Screen**.
-   Open it from the new icon, sign in, go to **Chats**, tap **Turn on notifications** and send a test. On Android and
-   computers, turn notifications on in the browser; no Home Screen icon is needed.
+   Open it from the new icon, sign in, go to **Chats**, tap **Turn on notifications** and send a test. On Android,
+   open the admin panel in Chrome, go to **Chats** and tap **Install**. Notifications there work with or without that.
 2. **Try it.** While it is off, only a signed-in admin sees the chat button on the website, in the same browser.
 3. **Switch it on:** Settings > Chat > **Show this chat to customers**. It takes the place of the Chatwoot button.
    Staff hours, the wait before a customer is asked for a number, and the daily limit on AI answers are there too.
