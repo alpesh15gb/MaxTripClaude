@@ -16,7 +16,7 @@ import type {
   Seat,
   SegmentSeatMap,
 } from "../types";
-import { isUncertain, SupplierError } from "../types";
+import { duplicateOf, isUncertain, SupplierError } from "../types";
 import { parseFareRules } from "./fare-rules";
 
 const CABIN_RANK: Record<Cabin, number> = { ECONOMY: 0, PREMIUM_ECONOMY: 1, BUSINESS: 2, FIRST: 3 };
@@ -292,7 +292,8 @@ export const tripjackFlights: FlightProvider = {
     } catch (e) {
       // A slow or dropped answer doesn't mean the booking failed: TripJack may have taken it. Ask for
       // its status below instead of refunding a ticket that may exist.
-      if (!isUncertain(e)) throw e;
+      // The same goes for "duplicate of" this very booking: TripJack already has it.
+      if (!isUncertain(e) && duplicateOf((e as Error).message) !== r.supplierRef.toUpperCase()) throw e;
     }
     // Ticketing can be asynchronous: poll booking-details for PNR/ticket numbers.
     for (let i = 0; i < 6; i++) {

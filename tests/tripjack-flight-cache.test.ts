@@ -88,6 +88,7 @@ describe("cached TripJack flight search", () => {
     const { searchFlights } = await import("@/lib/search/flights");
     const { createFlightDraft, saveDetails, startCheckout } = await import("@/lib/booking/service");
     const { db } = await import("@/lib/db");
+    await db.markupRule.deleteMany(); // rules left by other test files would change the totals
     const { value } = await searchFlights(q);
     let b = await createFlightDraft({ channel: "B2C" }, q, [value.onward[0].fares[0].id]);
     const input = { contact: { name: "Ravi Kumar", email: "ravi@example.com", phone: "9876543210" }, travellers: [{ type: "ADULT" as const, title: "Mr", firstName: "Ravi", lastName: "Kumar", gender: "M" }] };

@@ -1,3 +1,4 @@
+import { duplicateOf } from "@/lib/providers/types";
 import { dueRefunds } from "@/lib/booking/refunds";
 import { requireAdmin } from "@/lib/auth";
 import { coverStatus } from "@/components/booking/price-breakdown";
@@ -74,6 +75,9 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
     b.markupRuleId ? db.markupRule.findUnique({ where: { id: b.markupRuleId }, select: { id: true, name: true, markupType: true, value: true } }) : null,
     db.funnelSession.findFirst({ where: { bookingId: b.id }, include: { events: { orderBy: { createdAt: "asc" } } } }),
   ]);
+  // TripJack refused it as a duplicate: which booking of ours is the other one?
+  const twinRef = b.status === "FAILED" ? duplicateOf(b.failureReason) : null;
+  const twin = twinRef ? await db.booking.findFirst({ where: { supplierRef: twinRef, id: { not: b.id } }, select: { id: true, ref: true, status: true } }) : null;
   const it = safeJson<Itinerary | null>(b.itinerary, null);
   const travellers = safeJson<Traveller[]>(b.travellers, []);
   const addons = safeJson<SelectedAddon[]>(b.addons, []);
@@ -353,6 +357,18 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
         <div className={cn("mb-5 rounded-2xl border px-4 py-3 text-sm", b.status === "CANCELLED" ? "border-ink-200 bg-white text-ink-700" : "border-rose-200 bg-rose-50 text-rose-900")}>
           <span className="font-semibold">{b.status === "CANCELLED" ? "Cancellation note: " : "What went wrong: "}</span>
           {b.failureReason}
+          {twinRef && (
+            <span className="mt-1 block">
+              {twin ? (
+                <>
+                  {twinRef} is <Link href={adminHref(`/admin/bookings/${twin.id}`)} className="font-semibold underline">{twin.ref}</Link> ({STATUS_LABEL[twin.status] ?? twin.status}).{" "}
+                  {twin.status === "CONFIRMED" ? "The traveller already has that ticket, so this payment can go back." : "Check it on TripJack before you refund either booking: a ticket may exist there."}
+                </>
+              ) : (
+                <>No other booking here has the reference {twinRef}. Look it up on TripJack before you refund.</>
+              )}
+            </span>
+          )}
           {b.status === "FAILED" && (
             <span className="mt-1 block text-xs opacity-80">
               {heldPayment ? "The customer's payment is still held — retry the supplier booking or send the refund." : refundVerified ? "Refund verified." : b.payments.length ? "A refund was sent. Verify it reached the customer, then mark it done." : "No payment was taken."}

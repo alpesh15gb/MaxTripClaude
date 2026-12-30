@@ -467,6 +467,9 @@ export class SupplierError extends Error {
   }
 }
 
+/** The other booking TripJack names when it refuses one as a duplicate ("This is a duplicate booking of TJS1031..."). */
+export const duplicateOf = (message: string | null | undefined) => (/duplicate/i.test(message ?? "") ? (message!.match(/\bTJ[A-Z]*\d{6,}\b/i)?.[0].toUpperCase() ?? null) : null);
+
 /**
  * True when a supplier call failed in a way that says nothing about the booking itself (a timeout,
  * a dropped connection, an unreadable answer or any server error, whatever code it carries). The booking may well have gone through, so the caller

@@ -88,6 +88,7 @@ export function bookingWhere(f: BookingFilters): Prisma.BookingWhereInput {
       OR: [
         { ref: has(q.toUpperCase()) },
         { pnr: has(q.toUpperCase()) },
+        { supplierRef: has(q) },
         { contactEmail: has(q.toLowerCase()) },
         { contactName: has(q) },
         { title: has(q) },
