@@ -7,6 +7,7 @@ import { sendEnquiry, type EnquiryState } from "@/app/actions/enquiry";
 import { Alert, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { BUDGETS, HOTEL_TYPES, TOUR_IDEAS, VISA_COUNTRIES, VISA_PURPOSES } from "@/lib/enquiry-options";
+import { OFFER } from "@/lib/site/offer";
 import { cn } from "@/lib/format";
 import { Maxi } from "@/components/maxi";
 import { ConsentBox, PrivacyLink, TermsLink } from "@/components/legal/consent-box";
@@ -72,7 +73,7 @@ export function EnquiryForm({ kind, prefill, deskPhone, deskTel, today }: { kind
               name={kind === "TOUR" ? "destination" : "country"}
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              placeholder={kind === "TOUR" ? "Dubai, Bali, Kashmir…" : "UAE, Schengen, UK…"}
+              placeholder={kind === "TOUR" ? OFFER.international ? "Dubai, Bali, Kashmir…" : "Kashmir, Kerala, Goa…" : "UAE, Schengen, UK…"}
               list={`${kind}-ideas`}
               required
               autoComplete="off"

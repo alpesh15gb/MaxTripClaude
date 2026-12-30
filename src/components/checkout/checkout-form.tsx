@@ -9,6 +9,7 @@ import type { CheckoutInput, CheckoutItinerary, SelectedAddon, Traveller } from 
 import { Alert, Button, Field, Input, Select } from "@/components/ui";
 import { Spinner } from "@/components/ui/spinner";
 import { isEmailAddress } from "@/lib/email-address";
+import { OFFER } from "@/lib/site/offer";
 import { cn, money } from "@/lib/format";
 import { PromoBox, type PromoChip } from "./promo-box";
 import type { CustomerPrice } from "@/lib/booking/customer-price";
@@ -358,7 +359,7 @@ export function CheckoutForm(props: {
         )}
 
         {/* Travellers */}
-        <Section icon={<User className="h-4 w-4" />} title="Traveller details" sub={isFlight || isInsurance ? "Enter names exactly as they appear on the passport or government ID." : "We'll share these with the property / partner."}>
+        <Section icon={<User className="h-4 w-4" />} title="Traveller details" sub={isFlight || isInsurance ? `Enter names exactly as they appear on the ${OFFER.international ? "passport or " : ""}government ID.` : "We'll share these with the property / partner."}>
           <div className="space-y-5">
             {travellers.map((t, i) => {
               const s = slots[i];

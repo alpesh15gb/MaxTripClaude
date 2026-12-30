@@ -1,4 +1,5 @@
 "use client";
+import { OFFER } from "@/lib/site/offer";
 import { useActionState, useState, type ReactNode } from "react";
 import { Armchair, CalendarClock, Car, ClipboardCheck, Hotel, IndianRupee, Lightbulb, ShieldCheck, Star } from "lucide-react";
 import { Alert } from "@/components/ui";
@@ -208,7 +209,7 @@ export function PolicyForm({ initial, editable }: { initial: PolicyValues; edita
         </Row>
 
         <div className="px-5 py-4 sm:px-6">
-          <p className="text-xs font-bold uppercase tracking-[0.14em] text-ink-400">Cabs & insurance</p>
+          <p className="text-xs font-bold uppercase tracking-[0.14em] text-ink-400">{OFFER.insurance ? "Cabs & insurance" : "Cabs"}</p>
         </div>
         <Row
           icon={<Car className="h-5 w-5" />}
@@ -240,6 +241,7 @@ export function PolicyForm({ initial, editable }: { initial: PolicyValues; edita
             })}
           </div>
         </Row>
+        {OFFER.insurance ? (
         <Row
           icon={<ShieldCheck className="h-5 w-5" />}
           title="Insurance for international trips"
@@ -255,6 +257,7 @@ export function PolicyForm({ initial, editable }: { initial: PolicyValues; edita
             <span className="text-sm font-semibold text-ink-800">{p.insuranceMandatory ? "Required abroad" : "Optional"}</span>
           </label>
         </Row>
+        ) : p.insuranceMandatory && <input type="hidden" name="insuranceMandatory" value="on" /> /* kept as it was while insurance is off */}
 
         <div className="px-5 py-4 sm:px-6">
           <p className="text-xs font-bold uppercase tracking-[0.14em] text-ink-400">Approvals</p>

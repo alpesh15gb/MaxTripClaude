@@ -1,3 +1,4 @@
+import { OFFER } from "@/lib/site/offer";
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site/seo";
 import { ContactBlock, GrievanceBlock, LegalPage } from "@/components/legal/legal-page";
@@ -32,9 +33,9 @@ export default async function PrivacyPage() {
           body: (
             <ul>
               <li><strong>Account details:</strong> your name, email address, mobile number and a scrambled (hashed) form of your password.</li>
-              <li><strong>Traveller details:</strong> names, gender, date of birth and, for international trips, passport details, nationality and expiry, for everyone on the booking. We ask for birth dates and passport details only when the airline or insurer needs them. Give us another person&apos;s details only if they have agreed.</li>
+              <li><strong>Traveller details:</strong> names, gender, {OFFER.international ? "date of birth and, for international trips, passport details, nationality and expiry" : "and date of birth or passport details"}, for everyone on the booking. We ask for birth dates and passport details only when the airline{OFFER.insurance && " or insurer"} needs them. Give us another person&apos;s details only if they have agreed.</li>
               <li><strong>Booking details:</strong> what you booked, when and for how much, and the messages between you and our desk.</li>
-              <li><strong>Enquiry details:</strong> for tours and visas, your name, mobile number, email, trip plans, and for visas your nationality and whether you hold a passport. We don&apos;t ask for documents on the website.</li>
+              <li><strong>Enquiry details:</strong> {OFFER.visa ? "for tours and visas, your name, mobile number, email, trip plans, and for visas your nationality and whether you hold a passport" : "for tours, your name, mobile number, email and trip plans"}. We don&apos;t ask for documents on the website.</li>
               <li><strong>Company details:</strong> for business accounts, the company&apos;s name, GSTIN and address, and the names, work email addresses and phone numbers of the people who use the account.</li>
               <li><strong>Payment details:</strong> Razorpay handles your card, UPI or bank details. We receive only the payment reference, the method type and whether it succeeded.</li>
               {chat && <li><strong>Chat messages:</strong> what you write or attach in our website chat, the email address you give there, and the page you were on. The chat runs on our own server.</li>}
@@ -48,7 +49,7 @@ export default async function PrivacyPage() {
             <ul>
               <li>To make, change and cancel your bookings and send you tickets, vouchers and updates about your trip.</li>
               <li>To take payments, issue refunds and keep the invoices and records that tax law requires.</li>
-              <li>To answer your questions and complaints, and to reply to tour and visa enquiries.</li>
+              <li>To answer your questions and complaints, and to reply to {OFFER.visa ? "tour and visa" : "tour"} enquiries.</li>
               <li>To contact you about a booking you started and didn&apos;t finish. Tell us if you don&apos;t want this.</li>
               <li>To keep accounts safe, such as limiting repeated sign-in attempts and preventing fraud.</li>
               <li>To understand which routes and pages are used, so we can improve the site.</li>
@@ -62,14 +63,14 @@ export default async function PrivacyPage() {
             <>
               <p>We share only what each party needs:</p>
               <ul>
-                <li>Airlines, hotels, cab operators and insurers, to provide what you booked.</li>
+                <li>{OFFER.insurance ? "Airlines, hotels, cab operators and insurers" : "Airlines, hotels and cab operators"}, to provide what you booked.</li>
                 <li>Our technology and booking partners, which connect us to those providers.</li>
                 <li>Razorpay, to take payments and make refunds.</li>
                 <li>Our email{process.env.SMS_PROVIDER || process.env.WHATSAPP_TOKEN ? ", SMS and WhatsApp" : ""} providers, to send you messages about your booking.</li>
                 {analytics && <li>Google Analytics, which receives information about how the site is used, only if you accept its cookies.</li>}
                 <li>Government and law enforcement bodies, when the law requires it.</li>
               </ul>
-              <p>Some providers, such as airlines and hotels abroad, are outside India. We share data with them only to deliver your booking. We do not sell your personal data.</p>
+              <p>{OFFER.international && "Some providers, such as airlines and hotels abroad, are outside India. We share data with them only to deliver your booking. "}We do not sell your personal data.</p>
             </>
           ),
         },
@@ -84,7 +85,7 @@ export default async function PrivacyPage() {
                 <li>Passport details and birth dates, with the booking they were given for. You can ask us to delete them once the trip is over.</li>
               )}
               <li>Your account and the travellers you saved in it, until you remove them or ask us to close the account.</li>
-              <li>Tour and visa enquiries, {enquiryDays ? `until ${enquiryDays} days after we last worked on them` : "until you ask us to delete them"}.</li>
+              <li>{OFFER.visa ? "Tour and visa enquiries" : "Enquiries"}, {enquiryDays ? `until ${enquiryDays} days after we last worked on them` : "until you ask us to delete them"}.</li>
               <li>Search and usage records, for about 6 months after your last visit.</li>
               <li>Records of the consent you gave, for as long as we hold the details it covers.</li>
             </ul>

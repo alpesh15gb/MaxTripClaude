@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import type { Booking, Company, Payment, Prisma, TravelPolicy } from "@prisma/client";
 import { db } from "@/lib/db";
 import { amendableFor, cabs, flights, hotels, insurance, supplierMode, supplierOf } from "@/lib/providers";
+import { sold } from "@/lib/booking/search-schema";
 import { airportOf } from "@/lib/airports";
 import { isDomestic, CITY_BY_CODE } from "@/lib/providers/mock/data";
 import type { BookResult, CabSearch, FlightSearch, HotelSearch, InsuranceSearch, Product } from "@/lib/providers/types";
@@ -702,6 +703,7 @@ export async function startCheckout(bookingId: string, appUrl: string, opts: { p
 
 /** Before money is taken: the trip hasn't started, and the supplier still sells it at this price. */
 async function renewOffer(b: Booking, it: Itinerary) {
+  if (!sold(b.product, it.search)) throw new BookingError("We don't offer this kind of trip online at the moment, so nothing was charged.", "SEARCH");
   const late = tooLate(b);
   if (late) throw new BookingError(late, "SEARCH");
   await renewInsurance(b, it);

@@ -9,7 +9,7 @@
 //    and all of them share the daily background budget (SEARCH_BACKGROUND_PER_DAY, default 300).
 //    SEARCH_BACKGROUND=off or SEARCH_WARM_TOP=0 with no pinned routes turns this off.
 import { addDays, toDay } from "@/lib/format";
-import { CITIES } from "@/lib/providers/mock/data";
+import { CITIES, sellsCity, sellsRoute } from "@/lib/providers/mock/data";
 import { warmHotelStatic } from "@/lib/providers/tripjack/hotels";
 import { backgroundOn, enqueue } from "./background";
 import { flightKey, popularRoutes, warmFlights } from "./flights";
@@ -35,7 +35,7 @@ export async function routesToWarm(): Promise<{ from: string; to: string; cabin:
   const seen = new Set<string>();
   return [...pinned, ...popular].filter((r) => {
     const k = `${r.from}-${r.to}-${r.cabin}`;
-    if (seen.has(k) || r.from === r.to) return false;
+    if (seen.has(k) || r.from === r.to || !sellsRoute(r.from, r.to)) return false;
     seen.add(k);
     return true;
   });
@@ -59,7 +59,7 @@ export function startWarmup() {
   g.__mtWarmup = true;
 
   setTimeout(() => {
-    warmHotelStatic(CITIES.filter((c) => c.popular).map((c) => c.code)).catch((e) => console.warn("[warmup] hotels:", (e as Error).message));
+    warmHotelStatic(CITIES.filter((c) => c.popular && sellsCity(c.code)).map((c) => c.code)).catch((e) => console.warn("[warmup] hotels:", (e as Error).message));
   }, 5000);
 
   if (!backgroundOn()) return;

@@ -1,13 +1,16 @@
 import { SearchLink } from "@/components/search/prefetch-link";
 import { ArrowRight } from "lucide-react";
 import { addDays, toDay } from "@/lib/format";
-import { AIRPORT_BY_CODE } from "@/lib/providers/mock/data";
+import { AIRPORT_BY_CODE, sellsRoute } from "@/lib/providers/mock/data";
 import { flightSearchUrl } from "@/lib/search-params";
 
-const ROUTES: [string, string][] = [
+const ALL_ROUTES: [string, string][] = [
   ["DEL", "BOM"], ["BOM", "DEL"], ["BLR", "DEL"], ["DEL", "GOI"], ["BOM", "BLR"], ["HYD", "DEL"],
   ["DEL", "DXB"], ["BOM", "DXB"], ["DEL", "SIN"], ["BLR", "BKK"], ["MAA", "SIN"], ["DEL", "LHR"],
+  // These fill in when trips abroad are off.
+  ["HYD", "BOM"], ["HYD", "BLR"], ["HYD", "GOI"], ["MAA", "DEL"], ["CCU", "BLR"], ["PNQ", "DEL"],
 ];
+const ROUTES = ALL_ROUTES.filter(([a, b]) => sellsRoute(a, b)).slice(0, 12);
 
 export function PopularRoutes() {
   const date = toDay(addDays(new Date(), 7));

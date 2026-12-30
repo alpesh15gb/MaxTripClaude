@@ -1,9 +1,10 @@
 // "Complete your trip" suggestions after a booking, prefilled from the itinerary.
+import { OFFER } from "@/lib/site/offer";
 import Link from "next/link";
 import { ArrowRight, BedDouble, Car, ShieldCheck, Plane } from "lucide-react";
 import type { Itinerary } from "@/lib/booking/types";
 import { airportOf } from "@/lib/airports";
-import { AIRPORTS, CITIES, isDomestic } from "@/lib/providers/mock/data";
+import { AIRPORTS, CITIES, isDomestic, sellsCity } from "@/lib/providers/mock/data";
 import { isReturnSeg } from "@/lib/providers/types";
 import { cabSearchUrl, flightSearchUrl, hotelSearchUrl, insuranceSearchUrl } from "@/lib/search-params";
 import { addDays, toDay } from "@/lib/format";
@@ -36,7 +37,7 @@ export function crossSellFor(it: Itinerary): Offer[] {
       });
     }
     const cc = ap ? cityCode(ap.city) : undefined;
-    if (cc) {
+    if (cc && sellsCity(cc)) {
       out.push({
         href: hotelSearchUrl({ city: cc, checkIn: last.arrive.slice(0, 10), checkOut: it.search.returnDate ?? toDay(addDays(new Date(last.arrive.slice(0, 10)), 2)), rooms: [{ adults: Math.min(4, Math.max(1, pax.adults)), children: Math.min(3, pax.children) }] }),
         icon: BedDouble,
@@ -45,7 +46,7 @@ export function crossSellFor(it: Itinerary): Offer[] {
         tone: "bg-brand-50 text-brand-600",
       });
     }
-    out.push({
+    if (OFFER.insurance) out.push({
       href: insuranceSearchUrl({
         tripType: isDomestic(it.search.from, it.search.to) ? "DOMESTIC" : "INTERNATIONAL",
         destination: ap?.city ?? it.search.to,
@@ -73,7 +74,7 @@ export function crossSellFor(it: Itinerary): Offer[] {
     }
     const intl = CITIES.find((c) => c.name === it.hotel.city)?.country !== "India";
     const guests = it.search.rooms.reduce((a, r) => a + r.adults, 0);
-    out.push({
+    if (OFFER.insurance) out.push({
       href: insuranceSearchUrl({ tripType: intl ? "INTERNATIONAL" : "DOMESTIC", destination: it.hotel.city, startDate: it.search.checkIn, endDate: it.search.checkOut, travellers: guests, ages: Array(Math.min(9, guests)).fill(30) }),
       icon: ShieldCheck,
       title: "Insure your stay",

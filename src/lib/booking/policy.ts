@@ -1,3 +1,4 @@
+import { OFFER } from "@/lib/site/offer";
 import type { TravelPolicy } from "@prisma/client";
 import { CABIN_RANK, CABIN_LABEL, type Cabin } from "@/lib/providers/types";
 import { isDomestic } from "@/lib/providers/mock/data";
@@ -22,7 +23,7 @@ export function policyViolations(policy: TravelPolicy | null | undefined, it: It
     if (CABIN_RANK[cabin] > CABIN_RANK[policy.maxCabin as Cabin]) v.push(`${CABIN_LABEL[cabin]} is above the allowed ${CABIN_LABEL[policy.maxCabin as Cabin]} cabin.`);
     const pax = it.search.pax.adults + it.search.pax.children;
     if (total / Math.max(1, pax) > policy.maxFlightFare) v.push(`Fare of ${money(total / Math.max(1, pax))} per traveller is above the ${money(policy.maxFlightFare)} limit.`);
-    if (policy.insuranceMandatory && !opts.insured && !isDomestic(it.search.from, it.search.to)) v.push("Travel insurance is required for trips abroad.");
+    if (OFFER.insurance && policy.insuranceMandatory && !opts.insured && !isDomestic(it.search.from, it.search.to)) v.push("Travel insurance is required for trips abroad.");
   }
   if (it.kind === "HOTEL") {
     const perNight = total / Math.max(1, it.nights) / Math.max(1, it.search.rooms.length);

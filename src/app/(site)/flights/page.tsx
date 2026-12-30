@@ -23,6 +23,7 @@ import { FlightJourney } from "@/components/search/search-scene";
 import { DestinationScene } from "@/components/search/destination-scene";
 import { PriceFreshness } from "@/components/search/price-freshness";
 import { ResultsSkeleton } from "@/components/flights/results-skeleton";
+import { OFFER } from "@/lib/site/offer";
 import { airportOf } from "@/lib/airports";
 import { isDomestic } from "@/lib/providers/mock/data";
 import { parseFlightSearch } from "@/lib/flight-search-params";
@@ -35,7 +36,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
   if (!q)
     return pageMetadata({
       title: "Cheap flights, live fares",
-      description: "Search domestic and international flights from Hyderabad and across India. Live fares from all major airlines, taxes included, e-tickets by email.",
+      description: `Search ${OFFER.international ? "domestic and international" : "domestic"} flights from Hyderabad and across India. Live fares from all major airlines, taxes included, e-tickets by email.`,
       path: "/flights",
     });
   // A search result page points search engines to the route's own page.
@@ -205,7 +206,7 @@ function FlightsLanding() {
         <div className="container-page relative">
           <MaxiBanner pose="flying" />
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent-300">Flights</p>
-          <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">Search 500+ airlines in one go</h1>
+          <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">{OFFER.international ? "Search 500+ airlines in one go" : "Search flights across India in one go"}</h1>
           <p className="mt-2 max-w-xl text-white/75">Live fares, clear baggage rules and the final price before you pay.</p>
         </div>
       </section>

@@ -12,7 +12,8 @@ import { getSettings } from "@/lib/pricing";
 import { fmtDate } from "@/lib/format";
 import { CONSENT_NEEDED, consentStamp } from "@/lib/legal/version";
 
-import { BUDGETS, HOTEL_TYPES, VISA_PURPOSES } from "@/lib/enquiry-options";
+import { OFFER } from "@/lib/site/offer";
+import { BUDGETS, HOTEL_TYPES, VISA_PURPOSES, isAbroad } from "@/lib/enquiry-options";
 export { ENQUIRY_STATUSES, ENQUIRY_STATUS_LABEL, type EnquiryStatus } from "@/lib/enquiry-options";
 
 const name = z.string().trim().min(2, "Enter your name").max(80);
@@ -31,7 +32,12 @@ const contact = { consent, name, phone, email, city: optText(60), notes: optText
 export const tourSchema = z
   .object({
     kind: z.literal("TOUR"),
-    destination: z.string().trim().min(2, "Where would you like to go?").max(80),
+    destination: z
+      .string()
+      .trim()
+      .min(2, "Where would you like to go?")
+      .max(80)
+      .refine((d) => OFFER.international || !isAbroad(d), "We plan holidays within India at the moment. Please pick a place in India."),
     from: optText(60),
     date: day.optional().or(z.literal("").transform(() => undefined)),
     flexible: z.coerce.boolean().optional(),
@@ -112,6 +118,7 @@ export const TOO_MANY_ENQUIRIES = "You've sent a few enquiries already. Please c
 export type EnquiryResult = { ok: true; ref: string; kind: "TOUR" | "VISA" } | { ok: false; errors: Record<string, string>; message?: string };
 
 export async function createEnquiry(raw: Record<string, unknown>, meta: { userId?: string | null; /** Asked only once the form is filled in right, so typing mistakes don't use up anyone's tries. */ allowed?: () => boolean }): Promise<EnquiryResult> {
+  if (raw.kind === "VISA" && !OFFER.visa) return { ok: false, errors: {}, message: "We don't offer visa help at the moment." };
   const schema = raw.kind === "VISA" ? visaSchema : tourSchema;
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {

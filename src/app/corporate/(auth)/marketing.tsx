@@ -1,3 +1,4 @@
+import { OFFER } from "@/lib/site/offer";
 import { BadgeCheck, ClipboardCheck, FileText, Landmark, Scale } from "lucide-react";
 import { BizLogoLight } from "@/components/corporate/biz-logo";
 
@@ -17,7 +18,7 @@ export function MarketingPanel() {
       <div className="relative max-w-lg">
         <p className="text-sm font-bold uppercase tracking-[0.16em] text-accent-300">MaxTravel for Business</p>
         <h1 className="mt-3 text-4xl font-extrabold leading-[1.1] tracking-tight text-white xl:text-5xl">Business travel, sorted.</h1>
-        <p className="mt-4 text-lg text-white/70">Flights, hotels, cabs and insurance for your whole team — with your rules built in.</p>
+        <p className="mt-4 text-lg text-white/70">{OFFER.insurance ? "Flights, hotels, cabs and insurance" : "Flights, hotels and cabs"} for your whole team — with your rules built in.</p>
         <ul className="mt-10 grid gap-5 sm:grid-cols-2">
           {POINTS.map((p) => (
             <li key={p.title} className="rounded-2xl border border-white/10 bg-white/[0.06] p-4 backdrop-blur-sm">

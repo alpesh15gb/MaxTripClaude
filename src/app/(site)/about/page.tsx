@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site/seo";
+import { OFFER, pageOff } from "@/lib/site/offer";
 import Link from "next/link";
 import { BedDouble, Car, Plane, ShieldCheck, Stamp, TreePalm } from "lucide-react";
 import { ContactBlock, GrievanceBlock } from "@/components/legal/legal-page";
@@ -10,13 +11,13 @@ import { sellerDetails } from "@/lib/legal/seller";
 export const metadata: Metadata = pageMetadata({ title: "About us", description: `${BRAND.name} is a travel agency in Ramgopalpet, Secunderabad. Who we are, what we book and how we make money.`, path: "/about" });
 
 const BOOK = [
-  { icon: Plane, t: "Flights", d: "Domestic and international, with the fare rules shown before you pay.", href: "/flights" },
+  { icon: Plane, t: "Flights", d: OFFER.international ? "Domestic and international, with the fare rules shown before you pay." : "Flights across India, with the fare rules shown before you pay.", href: "/flights" },
   { icon: BedDouble, t: "Hotels", d: "Rooms with their cancellation policy beside the price.", href: "/hotels" },
   { icon: Car, t: "Cabs", d: "Airport transfers, outstation trips and hourly rides.", href: "/cabs" },
   { icon: ShieldCheck, t: "Travel insurance", d: "TripSafe plans, issued by the insurer named on the policy.", href: "/insurance" },
   { icon: TreePalm, t: "Tour packages", d: "Planned by our desk around your dates and budget.", href: "/tours" },
   { icon: Stamp, t: "Visa help", d: "Document checks and help with the application.", href: "/visa" },
-];
+].filter((b) => !pageOff(b.href));
 
 export default async function AboutPage() {
   const s = await sellerDetails();
@@ -28,7 +29,7 @@ export default async function AboutPage() {
         <p>
           MaxTravel is the website of {s.legalName === s.tradingName ? s.tradingName : `${s.legalName}, trading as ${s.tradingName}`}, a travel agency in Ramgopalpet, Secunderabad. You can book here yourself, or call us or visit the office and have our desk do it. We are open {s.hours}.
         </p>
-        <p>We are an agent. The flight, stay, ride or cover is provided by the airline, hotel, cab operator or insurer you choose, and we help you if something goes wrong with it.</p>
+        <p>We are an agent. {OFFER.insurance ? "The flight, stay, ride or cover is provided by the airline, hotel, cab operator or insurer you choose" : "The flight, stay or ride is provided by the airline, hotel or cab operator you choose"}, and we help you if something goes wrong with it.</p>
       </div>
 
       <h2 className="mt-10 text-xl font-bold text-ink-900">What you can book</h2>

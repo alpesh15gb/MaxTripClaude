@@ -2,6 +2,7 @@
 // Airports: this file holds the most searched ones and every Indian one, which is what the browser needs
 // up front. The other 4,000 are in "@/lib/airports"; look airports up there in server code.
 import { INDIA_ROWS } from "@/lib/airports/india-data";
+import { OFFER, sellsCountry } from "@/lib/site/offer";
 
 export interface Airport {
   code: string;
@@ -78,6 +79,11 @@ export const AIRPORT_BY_CODE: Record<string, Airport> = Object.fromEntries(AIRPO
 
 export const isDomestic = (a: string, b: string) =>
   AIRPORT_BY_CODE[a]?.country === "India" && AIRPORT_BY_CODE[b]?.country === "India";
+
+/** Both ends are places we sell flights to and from. */
+export const sellsRoute = (a: string, b: string) => OFFER.international || isDomestic(a, b);
+/** A city we sell hotels in. */
+export const sellsCity = (code: string) => sellsCountry(CITY_BY_CODE[code]?.country);
 
 export interface Airline {
   code: string;
@@ -182,9 +188,10 @@ export function rankAirports(list: Airport[], q: string, limit = 8): Airport[] {
   return hits.sort((x, y) => x.score - y.score || x.i - y.i).slice(0, limit).map((h) => h.a);
 }
 /** Among the airports in this file. The search box moves on to every airport once those have loaded. */
-export const searchAirports = (q: string, limit = 8) => rankAirports(AIRPORTS, q, limit);
+export const searchAirports = (q: string, limit = 8) => rankAirports(AIRPORTS.filter((a) => sellsCountry(a.country)), q, limit);
 export function searchCities(q: string, limit = 8) {
   const s = q.trim().toLowerCase();
-  if (!s) return CITIES.slice(0, limit);
-  return CITIES.filter((c) => c.name.toLowerCase().includes(s) || c.state.toLowerCase().includes(s) || c.code.toLowerCase() === s).slice(0, limit);
+  const list = CITIES.filter((c) => sellsCountry(c.country));
+  if (!s) return list.slice(0, limit);
+  return list.filter((c) => c.name.toLowerCase().includes(s) || c.state.toLowerCase().includes(s) || c.code.toLowerCase() === s).slice(0, limit);
 }

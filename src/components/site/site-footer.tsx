@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AtSign, Briefcase, Clock, Headset, Lock, Mail, MapPin } from "lucide-react";
 import { Logo } from "@/components/logo";
+import { OFFER, listOf, pageOff } from "@/lib/site/offer";
 import { getSettings } from "@/lib/pricing";
 import { BRAND, altEmailFor, telHref } from "@/lib/brand";
 import { LEGAL_PAGES, legalFrom } from "@/lib/legal/seller";
@@ -33,7 +34,7 @@ export async function SiteFooter() {
       <div className="container-page grid grid-cols-2 gap-x-6 gap-y-10 py-12 md:grid-cols-[1.4fr_repeat(3,1fr)]">
         <div className="col-span-2 md:col-span-1">
           <Logo tagline />
-          <p className="mt-4 max-w-xs text-sm leading-relaxed text-ink-500">Flights, hotels, cabs and travel insurance with clear prices, from a travel agency you can walk into in Secunderabad.</p>
+          <p className="mt-4 max-w-xs text-sm leading-relaxed text-ink-500">{listOf(["Flights", "hotels", "cabs", OFFER.insurance && "travel insurance"])} with clear prices, from a travel agency you can walk into in Secunderabad.</p>
           <div className="mt-5 space-y-2 text-sm">
             <a href={telHref(phone)} className="flex items-center gap-2.5 font-semibold text-ink-800 hover:text-brand-700">
               <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-600"><Headset className="h-4 w-4" aria-hidden /></span>
@@ -67,7 +68,7 @@ export async function SiteFooter() {
           <div key={c.title} className={c.title === "Business" ? "col-span-2 md:col-span-1" : undefined}>
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-ink-400">{c.title}</p>
             <ul className="mt-4 space-y-2.5">
-              {c.links.map(([label, href]) => (
+              {c.links.filter(([, href]) => !pageOff(href)).map(([label, href]) => (
                 <li key={href}>
                   <Link href={href} className="text-sm font-medium text-ink-600 hover:text-brand-700">{label}</Link>
                 </li>

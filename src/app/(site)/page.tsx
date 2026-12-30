@@ -26,8 +26,9 @@ import { supplierMode } from "@/lib/providers";
 import { cachedCalendar, searchFlights } from "@/lib/search/flights";
 import { SearchLink } from "@/components/search/prefetch-link";
 import { airportOf } from "@/lib/airports";
-import { CITIES, isDomestic } from "@/lib/providers/mock/data";
+import { CITIES, isDomestic, sellsCity, sellsRoute } from "@/lib/providers/mock/data";
 import { feeNote, priceList } from "@/lib/pricing";
+import { OFFER, listOf, pageOff } from "@/lib/site/offer";
 import { BRAND } from "@/lib/brand";
 import { flightSearchUrl, hotelSearchUrl } from "@/lib/search-params";
 import { currentActor } from "@/app/actions/booking";
@@ -38,13 +39,13 @@ import type { Metadata } from "next";
 export const metadata: Metadata = pageMetadata({
   title: "MaxTravel · Flights, Hotels, Cabs & Holidays from Hyderabad",
   absoluteTitle: true,
-  description: "Book flights, hotels, cabs, travel insurance and holidays with Max Travel, a real travel desk in Secunderabad, Hyderabad. Taxes included, fees shown upfront.",
+  description: `Book ${listOf(["flights", "hotels", "cabs", OFFER.insurance && "travel insurance", "holidays"])} with Max Travel, a real travel desk in Secunderabad, Hyderabad. Taxes included, fees shown upfront.`,
   path: "/",
 });
 
 export const dynamic = "force-dynamic";
 
-const ROUTES: [string, string][] = [
+const ALL_ROUTES: [string, string][] = [
   ["DEL", "BOM"],
   ["BOM", "GOI"],
   ["BLR", "DEL"],
@@ -53,7 +54,11 @@ const ROUTES: [string, string][] = [
   ["MAA", "DEL"],
   ["BOM", "SIN"],
   ["CCU", "BLR"],
+  // These two fill in when trips abroad are off.
+  ["HYD", "DEL"],
+  ["HYD", "BOM"],
 ];
+const ROUTES = ALL_ROUTES.filter(([a, b]) => sellsRoute(a, b)).slice(0, 8);
 
 async function routeFares() {
   const date = toDay(addDays(new Date(), 7));
@@ -91,6 +96,7 @@ async function offers() {
       take: 8,
     })
     .then((list) => list.filter((p) => p.usageLimit == null || p.usedCount < p.usageLimit))
+    .then((list) => list.filter((p) => OFFER.insurance || p.products !== "INSURANCE"))
     .catch(() => []);
 }
 
@@ -108,7 +114,7 @@ export default async function Home() {
   const [promos, routes, fees] = await Promise.all([offers(), routeFares(), currentActor().then((a) => feeNote("FLIGHT", a.channel))]);
   const inDate = toDay(addDays(new Date(), 14));
   const outDate = toDay(addDays(new Date(), 16));
-  const destinations = CITIES.filter((c) => c.popular).slice(0, 9);
+  const destinations = [...CITIES.filter((c) => c.popular), ...CITIES.filter((c) => !c.popular)].filter((c) => sellsCity(c.code)).slice(0, 9);
 
   return (
     <>
@@ -122,13 +128,13 @@ export default async function Home() {
         <div className="container-page relative pt-12 sm:pt-16 lg:pt-20">
           <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-white/90 ring-1 ring-white/15 backdrop-blur">
             <Sparkles className="h-3.5 w-3.5 text-accent-300" aria-hidden />
-            Flights · Hotels · Cabs · Insurance · Holidays · Visa
+            {["Flights", "Hotels", "Cabs", OFFER.insurance && "Insurance", "Holidays", OFFER.visa && "Visa"].filter(Boolean).join(" · ")}
           </p>
           <h1 className="mt-5 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight text-balance sm:text-5xl lg:text-6xl">
             Book flights, hotels &amp; cabs. <span className="bg-gradient-to-r from-accent-300 to-accent-500 bg-clip-text text-transparent">Clear prices.</span> Easy booking.
           </h1>
           <p className="mt-4 max-w-xl text-base text-white/75 sm:text-lg">
-            Flights, hotels, cabs, travel insurance and holidays in one place, with taxes included and our booking fee shown upfront. Booked online or with our travel desk in Secunderabad, Hyderabad.
+            {listOf(["Flights", "hotels", "cabs", OFFER.insurance && "travel insurance", "holidays"])} in one place, with taxes included and our booking fee shown upfront. Booked online or with our travel desk in Secunderabad, Hyderabad.
           </p>
         </div>
       </section>
@@ -163,7 +169,7 @@ export default async function Home() {
                 <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft">
                   <div className={`relative bg-gradient-to-br ${OFFER_STYLE[i % OFFER_STYLE.length]} px-4 pb-4 pt-4 text-white`}>
                     <BadgePercent className="absolute right-3 top-3 h-12 w-12 text-white/15" aria-hidden />
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-white/75">{p.products.split(",").length >= 4 ? "All bookings" : p.products.split(",").map((x) => PRODUCT_NAME[x] ?? x).join(" · ")}</p>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-white/75">{p.products.split(",").length >= 4 ? "All bookings" : p.products.split(",").filter((x) => x !== "INSURANCE" || OFFER.insurance).map((x) => PRODUCT_NAME[x] ?? x).join(" · ")}</p>
                     <p className="mt-1 text-lg font-extrabold leading-snug">{p.title}</p>
                   </div>
                   <div className="flex flex-1 flex-col justify-between gap-3 p-4">
@@ -257,14 +263,14 @@ export default async function Home() {
         </ul>
       </section>
 
-      {/* Holidays and visas: enquiry forms, the travel desk calls back */}
+      {/* Holidays and visas (when offered): enquiry forms, the travel desk calls back */}
       <section className="container-page mt-16" aria-labelledby="desk">
-        <SectionTitle eyebrow="Planned by our travel desk" title={<span id="desk">Holidays and visas, sorted for you</span>} sub="Tell us what you need in a minute. We call back with a plan and a price." />
-        <div className="grid gap-4 sm:grid-cols-2">
+        <SectionTitle eyebrow="Planned by our travel desk" title={<span id="desk">{OFFER.visa ? "Holidays and visas, sorted for you" : "Holidays, sorted for you"}</span>} sub="Tell us what you need in a minute. We call back with a plan and a price." />
+        <div className={OFFER.visa ? "grid gap-4 sm:grid-cols-2" : "grid gap-4"}>
           {[
-            { href: "/tours", icon: <TreePalm className="h-6 w-6" />, t: "Tour packages", s: "Dubai, Bali, Thailand, Kashmir, Kerala and more, with flights, hotels and sightseeing in one plan.", cta: "Plan my holiday", tone: "from-amber-500 to-rose-500" },
+            { href: "/tours", icon: <TreePalm className="h-6 w-6" />, t: "Tour packages", s: `${OFFER.international ? "Dubai, Bali, Thailand, Kashmir, Kerala" : "Kashmir, Kerala, Goa, Himachal, Andaman"} and more, with flights, hotels and sightseeing in one plan.`, cta: "Plan my holiday", tone: "from-amber-500 to-rose-500" },
             { href: "/visa", icon: <Stamp className="h-6 w-6" />, t: "Visa help", s: "Tourist, business and family visit visas. We check your documents and help with the application.", cta: "Ask about a visa", tone: "from-brand-500 to-brand-800" },
-          ].map((c) => (
+          ].filter((c) => !pageOff(c.href)).map((c) => (
             <Link key={c.href} href={c.href} className="group flex items-start gap-4 rounded-2xl border border-ink-100 bg-white p-5 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift">
               <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br ${c.tone} text-white`}>{c.icon}</span>
               <span className="min-w-0">
@@ -340,7 +346,7 @@ export default async function Home() {
         <ul className="grid grid-cols-2 divide-ink-100 rounded-3xl border border-ink-100 bg-white shadow-soft sm:grid-cols-4 sm:divide-x">
           {[
             // Facts only. The rating comes from brand.ts, with the number of reviews and when it was read.
-            { v: "4-in-1", s: "Flights, hotels, cabs & insurance" },
+            OFFER.insurance ? { v: "4-in-1", s: "Flights, hotels, cabs & insurance" } : { v: "3-in-1", s: "Flights, hotels & cabs" },
             { v: "₹0", s: "Hidden charges at checkout" },
             { v: "Invoice", s: "With every booking" },
             { v: `${BRAND.rating.value.toFixed(1)}★`, s: `Google rating from ${BRAND.rating.count} reviews, ${BRAND.rating.asOf}` },

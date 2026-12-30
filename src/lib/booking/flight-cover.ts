@@ -6,6 +6,7 @@ import { amountOnly, tidyCoverText, withoutCruise } from "@/lib/insurance-text";
 import { cached } from "@/lib/search-cache";
 import { activeRules, markupFor, pickRule } from "@/lib/pricing";
 import { insurance, isReturnSeg, SupplierError } from "@/lib/providers";
+import { OFFER } from "@/lib/site/offer";
 import { airportOf } from "@/lib/airports";
 import type { InsurancePlan, InsuranceSearch } from "@/lib/providers/types";
 import type { Itinerary, Traveller } from "./types";
@@ -40,7 +41,7 @@ export interface CoverOffer {
   recommended: boolean;
 }
 
-export const coverEnabled = () => process.env.FLIGHT_INSURANCE !== "off";
+export const coverEnabled = () => OFFER.insurance && process.env.FLIGHT_INSURANCE !== "off";
 
 const DEFAULT_AGE = { ADULT: 30, CHILD: 8, INFANT: 1 } as const;
 // The supplier's country for the airport wins; then our airport list. An airport neither knows is
@@ -142,6 +143,7 @@ export async function coverOffers(it: FlightIt, channel: "B2C" | "CORPORATE", co
  * saves their details. Throws a SupplierError when the plan can't be offered for them.
  */
 export async function priceCover(it: FlightIt, travellers: Traveller[], planId: string, channel: "B2C" | "CORPORATE", companyId?: string | null): Promise<FlightCover> {
+  if (!OFFER.insurance) throw new SupplierError("We don't offer travel insurance at the moment. Please continue without it.", "NOT_COVERED");
   const ages = travellers.map((t) => (t.dob ? ageOn(t.dob, it.search.date) : DEFAULT_AGE[t.type]));
   const search = coverSearchFor(it, ages);
   if (!search) throw new SupplierError("Travel insurance isn't available for this trip.", "NOT_COVERED");

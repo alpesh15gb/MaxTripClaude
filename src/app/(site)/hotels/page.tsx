@@ -16,7 +16,8 @@ import { HotelScan } from "@/components/search/search-scene";
 import { PriceFreshness } from "@/components/search/price-freshness";
 import { HotelResultsSkeleton } from "@/components/hotels/results-skeleton";
 import { Suspense } from "react";
-import { CITIES, CITY_BY_CODE } from "@/lib/providers/mock/data";
+import { OFFER } from "@/lib/site/offer";
+import { CITIES, CITY_BY_CODE, sellsCity } from "@/lib/providers/mock/data";
 import { hotelSearchQuery, parseHotelSearch } from "@/lib/search-params";
 import { feeNote, priceList } from "@/lib/pricing";
 import { currentActor } from "@/app/actions/booking";
@@ -33,7 +34,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
   if (city) return { title: `Hotels in ${city}`, alternates: { canonical: cityPath(q!.city) } };
   return pageMetadata({
     title: "Hotels, resorts & homestays",
-    description: "Compare hotels, resorts and homestays in Goa, Delhi, Mumbai, Bengaluru, Dubai, Bali and more. Final price with taxes shown upfront, booked with a real travel desk.",
+    description: `Compare hotels, resorts and homestays in Goa, Delhi, Mumbai, Bengaluru, ${OFFER.international ? "Dubai, Bali" : "Jaipur, Kochi"} and more. Final price with taxes shown upfront, booked with a real travel desk.`,
     path: "/hotels",
   });
 }
@@ -128,7 +129,7 @@ async function HotelResultsSection({ q, fresh }: { q: HotelSearch; fresh: boolea
 }
 
 function Landing() {
-  const popular = CITIES.filter((c) => c.popular);
+  const popular = CITIES.filter((c) => c.popular && sellsCity(c.code));
   return (
     <div className="min-h-dvh bg-ink-50 pb-20">
       <ProductHero

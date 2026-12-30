@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { adminPageFor } from "@/lib/admin/path";
+import { pageOff } from "@/lib/site/offer";
 import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor-cookie";
 
 // Gives every browser an anonymous visitor id so the admin can see where shoppers drop off, and answers
@@ -22,6 +23,11 @@ export function middleware(req: NextRequest) {
     res = url.pathname === req.nextUrl.pathname ? NextResponse.next(init) : NextResponse.rewrite(url, init);
     // Kept out of search engines here rather than in robots.txt, which would tell everyone the address.
     if (page !== "hidden") res.headers.set("X-Robots-Tag", "noindex, nofollow");
+  } else if (pageOff(req.nextUrl.pathname)) {
+    const url = req.nextUrl.clone();
+    url.pathname = "/no-such-page";
+    url.search = "";
+    res = NextResponse.rewrite(url, init);
   } else res = NextResponse.next(init);
 
   if (id) res.cookies.set(VISITOR_COOKIE, id, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 365 });

@@ -1,3 +1,4 @@
+import { OFFER } from "@/lib/site/offer";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, CalendarDays, Car, ClipboardCheck, Hotel, Hourglass, IndianRupee, Luggage, Plane, ShieldCheck, Wallet } from "lucide-react";
@@ -18,7 +19,7 @@ const TILES = [
   { href: "/flights", label: "Flights", sub: "Corporate fares", icon: Plane, tone: "from-brand-500 to-brand-700" },
   { href: "/hotels", label: "Hotels", sub: "Stays within policy", icon: Hotel, tone: "from-accent-400 to-accent-600" },
   { href: "/cabs", label: "Cabs", sub: "Airport & city rides", icon: Car, tone: "from-emerald-500 to-emerald-700" },
-  { href: "/insurance", label: "Insurance", sub: "Cover for trips abroad", icon: ShieldCheck, tone: "from-sky-500 to-sky-700" },
+  ...(OFFER.insurance ? [{ href: "/insurance", label: "Insurance", sub: "Cover for trips abroad", icon: ShieldCheck, tone: "from-sky-500 to-sky-700" }] : []),
 ];
 
 const PRODUCT_ICON = { FLIGHT: Plane, HOTEL: Hotel, CAB: Car, INSURANCE: ShieldCheck } as const;

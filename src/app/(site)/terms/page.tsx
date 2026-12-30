@@ -1,10 +1,11 @@
+import { OFFER } from "@/lib/site/offer";
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site/seo";
 import Link from "next/link";
 import { ContactBlock, GrievanceBlock, LegalPage } from "@/components/legal/legal-page";
 import { sellerDetails } from "@/lib/legal/seller";
 
-export const metadata: Metadata = pageMetadata({ title: "Terms of use", description: "The terms for using MaxTravel and booking flights, hotels, cabs and travel insurance with Max Travel.", path: "/terms" });
+export const metadata: Metadata = pageMetadata({ title: "Terms of use", description: `The terms for using MaxTravel and booking ${OFFER.insurance ? "flights, hotels, cabs and travel insurance" : "flights, hotels and cabs"} with Max Travel.`, path: "/terms" });
 
 export default async function TermsPage() {
   const s = await sellerDetails();
@@ -25,8 +26,8 @@ export default async function TermsPage() {
           title: "What we do",
           body: (
             <>
-              <p>We are a travel agent. We book flights, hotels, cabs and travel insurance for you with airlines, hotels, transport operators and insurers (the &quot;service providers&quot;), through our booking partners. The flight, the stay, the ride or the cover is provided by that service provider, not by us.</p>
-              <p>Each service provider has its own conditions, such as an airline&apos;s fare rules, a hotel&apos;s check-in and cancellation policy or an insurer&apos;s policy wording. They form part of your booking, and we show the key ones before you pay.</p>
+              <p>We are a travel agent. We book {OFFER.insurance ? "flights, hotels, cabs and travel insurance for you with airlines, hotels, transport operators and insurers" : "flights, hotels and cabs for you with airlines, hotels and transport operators"} (the &quot;service providers&quot;), through our booking partners. {OFFER.insurance ? "The flight, the stay, the ride or the cover" : "The flight, the stay or the ride"} is provided by that service provider, not by us.</p>
+              <p>Each service provider has its own conditions, such as an airline&apos;s fare rules{OFFER.insurance ? ", a hotel's check-in and cancellation policy or an insurer's policy wording" : " or a hotel's check-in and cancellation policy"}. They form part of your booking, and we show the key ones before you pay.</p>
             </>
           ),
         },
@@ -63,8 +64,8 @@ export default async function TermsPage() {
           title: "Traveller details and documents",
           body: (
             <ul>
-              <li>Enter names exactly as they appear on the ID or passport each traveller will carry. Airlines may refuse boarding or charge for name corrections.</li>
-              <li>You are responsible for valid ID, passports, visas, health requirements and any permits needed for your trip. Our visa help is advice and paperwork support; the decision rests with the embassy or authority.</li>
+              <li>Enter names exactly as they appear on the {OFFER.international ? "ID or passport" : "government ID"} each traveller will carry. Airlines may refuse boarding or charge for name corrections.</li>
+              <li>You are responsible for {OFFER.international ? "valid ID, passports, visas, health requirements and any permits" : "valid ID and any permits"} needed for your trip.{OFFER.visa && " Our visa help is advice and paperwork support; the decision rests with the embassy or authority."}</li>
               <li>Reach the airport, hotel or pick-up point in good time. A missed flight or no-show is treated as the service provider&apos;s rules say. The fare is usually not refundable, but on flights you can still claim the airport taxes and fees.</li>
             </ul>
           ),
@@ -78,10 +79,10 @@ export default async function TermsPage() {
             </>
           ),
         },
-        {
+        ...(OFFER.insurance ? [{
           title: "Travel insurance (TripSafe)",
           body: <p>Travel insurance offered at checkout is issued by the insurer named on your policy. Claims are decided by the insurer under its policy wording. We help you file a claim but can&apos;t decide it.</p>,
-        },
+        }] : []),
         {
           title: "Using the website fairly",
           body: (
@@ -103,7 +104,7 @@ export default async function TermsPage() {
         },
         {
           title: "Content and trademarks",
-          body: <p>The website&apos;s design, text and software belong to us or our licensors. Airline, hotel and insurer names and logos belong to their owners and are shown only to describe what you are booking.</p>,
+          body: <p>The website&apos;s design, text and software belong to us or our licensors. {OFFER.insurance ? "Airline, hotel and insurer" : "Airline and hotel"} names and logos belong to their owners and are shown only to describe what you are booking.</p>,
         },
         {
           title: "Law and disputes",

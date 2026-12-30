@@ -1,4 +1,5 @@
 "use client";
+import { OFFER } from "@/lib/site/offer";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -56,10 +57,10 @@ const NAV: { section?: string; items: NavItem[] }[] = [
 ];
 
 const BOOK = [
-  { href: "/flights", label: "Flights", sub: "Domestic & international", icon: Plane, tone: "bg-brand-50 text-brand-600" },
+  { href: "/flights", label: "Flights", sub: OFFER.international ? "Domestic & international" : "Across India", icon: Plane, tone: "bg-brand-50 text-brand-600" },
   { href: "/hotels", label: "Hotels", sub: "Stays within policy", icon: Hotel, tone: "bg-accent-50 text-accent-600" },
   { href: "/cabs", label: "Cabs", sub: "Airport & city rides", icon: Car, tone: "bg-emerald-50 text-emerald-600" },
-  { href: "/insurance", label: "Insurance", sub: "Cover for trips abroad", icon: ShieldCheck, tone: "bg-sky-50 text-sky-600" },
+  ...(OFFER.insurance ? [{ href: "/insurance", label: "Insurance", sub: "Cover for trips abroad", icon: ShieldCheck, tone: "bg-sky-50 text-sky-600" }] : []),
 ];
 
 export interface ShellProps {

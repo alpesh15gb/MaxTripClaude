@@ -25,7 +25,7 @@ function Bar() {
         data-tab-bar
         className="fixed inset-x-0 bottom-0 z-40 border-t border-ink-100 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
       >
-        <ul className="grid h-16 grid-cols-5">
+        <ul className={cn("grid h-16", items.length === 5 ? "grid-cols-5" : "grid-cols-4")}>
           {items.map((it) => {
             const active = it.href === "/trips" ? pathname.startsWith("/trips") : pathname.startsWith(it.href);
             return (

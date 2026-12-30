@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import { breadcrumbSchema, pageMetadata, travelAgencySchema } from "@/lib/site/seo";
 import { JsonLd } from "@/components/site/json-ld";
 import { AtSign, Clock, Headset, Mail, MapPin, Navigation, Star } from "lucide-react";
+import { OFFER, listOf } from "@/lib/site/offer";
 import { BRAND, altEmailFor, telHref } from "@/lib/brand";
 import { GrievanceBlock } from "@/components/legal/legal-page";
 import { sellerDetails } from "@/lib/legal/seller";
 
-export const metadata: Metadata = pageMetadata({ title: "Contact us", description: `Visit or call ${BRAND.name} in Ramgopalpet, Secunderabad, Hyderabad. Open ${BRAND.hours}. Flights, hotels, holidays, bus tickets and visa help.`, path: "/contact" });
+export const metadata: Metadata = pageMetadata({ title: "Contact us", description: `Visit or call ${BRAND.name} in Ramgopalpet, Secunderabad, Hyderabad. Open ${BRAND.hours}. ${listOf(["Flights", "hotels", "holidays", "bus tickets", OFFER.visa && "visa help"])}.`, path: "/contact" });
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,7 @@ export default async function ContactPage() {
       <p className="text-xs font-bold uppercase tracking-[0.14em] text-brand-600">Contact us</p>
       <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink-900 sm:text-4xl">Talk to a real travel desk</h1>
       <p className="mt-3 max-w-2xl text-ink-600">
-        {BRAND.name} is a travel agency in Secunderabad, Hyderabad. Call us, write to us or walk in for flights, hotels, holiday packages, bus tickets and visa help.
+        {BRAND.name} is a travel agency in Secunderabad, Hyderabad. Call us, write to us or walk in for {listOf(["flights", "hotels", "holiday packages", "bus tickets", OFFER.visa && "visa help"])}.
       </p>
 
       <div className="mt-8 grid gap-5 md:grid-cols-[1.1fr_1fr]">

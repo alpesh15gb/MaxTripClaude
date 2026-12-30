@@ -1,3 +1,4 @@
+import { OFFER } from "@/lib/site/offer";
 import { gstRateFrom } from "@/lib/pricing";
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site/seo";
@@ -17,14 +18,14 @@ export default async function FeesPage() {
     ["Flights", fee("fee.FLIGHT")],
     ["Hotels", fee("fee.HOTEL")],
     ["Cabs", fee("fee.CAB")],
-    ["Travel insurance", fee("fee.INSURANCE")],
+    ...(OFFER.insurance ? [["Travel insurance", fee("fee.INSURANCE")] as [string, number]] : []),
   ];
   const cancel = fee("fee.cancellation");
   return (
     <LegalPage
       path="/fees"
       title="Pricing and fees"
-      intro={<p>Prices for flights, hotels and cabs change with demand, so you see the live price when you search. That price is in Indian rupees and includes taxes and our service charge. The only extra we add is the booking fee below, shown with the results and again before you pay. Tour packages and visa help are quoted by our desk before you commit to anything.</p>}
+      intro={<p>Prices for flights, hotels and cabs change with demand, so you see the live price when you search. That price is in Indian rupees and includes taxes and our service charge. The only extra we add is the booking fee below, shown with the results and again before you pay. {OFFER.visa ? "Tour packages and visa help" : "Tour packages"} are quoted by our desk before you commit to anything.</p>}
       sections={[
         {
           title: "Booking fee",
@@ -67,7 +68,7 @@ export default async function FeesPage() {
         },
         {
           title: "Extras you choose",
-          body: <p>Seats, meals, extra baggage and travel insurance are optional. Their prices come from the airline or insurer and are shown before you add them.</p>,
+          body: <p>{OFFER.insurance ? "Seats, meals, extra baggage and travel insurance are optional. Their prices come from the airline or insurer" : "Seats, meals and extra baggage are optional. Their prices come from the airline"} and are shown before you add them.</p>,
         },
         {
           title: "Invoices",

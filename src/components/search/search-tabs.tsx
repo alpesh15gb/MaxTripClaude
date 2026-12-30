@@ -1,4 +1,5 @@
 "use client";
+import { OFFER } from "@/lib/site/offer";
 import { useState } from "react";
 import { BedDouble, CarTaxiFront, Plane, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/format";
@@ -9,18 +10,19 @@ import { InsuranceSearchForm } from "./insurance-search-form";
 
 export type SearchTab = "flights" | "hotels" | "cabs" | "insurance";
 
-const TABS: { key: SearchTab; label: string; Icon: typeof Plane }[] = [
+const ALL_TABS: { key: SearchTab; label: string; Icon: typeof Plane }[] = [
   { key: "flights", label: "Flights", Icon: Plane },
   { key: "hotels", label: "Hotels", Icon: BedDouble },
   { key: "cabs", label: "Cabs", Icon: CarTaxiFront },
   { key: "insurance", label: "Insurance", Icon: ShieldCheck },
 ];
+const TABS = ALL_TABS.filter((t) => t.key !== "insurance" || OFFER.insurance);
 
 export function SearchTabs({ defaultTab = "flights", className }: { defaultTab?: SearchTab; className?: string }) {
   const [tab, setTab] = useState<SearchTab>(defaultTab);
   return (
     <div className={cn("rounded-3xl border border-white/60 bg-white shadow-lift", className)}>
-      <div role="tablist" aria-label="What would you like to book?" className="grid grid-cols-4 gap-1 border-b border-ink-100 p-2 sm:flex sm:gap-2 sm:px-4 sm:pt-3 sm:pb-0">
+      <div role="tablist" aria-label="What would you like to book?" className={cn("grid gap-1 border-b border-ink-100 p-2 sm:flex sm:gap-2 sm:px-4 sm:pt-3 sm:pb-0", TABS.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
         {TABS.map(({ key, label, Icon }) => {
           const active = tab === key;
           return (
@@ -50,7 +52,7 @@ export function SearchTabs({ defaultTab = "flights", className }: { defaultTab?:
         {tab === "flights" && <FlightSearchForm />}
         {tab === "hotels" && <HotelSearchForm />}
         {tab === "cabs" && <CabSearchForm />}
-        {tab === "insurance" && <InsuranceSearchForm />}
+        {tab === "insurance" && OFFER.insurance && <InsuranceSearchForm />}
       </div>
     </div>
   );

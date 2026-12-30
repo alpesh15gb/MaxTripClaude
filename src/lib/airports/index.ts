@@ -4,6 +4,7 @@
 // It is about 110 KB compressed. Server code imports it freely. Browser code must not: it uses the
 // useAirports hook, which fetches it once, when somebody opens an airport box.
 import { AIRPORTS, rankAirports, type Airport } from "@/lib/providers/mock/data";
+import { sellsCountry } from "@/lib/site/offer";
 import { COUNTRIES, WORLD_ROWS, ZONES } from "./world-data";
 
 export type { Airport };
@@ -17,9 +18,9 @@ export const ALL_AIRPORTS: Airport[] = [
 ];
 const BY_CODE = new Map(ALL_AIRPORTS.map((a) => [a.code, a]));
 
-/** The airport for a code, or undefined when it isn't one we sell flights for. */
+/** The airport for a code, or undefined when we don't know it. Includes places we don't sell at the moment. */
 export const airportOf = (code: string): Airport | undefined => BY_CODE.get(code);
-export const searchAllAirports = (q: string, limit = 8) => rankAirports(ALL_AIRPORTS, q, limit);
+export const searchAllAirports = (q: string, limit = 8) => rankAirports(ALL_AIRPORTS.filter((a) => sellsCountry(a.country)), q, limit);
 
 const clocks = new Map<string, Intl.DateTimeFormat>();
 /** Hours ahead of UTC at an airport on a day (YYYY-MM-DD), summer time included. */

@@ -1,21 +1,28 @@
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site/seo";
+import { OFFER } from "@/lib/site/offer";
+import { isAbroad } from "@/lib/enquiry-options";
 import Link from "next/link";
 import { ArrowRight, BedDouble, Mountain, Plane, Sun, TreePalm, Utensils, MapPinned, Waves, Building2 } from "lucide-react";
 import { EnquiryPage } from "@/components/enquiry/enquiry-page";
 
-export const metadata: Metadata = pageMetadata({ title: "Tour packages", description: "Holiday packages from Hyderabad to Dubai, Thailand, Bali, Singapore, Kashmir, Kerala and more, planned by the MaxTravel desk in Secunderabad.", path: "/tours" });
+export const metadata: Metadata = pageMetadata({ title: "Tour packages", description: `Holiday packages from Hyderabad to ${OFFER.international ? "Dubai, Thailand, Bali, Singapore, Kashmir, Kerala" : "Kashmir, Kerala, Goa, Himachal, Andaman"} and more, planned by the MaxTravel desk in Secunderabad.`, path: "/tours" });
 
 // Starting points for an enquiry, not fixed packages: no prices here, because the desk quotes each
 // plan for the dates and hotels the traveller picks. A card fills in the place and nights.
-const IDEAS = [
+const ALL_IDEAS = [
   { d: "Dubai", n: 5, icon: Building2, t: "Dubai city and desert", s: "Burj Khalifa, a desert safari and a dhow cruise dinner." },
   { d: "Thailand", n: 6, icon: Waves, t: "Thailand, Phuket and Krabi", s: "Island hopping, beaches and Phuket's old town." },
   { d: "Bali", n: 6, icon: TreePalm, t: "Bali for two", s: "Ubud's rice terraces, temples and beach villas." },
   { d: "Singapore", n: 4, icon: Sun, t: "Singapore with family", s: "Sentosa, Gardens by the Bay and a night safari." },
   { d: "Kashmir", n: 5, icon: Mountain, t: "Kashmir valleys", s: "Srinagar houseboats, Gulmarg and Pahalgam." },
   { d: "Kerala", n: 5, icon: Waves, t: "Kerala backwaters", s: "Munnar's tea hills and an Alleppey houseboat." },
+  { d: "Goa", n: 4, icon: Sun, t: "Goa beaches", s: "Beach stays, old churches and a river cruise." },
+  { d: "Himachal", n: 6, icon: Mountain, t: "Shimla and Manali", s: "Hill towns, pine forests and Solang Valley." },
+  { d: "Andaman", n: 5, icon: TreePalm, t: "Andaman islands", s: "Havelock's beaches, snorkelling and the Cellular Jail." },
+  { d: "Rajasthan", n: 6, icon: Building2, t: "Rajasthan forts and palaces", s: "Jaipur, Jodhpur and Udaipur by road." },
 ] as const;
+const IDEAS = ALL_IDEAS.filter((i) => OFFER.international || !isAbroad(i.d)).slice(0, 6);
 
 function Ideas() {
   return (

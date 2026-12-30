@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BedDouble, Car, Home, Plane, ShieldCheck } from "lucide-react";
+import { OFFER } from "@/lib/site/offer";
+import { cn } from "@/lib/format";
 import { SiteHeader } from "@/components/site/site-header";
 import { SiteFooter } from "@/components/site/site-footer";
 import { MobileTabBar } from "@/components/site/mobile-tab-bar";
@@ -13,7 +15,7 @@ const LINKS = [
   { href: "/flights", label: "Flights", icon: Plane },
   { href: "/hotels", label: "Hotels", icon: BedDouble },
   { href: "/cabs", label: "Cabs", icon: Car },
-  { href: "/insurance", label: "Insurance", icon: ShieldCheck },
+  ...(OFFER.insurance ? [{ href: "/insurance", label: "Insurance", icon: ShieldCheck }] : []),
 ];
 
 export default function NotFound() {
@@ -29,7 +31,7 @@ export default function NotFound() {
           <Link href="/" className={buttonClass("primary", "lg", "mt-8")}>
             <Home className="h-4 w-4" /> Back to home
           </Link>
-          <ul className="mt-10 grid w-full max-w-lg grid-cols-2 gap-3 sm:grid-cols-4">
+          <ul className={cn("mt-10 grid w-full max-w-lg gap-3", LINKS.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>
             {LINKS.map(({ href, label, icon: Icon }) => (
               <li key={href}>
                 <Link href={href} className="flex flex-col items-center gap-2 rounded-2xl border border-ink-100 bg-white p-4 text-sm font-semibold text-ink-800 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift">

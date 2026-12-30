@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { BRAND } from "@/lib/brand";
+import { OFFER, listOf } from "@/lib/site/offer";
 import { siteUrl } from "@/lib/site/url";
 
 // One place for what search engines and link previews read: the page's title, description, its one
@@ -58,7 +59,7 @@ export function travelAgencySchema(email: string = BRAND.email) {
     url: `${base}/`,
     logo: `${base}/brand/maxtravel-mark.png`,
     image: `${base}${OG_IMAGE.url}`,
-    description: "Travel agency in Secunderabad, Hyderabad for flights, hotels, cabs, travel insurance, holiday packages and visa help.",
+    description: `Travel agency in Secunderabad, Hyderabad for ${listOf(["flights", "hotels", "cabs", OFFER.insurance && "travel insurance", "holiday packages", OFFER.visa && "visa help"])}.`,
     telephone: BRAND.phone.replace(/\s/g, ""),
     email,
     address: {

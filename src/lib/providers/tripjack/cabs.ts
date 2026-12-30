@@ -2,6 +2,7 @@
 // Flow: place search -> lat/long -> /cabs/v2/quotes -> /cabs/v2/booking -> /cabs/v1/payment/create
 // (debits the MaxTravel TripJack wallet) -> /cabs/v1/booking/details. Cancellation goes through
 // /cabs/v1/amendment. Base URL and key come from env; nothing is hard-coded.
+import { OFFER } from "@/lib/site/offer";
 import { isUncertain, SupplierError } from "../types";
 import { TtlMap } from "@/lib/ttl-map";
 import { BRAND } from "@/lib/brand";
@@ -73,6 +74,13 @@ async function places(input: string): Promise<PlaceSuggestion[]> {
   return list;
 }
 
+/** Cabs run where the site sells trips. A place without a country is let through. */
+function inArea(spot: Spot, label: string) {
+  const c = spot.address.country?.trim();
+  if (OFFER.international || !c || /^(in|ind|india)$/i.test(c)) return;
+  throw new SupplierError(`"${label.slice(0, 80)}" is outside India. Please pick a place in India.`, "PLACE_NOT_FOUND");
+}
+
 async function resolve(typed: string, placeId?: string): Promise<TjLocation> {
   const label = tidy(typed);
   let id = placeId;
@@ -87,6 +95,7 @@ async function resolve(typed: string, placeId?: string): Promise<TjLocation> {
     display = hit.label;
   }
   const known = SPOTS.get(id);
+  if (known) inArea(known, label);
   if (known) return { ...known, displayAddress: display };
   const d = await tjCabs<{ location?: { lat: number; lng: number }; address?: { city?: string; country?: string; postalCode?: string } }>("POST", "/cabs/v1/get-lat-long", { placeId: id });
   if (!d?.location) throw new SupplierError(`We couldn't locate "${label.slice(0, 80)}".`, "PLACE_NOT_FOUND");
@@ -97,6 +106,7 @@ async function resolve(typed: string, placeId?: string): Promise<TjLocation> {
     address: { city: d.address?.city, country: d.address?.country, postalCode: d.address?.postalCode },
   };
   SPOTS.set(id, spot);
+  inArea(spot, label);
   return { ...spot, displayAddress: display };
 }
 

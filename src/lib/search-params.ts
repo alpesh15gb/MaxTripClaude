@@ -1,7 +1,7 @@
 // URL contract for every search page. Forms serialize with these, result pages parse with these.
 import type { CabSearch, CabTripType, FlightSearch, HotelSearch, InsuranceSearch } from "@/lib/providers/types";
 import { addDays, parseDay, toDay } from "@/lib/format";
-import { CITY_BY_CODE } from "@/lib/providers/mock/data";
+import { CITY_BY_CODE, sellsCity } from "@/lib/providers/mock/data";
 
 export type SP = Record<string, string | string[] | undefined> | URLSearchParams;
 export const get = (sp: SP, k: string) => {
@@ -32,7 +32,7 @@ export function flightSearchUrl(q: FlightSearch) {
 /* /hotels?city=GOA&in=YYYY-MM-DD&out=YYYY-MM-DD&rooms=2-0,2-2-5.9&stars=4,5   (rooms: adults-children-children's ages) */
 export function parseHotelSearch(sp: SP): HotelSearch | null {
   const city = get(sp, "city")?.toUpperCase();
-  if (!city || !CITY_BY_CODE[city]) return null;
+  if (!city || !CITY_BY_CODE[city] || !sellsCity(city)) return null;
   const checkIn = futureDay(get(sp, "in"), 7);
   const outRaw = get(sp, "out");
   const checkOut = isDay(outRaw) && outRaw! > checkIn ? outRaw! : toDay(addDays(new Date(checkIn), 2));

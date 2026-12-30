@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { pageOff } from "@/lib/site/offer";
 import { siteUrl } from "@/lib/site/url";
 import { POPULAR_ROUTES, routePath } from "@/lib/site/routes";
 import { HOTEL_CITIES, cityPath } from "@/lib/site/cities";
@@ -29,7 +30,7 @@ const STATIC_PAGES: [string, number, MetadataRoute.Sitemap[number]["changeFreque
 export default function sitemap(): MetadataRoute.Sitemap {
   const base = siteUrl();
   return [
-    ...STATIC_PAGES.map(([p, priority, changeFrequency]) => ({ url: `${base}${p}`, changeFrequency, priority })),
+    ...STATIC_PAGES.filter(([p]) => !pageOff(p)).map(([p, priority, changeFrequency]) => ({ url: `${base}${p}`, changeFrequency, priority })),
     ...POPULAR_ROUTES.map(([a, b]) => ({ url: `${base}${routePath(a, b)}`, changeFrequency: "daily" as const, priority: 0.7 })),
     ...HOTEL_CITIES.map((c) => ({ url: `${base}${cityPath(c)}`, changeFrequency: "weekly" as const, priority: 0.6 })),
   ];

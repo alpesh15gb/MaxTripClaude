@@ -2,6 +2,8 @@
 // field is checked against the same limits the search forms use before anything is priced.
 import { z } from "zod";
 import type { CabSearch, FlightSearch, HotelSearch, InsuranceSearch, Product } from "@/lib/providers/types";
+import { sellsCity, sellsRoute } from "@/lib/providers/mock/data";
+import { OFFER } from "@/lib/site/offer";
 import { addDays, nightsBetween, parseDay, toDay } from "@/lib/format";
 
 const day = z
@@ -79,6 +81,16 @@ export interface SearchOf {
 }
 const SCHEMA = { FLIGHT: flight, HOTEL: hotel, CAB: cab, INSURANCE: insurance };
 
+/** Whether the site sells this at the moment (see lib/site/offer). */
+export function sold(product: string, search: { from?: string; to?: string; city?: string } | object): boolean {
+  const q = search as { from?: string; to?: string; city?: string };
+  if (product === "INSURANCE") return OFFER.insurance;
+  if (product === "FLIGHT") return sellsRoute(q.from ?? "", q.to ?? "");
+  // The sandbox and TripJack both list hotels under our own city codes.
+  if (product === "HOTEL") return OFFER.international || sellsCity(q.city ?? "");
+  return true;
+}
+
 /** The checked search, or null when it isn't one our search pages could have made. */
 export function checkedSearch<P extends Product>(product: P, raw: unknown): SearchOf[P] | null {
   let value = raw;
@@ -90,5 +102,5 @@ export function checkedSearch<P extends Product>(product: P, raw: unknown): Sear
     }
   }
   const r = SCHEMA[product].safeParse(value);
-  return r.success ? (r.data as SearchOf[P]) : null;
+  return r.success && sold(product, r.data) ? (r.data as SearchOf[P]) : null;
 }

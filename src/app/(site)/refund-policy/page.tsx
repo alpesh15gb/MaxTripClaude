@@ -1,3 +1,4 @@
+import { OFFER } from "@/lib/site/offer";
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site/seo";
 import Link from "next/link";
@@ -40,7 +41,7 @@ export default async function RefundPolicyPage() {
               <ul>
                 <li><strong>The service provider&apos;s charges:</strong> the airline&apos;s cancellation fee under your fare rules, the hotel&apos;s penalty under its cancellation policy, or the cab operator&apos;s charge.</li>
                 <li><strong>Our booking fee and the GST on it,</strong> which pay for making the booking and are not refundable.</li>
-                <li><strong>Travel insurance premium,</strong> once the policy has been issued, unless the insurer allows it to be cancelled.</li>
+                {OFFER.insurance && <li><strong>Travel insurance premium,</strong> once the policy has been issued, unless the insurer allows it to be cancelled.</li>}
                 {ourFee > 0 ? <li><strong>Our cancellation charge</strong> of {inr(ourFee)} per booking, plus GST.</li> : <li>We do not add a cancellation charge of our own.</li>}
               </ul>
               <p>Non-refundable rooms return nothing. On a non-refundable flight you still get back the statutory taxes and airport fees (UDF, ADF and PSF), and the same applies if you didn&apos;t travel.</p>

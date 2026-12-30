@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { BedDouble, CalendarDays, History, MapPin, Plus, Trash2 } from "lucide-react";
-import { CITY_BY_CODE, searchCities } from "@/lib/providers/mock/data";
+import { CITY_BY_CODE, searchCities, sellsCity } from "@/lib/providers/mock/data";
 import type { HotelSearch } from "@/lib/providers/types";
 import { hotelSearchQuery, hotelSearchUrl } from "@/lib/search-params";
 import { prefetchSearch } from "@/lib/prefetch-client";
@@ -17,7 +17,7 @@ const RECENT_KEY = "mt:recent-hotels";
 function readRecent(): HotelSearch[] {
   try {
     const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x) => x && typeof x.city === "string" && CITY_BY_CODE[x.city]).slice(0, 5) : [];
+    return Array.isArray(v) ? v.filter((x) => x && typeof x.city === "string" && sellsCity(x.city)).slice(0, 5) : [];
   } catch {
     return [];
   }

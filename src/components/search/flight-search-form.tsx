@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ArrowLeftRight, CalendarDays, History, PlaneLanding, PlaneTakeoff, Users } from "lucide-react";
-import type { Airport } from "@/lib/providers/mock/data";
+import { sellsRoute, type Airport } from "@/lib/providers/mock/data";
 import { CABIN_LABEL, type Cabin, type FlightSearch } from "@/lib/providers/types";
 import { flightSearchUrl } from "@/lib/search-params";
 import { prefetchSearch } from "@/lib/prefetch-client";
@@ -19,7 +19,7 @@ const airportItem = (a: Airport): PlaceItem => ({ key: a.code, title: `${a.city}
 function readRecent(): FlightSearch[] {
   try {
     const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-    return Array.isArray(v) ? v.slice(0, 5) : [];
+    return Array.isArray(v) ? v.filter((x) => x && sellsRoute(x.from, x.to)).slice(0, 5) : [];
   } catch {
     return [];
   }
