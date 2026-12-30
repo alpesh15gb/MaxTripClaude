@@ -14,12 +14,41 @@ next to the CRM and many other apps. `maxtravel-docker.sh` is made for that serv
 - Every step that changes something asks y/N first. Secrets are read on the server and never printed.
 - After each step it checks that every other container and nginx file is exactly as before.
 
+## Getting the code
+
+The repository is private, so the server reads it with a key of its own. Set this up once:
+
+```bash
+sudo install -d -m 700 /root/.ssh
+sudo ssh-keygen -q -t ed25519 -N "" -C maxtravel-server -f /root/.ssh/maxtravel_github
+sudo cat /root/.ssh/maxtravel_github.pub
+```
+
+Add the line it prints on GitHub, under the repository's **Settings > Deploy keys > Add deploy key**. Leave
+**Allow write access** off: the server only reads. The file without `.pub` is the private half and never leaves the server.
+
+```bash
+echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" | sudo tee -a /root/.ssh/known_hosts >/dev/null
+sudo git clone -q -c core.sshCommand="ssh -i /root/.ssh/maxtravel_github -o IdentitiesOnly=yes" --depth 1 --branch BRANCH git@github.com:alpesh15gb/MaxTripClaude.git /opt/maxtravel-code
+cd /opt/maxtravel-code/deploy/vps
+```
+
+For a later version, get the scripts again and build that branch:
+
+```bash
+cd /opt/maxtravel-code/deploy/vps
+sudo git fetch -q --depth 1 origin BRANCH && sudo git checkout -q -f FETCH_HEAD
+sudo bash maxtravel-docker.sh build --ref BRANCH
+```
+
+To take the server's access away, delete the key on that GitHub page. The running site doesn't use it.
+
 ## Run steps
 
 On the VPS:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/alpesh15gb/maxtripclaude/claude/payment-review-2/deploy/vps/maxtravel-docker.sh
+cd /opt/maxtravel-code/deploy/vps   # see "Getting the code"
 
 sudo bash maxtravel-docker.sh check     # 1. look around; changes nothing
 sudo bash maxtravel-docker.sh build     # 2. build and start the new app beside the old one; maxtravel.in unchanged
@@ -172,7 +201,7 @@ Replaced by the website chat above once that is on. Until then the site keeps us
 First add a DNS record for maxtravel.in: type `A`, name `chat`, value the server's IP address. Then:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/alpesh15gb/maxtripclaude/claude/payment-review-2/deploy/vps/chatwoot.sh
+cd /opt/maxtravel-code/deploy/vps   # see "Getting the code"
 
 sudo bash chatwoot.sh check             # memory, disk, ports, DNS; changes nothing
 sudo bash chatwoot.sh install           # asks for your email, installs, shows your password once
@@ -230,7 +259,7 @@ until you say so, and one command switches back.
 On the VPS, as a user that can use `sudo`:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/alpesh15gb/maxtripclaude/claude/payment-review-2/deploy/vps/maxtravel-deploy.sh
+cd /opt/maxtravel-code/deploy/vps   # see "Getting the code"
 
 sudo bash maxtravel-deploy.sh check              # 1. look around; changes nothing
 sudo bash maxtravel-deploy.sh cutover --dry-run  # 2. see every step it would take

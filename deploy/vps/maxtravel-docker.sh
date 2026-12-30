@@ -29,6 +29,9 @@ trap 'printf "\nStopped unexpectedly at line %s (exit %s). Steps after that poin
 
 REPO_URL="https://github.com/alpesh15gb/maxtripclaude.git"
 REF="claude/payment-review-2"
+# The repository is private. This server reads it with its own read-only key (see README, "Getting the code").
+GIT_KEY="/root/.ssh/maxtravel_github"
+CODE_DIR="/opt/maxtravel-code"
 DOMAIN="maxtravel.in"
 OLD_PORT="3108"
 PROJECT="maxtravel-v2"
@@ -986,26 +989,40 @@ builder() {  # builder RELEASE_DIR COMMAND... : run in a memory-capped node cont
     "$BASE_IMAGE" "$@"
 }
 
+# Reads GitHub with this server's own key when there is one. GitHub's address is checked against its published
+# key, and git never stops to ask for a name and password.
+github_access() {
+  export GIT_TERMINAL_PROMPT=0
+  [[ -f "$GIT_KEY" && "$REPO_URL" == https://github.com/* ]] || return 0
+  REPO_URL="git@github.com:${REPO_URL#https://github.com/}"
+  echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >"$TMPD/github-host"
+  export GIT_SSH_COMMAND="ssh -i $GIT_KEY -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$TMPD/github-host -o HostKeyAlgorithms=ssh-ed25519"
+}
+
 # A copy of this script downloaded for an earlier build can't read settings the newer code needs
 # (it once turned Razorpay into sandbox payments), so build refuses to run from an old copy.
 script_is_current() {
   [[ -z "$SOURCE" ]] || return 0
-  case "$REPO_URL" in https://github.com/*) ;; *) return 0 ;; esac
-  local slug="${REPO_URL#https://github.com/}"; slug="${slug%.git}"
-  local url="https://raw.githubusercontent.com/$slug/$REF/deploy/vps/maxtravel-docker.sh"
-  if ! curl -fsSL --max-time 20 "$url" -o "$TMPD/latest-script.sh" 2>/dev/null; then
+  github_access
+  case "$REPO_URL" in *github.com[:/]*) ;; *) return 0 ;; esac
+  local file=deploy/vps/maxtravel-docker.sh latest="$TMPD/latest-code"
+  rm -rf "$latest"
+  if ! git clone -q --depth 1 --no-checkout --branch "$REF" "$REPO_URL" "$latest" 2>/dev/null \
+    || ! git -C "$latest" show "HEAD:$file" >"$TMPD/latest-script.sh" 2>/dev/null; then
+    rm -rf "$latest"
     warn "couldn't check whether this script is the newest version"
     return 0
   fi
+  rm -rf "$latest"
   cmp -s "$TMPD/latest-script.sh" "${BASH_SOURCE[0]}" && return 0
-  # GitHub can serve an older copy for a few minutes after a change; never block on that.
   grep -q '^script_is_current()' "$TMPD/latest-script.sh" || return 0
+  local get="sudo git -C $CODE_DIR fetch -q --depth 1 origin $REF && sudo git -C $CODE_DIR checkout -q -f FETCH_HEAD"
   if [[ "${1:-}" == warn ]]; then
-    warn "this copy of the script is older than the code it would deploy. Download it again before build: curl -fsSLO $url"
+    warn "this copy of the script is older than the code it would deploy. Get it again before build: $get"
     return 0
   fi
-  die "this copy of the script is older than the code it would deploy. Nothing was changed. Download it again, then run the same command:
-    curl -fsSLO $url"
+  die "this copy of the script is older than the code it would deploy. Nothing was changed. Get it again, then run the same command from $CODE_DIR/deploy/vps:
+    $get"
 }
 
 cmd_build() {
@@ -1067,7 +1084,7 @@ cmd_build() {
     else tar -xzf "$SOURCE" -C "$rel"; fi
     ok "code copied from $SOURCE"
   else
-    git clone -q --depth 1 --branch "$REF" "$REPO_URL" "$rel" || die "couldn't download the code from $REPO_URL ($REF). Nothing else changed."
+    git clone -q --depth 1 --branch "$REF" "$REPO_URL" "$rel" || die "couldn't download the code from $REPO_URL ($REF). The live site was not changed. The repository is private: this server needs its key at $GIT_KEY, added on GitHub as a deploy key."
     ok "code: $REF at $(git -C "$rel" log -1 --format='%h %s' | cut -c1-70)"
     rm -rf "$rel/.git"
   fi

@@ -56,3 +56,49 @@ describe("the check that nothing else changed", () => {
     expect(r.status).toBe(0);
   });
 });
+
+// The repository is private: the server reads it with its own key, and the script must still notice an old copy of itself.
+describe("reading the private repository", () => {
+  const text = readFileSync("deploy/vps/maxtravel-docker.sh", "utf8").replaceAll("\r\n", "\n");
+  const fn = (name: string) => text.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}$`, "m"))?.[0] ?? "";
+  const run = (body: string, key = true) => {
+    const dir = mkdtempSync(join(tmpdir(), "repo-"));
+    try {
+      const script = `set -Eeuo pipefail
+TMPD="$1/tmp"; GIT_KEY="$1/key"; CODE_DIR=/opt/maxtravel-code; SOURCE=""; REF=claude/x; REPO_URL=https://github.com/a/b.git
+export GIT_CONFIG_GLOBAL="$1/gitconfig" GIT_CONFIG_NOSYSTEM=1
+mkdir -p "$TMPD" "$1/repo/deploy/vps"; ${key ? 'touch "$GIT_KEY"' : ":"}
+git config --global user.name t; git config --global user.email t@t.test
+git config --global url."$1/repo".insteadOf git@github.com:a/b.git
+ok() { echo "ok $*"; }; warn() { echo "warn $*"; }; die() { echo "die $*"; exit 1; }
+${fn("github_access")}
+${fn("script_is_current")}
+publish() { git -C "$ROOT/repo" init -q -b claude/x; cp "$1" "$ROOT/repo/deploy/vps/maxtravel-docker.sh"; git -C "$ROOT/repo" add .; git -C "$ROOT/repo" commit -qm x; }
+ROOT="$1"
+${body}`;
+      const file = join(dir, "script.sh");
+      writeFileSync(file, script);
+      return spawnSync("bash", [file, dir], { encoding: "utf8" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("uses the server's key, and only GitHub's published host key", () => {
+    const r = run('github_access; echo "$REPO_URL"; echo "$GIT_SSH_COMMAND"; cat "$TMPD/github-host"');
+    expect(r.stdout).toContain("git@github.com:a/b.git");
+    expect(r.stdout).toMatch(/IdentitiesOnly=yes.*StrictHostKeyChecking=yes/);
+    expect(r.stdout).toContain("github.com ssh-ed25519 AAAA");
+    expect(run('github_access; echo "$REPO_URL $GIT_TERMINAL_PROMPT"', false).stdout.trim()).toBe("https://github.com/a/b.git 0");
+  });
+  it("goes on with the newest copy, and refuses an older one", () => {
+    expect(run('publish "$0"; script_is_current; echo went on')).toMatchObject({ status: 0, stdout: "went on\n" });
+    const old = run('publish "$0"; echo "# newer" >>"$ROOT/repo/deploy/vps/maxtravel-docker.sh"; git -C "$ROOT/repo" commit -qam y; script_is_current; echo went on');
+    expect(old.status).toBe(1);
+    expect(old.stdout).toContain("die this copy of the script is older");
+    expect(old.stdout).not.toContain("went on");
+  });
+  it("only warns when GitHub can't be read", () => {
+    expect(run("script_is_current; echo went on").stdout).toBe("warn couldn't check whether this script is the newest version\nwent on\n");
+  });
+});
