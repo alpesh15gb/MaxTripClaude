@@ -107,14 +107,15 @@ export function bookingWhere(f: BookingFilters): Prisma.BookingWhereInput {
 
 export const navCounts = cache(async () => {
   const today = startOfDay();
-  const [pendingCompanies, abandonedToday, attention, pendingApproval, newEnquiries] = await Promise.all([
+  const [pendingCompanies, abandonedToday, attention, pendingApproval, newEnquiries, waitingChats] = await Promise.all([
     db.company.count({ where: { status: "PENDING" } }),
     db.funnelSession.count({ where: { completed: false, updatedAt: { gte: today }, stage: { in: ["SELECT", "TRAVELLERS", "PAYMENT"] } } }),
     db.booking.count({ where: needsAttention() }),
     db.booking.count({ where: { status: "PENDING_APPROVAL" } }),
     db.enquiry.count({ where: { status: "NEW" } }),
+    db.chatConversation.count({ where: { OR: [{ status: "WAITING" }, { status: "HUMAN", unread: { gt: 0 } }] } }),
   ]);
-  return { pendingCompanies, abandonedToday, attention, pendingApproval, newEnquiries };
+  return { pendingCompanies, abandonedToday, attention, pendingApproval, newEnquiries, waitingChats };
 });
 
 /* ---------------- Dashboard ---------------- */

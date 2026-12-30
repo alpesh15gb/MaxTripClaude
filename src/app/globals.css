@@ -217,6 +217,10 @@
 }
 :root:has([data-results-bar]) { --chat-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
 .chat-launcher { bottom: var(--chat-bottom); }
+/* Our own chat window sits above its button; on a phone it fills the screen (components/site/own-chat.tsx). */
+@media (min-width: 640px) {
+  .chat-panel { bottom: calc(var(--chat-bottom) + 80px); height: min(620px, 100dvh - var(--chat-bottom) - 100px); }
+}
 .woot-widget-bubble:not(.woot--hide) { bottom: var(--chat-bottom) !important; }
 @media (min-width: 667px) {
   .woot-widget-holder:not(.woot--hide, .has-unread-view) {

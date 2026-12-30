@@ -58,8 +58,8 @@ sudo bash maxtravel-docker.sh clear-demo --delete   # lists it again, asks you t
   markup rules made for one company, and saved search prices. This is everything, not only the sample data, so
   read the list for real people first.
 - **Stays:** Settings and saved keys, your admin login, promo codes (use counts go back to 0), general markup
-  rules, tour and visa enquiries, the record of admin changes, and the invoice counter (numbers carry on from the
-  last one used, so none is ever used twice).
+  rules, tour and visa enquiries, website chats, the record of admin changes, and the invoice counter (numbers
+  carry on from the last one used, so none is ever used twice).
 - With several admin logins, name the one to keep with `--admin-email you@example.com`; the others are deleted.
 - It stops without deleting anything when a real payment is recorded, when the backup fails, or when something
   new was added after the list was shown. Everything is deleted in one step or not at all.
@@ -130,7 +130,27 @@ the key, `/opt/maxtravel-v2/secrets/data-key`, and records stored earlier are en
 - **Updating later.** Run `build` again. It tries the new version on a spare port first and only swaps
   it in if every check passes; the site is down for a second or two during the swap.
 
+## Website chat
+
+The site has its own chat, run by the site itself: nothing else to install. An automatic assistant answers first and
+hands over to staff, who reply in the admin panel under **Chats**. It is off until you switch it on.
+
+1. **On each staff iPhone** (iOS 16.4 or newer): open the admin panel in Safari, tap Share, then **Add to Home Screen**.
+   Open it from the new icon, sign in, go to **Chats**, tap **Turn on notifications** and send a test. On Android and
+   computers, turn notifications on in the browser; no Home Screen icon is needed.
+2. **Try it.** While it is off, only a signed-in admin sees the chat button on the website, in the same browser.
+3. **Switch it on:** Settings > Chat > **Show this chat to customers**. It takes the place of the Chatwoot button.
+   Staff hours, the wait before a customer is asked for a number, and the daily limit on AI answers are there too.
+4. **AI answers (optional):** save a Claude API key in the same place. Without one, or when it fails or its credit runs
+   out, customers get prepared answers and everything else goes to staff. The AI sees the chat, never bookings.
+
+When no phone could be notified, or nobody answered in time, the alert email address gets a message. The chat never
+shows on payment, sign-in, corporate or admin pages.
+
 ## Live chat (Chatwoot)
+
+Replaced by the website chat above once that is on. Until then the site keeps using Chatwoot if it is set up.
+
 
 `chatwoot.sh` installs Chatwoot on the same server, at `chat.maxtravel.in`, and adds the chat button to the site.
 

@@ -1,7 +1,7 @@
-// The payment (PhonePe, Razorpay) and TripJack settings that can be entered in admin Settings > API keys instead of
+// The payment (PhonePe, Razorpay), TripJack and chat AI settings that can be entered in admin Settings > API keys instead of
 // extra.env. A value saved there wins; an empty one falls back to the server's environment.
 
-export type KeyGroup = "payments" | "phonepe" | "razorpay" | "tripjack";
+export type KeyGroup = "payments" | "phonepe" | "razorpay" | "tripjack" | "chat";
 export interface KeyDef {
   name: string; // the environment variable it stands in for
   group: KeyGroup;
@@ -31,6 +31,7 @@ export const KEY_DEFS: KeyDef[] = [
   { name: "TRIPJACK_HOTEL_BASE_URL", group: "tripjack", label: "Hotel search server", kind: "url", placeholder: "https://apitest-hms.tripjack.com" },
   { name: "TRIPJACK_HOTEL_BOOKER_URL", group: "tripjack", label: "Hotel booking server", kind: "url", placeholder: "https://apitest-hotel-booker.tripjack.com" },
   { name: "TRIPJACK_CABS_BASE_URL", group: "tripjack", label: "Cabs server", kind: "url", placeholder: "https://apitest-cabs.tripjack.com" },
+  { name: "ANTHROPIC_API_KEY", group: "chat", label: "Claude API key", kind: "text", secret: true, placeholder: "sk-ant-…" },
 ];
 
 export const KEY_NAMES = KEY_DEFS.map((d) => d.name);
@@ -77,6 +78,7 @@ export function checkKeys(input: KeyInput): { ok: true; changes: Record<string, 
     else if (d.kind === "url" && !tripjackUrlOk(v)) errors[d.name] = "Use an https:// address on tripjack.com";
     else if (d.name === "RAZORPAY_KEY_ID" && !/^rzp_(test|live)_[A-Za-z0-9]{6,}$/.test(v)) errors[d.name] = "A Razorpay key id starts with rzp_test_ or rzp_live_";
     else if (d.name === "PHONEPE_CLIENT_VERSION" && !/^\d{1,6}$/.test(v)) errors[d.name] = "The client version is a number, such as 1";
+    else if (d.name === "ANTHROPIC_API_KEY" && !/^sk-ant-(?!admin)[\w-]{20,}$/.test(v)) errors[d.name] = "A Claude API key starts with sk-ant-";
     else changes[d.name] = d.kind === "url" ? v.replace(/\/+$/, "") : v;
   }
   if (Object.keys(errors).length) return { ok: false, errors };

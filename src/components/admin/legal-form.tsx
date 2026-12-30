@@ -28,7 +28,7 @@ const GROUPS: { title: string; sub: string; fields: FieldDef[] }[] = [
   ] },
   { title: "Deleting old personal data", sub: "How long the site keeps travellers' details. Leave empty to keep them.", fields: [
     { name: "travellerIdDays", label: "Delete passport details and birth dates after", hint: "Days after the trip ends (or after an unpaid booking was last used). 30 or more. Empty keeps them. Deleting can't be undone.", placeholder: "Days", type: "number" },
-    { name: "enquiryDays", label: "Delete tour and visa enquiries after", hint: "Days since the enquiry was last updated. 30 or more. Empty keeps them. Deleting can't be undone.", placeholder: "Days", type: "number" },
+    { name: "enquiryDays", label: "Delete enquiries and website chats after", hint: "Days since the enquiry was last updated or the chat last used. 30 or more. Empty keeps them. Deleting can't be undone.", placeholder: "Days", type: "number" },
   ] },
 ];
 

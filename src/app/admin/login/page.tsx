@@ -5,10 +5,11 @@ import { Logo } from "@/components/logo";
 import { currentUser } from "@/lib/auth";
 import { LoginForm } from "@/components/admin/login-form";
 import { AdminPathProvider } from "@/components/admin/admin-path";
+import { adminAppMetadata } from "@/lib/admin/app";
 import { adminBase, adminHref } from "@/lib/admin/path";
 import { adminNext } from "@/lib/admin/next";
 
-export const metadata: Metadata = { title: "Admin sign in", robots: { index: false } };
+export const generateMetadata = (): Metadata => ({ title: "Admin sign in", robots: { index: false }, ...adminAppMetadata() });
 
 export default async function AdminLoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const u = await currentUser();

@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageCircle,
   Search,
   Settings,
   ShieldCheck,
@@ -30,6 +31,7 @@ interface Counts {
   attention: number;
   pendingApproval: number;
   newEnquiries: number;
+  waitingChats: number;
 }
 
 type NavItem = { href: string; label: string; icon: typeof LayoutDashboard; count?: number; tone?: "accent" | "rose" | "amber"; hint?: string };
@@ -41,6 +43,7 @@ function navGroups(c: Counts, adminHref: (path: string) => string): { title: str
       items: [
         { href: adminHref("/admin"), label: "Dashboard", icon: LayoutDashboard },
         { href: adminHref("/admin/bookings"), label: "Bookings", icon: Ticket, count: c.attention, tone: "rose", hint: "need attention" },
+        { href: adminHref("/admin/chats"), label: "Chats", icon: MessageCircle, count: c.waitingChats, tone: "rose", hint: "waiting for a reply" },
         { href: adminHref("/admin/enquiries"), label: "Enquiries", icon: Inbox, count: c.newEnquiries, tone: "accent", hint: "new" },
         { href: adminHref("/admin/funnels"), label: "Abandoned carts", icon: ShoppingCart, count: c.abandonedToday, tone: "accent", hint: "abandoned today" },
       ],

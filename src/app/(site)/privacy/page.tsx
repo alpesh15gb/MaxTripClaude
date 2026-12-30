@@ -5,6 +5,8 @@ import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site/seo";
 import { ContactBlock, GrievanceBlock, LegalPage } from "@/components/legal/legal-page";
 import { chatConfig } from "@/lib/chat";
+import { aiReady } from "@/lib/livechat/ai";
+import { chatSettings } from "@/lib/livechat/settings";
 import { sellerDetails } from "@/lib/legal/seller";
 import { RETENTION_KEYS, retentionDays } from "@/lib/legal/retention-days";
 import { analyticsId } from "@/lib/site/cookie-choice";
@@ -17,7 +19,9 @@ export default async function PrivacyPage() {
   const analytics = analyticsId() !== null;
   const idDays = retentionDays(s.settings[RETENTION_KEYS.travellerIds]);
   const enquiryDays = retentionDays(s.settings[RETENTION_KEYS.enquiries]);
-  const chat = chatConfig() !== null;
+  const own = chatSettings(s.settings).on;
+  const chat = own || chatConfig() !== null;
+  const ai = own && aiReady();
   return (
     <LegalPage
       path="/privacy"
@@ -41,7 +45,7 @@ export default async function PrivacyPage() {
               <li><strong>Enquiry details:</strong> {OFFER.visa ? "for tours and visas, your name, mobile number, email, trip plans, and for visas your nationality and whether you hold a passport" : "for tours, your name, mobile number, email and trip plans"}. We don&apos;t ask for documents on the website.</li>
               <li><strong>Company details:</strong> for business accounts, the company&apos;s name, GSTIN and address, and the names, work email addresses and phone numbers of the people who use the account.</li>
               <li><strong>Payment details:</strong> {gateway} handles your card, UPI or bank details. We receive only the payment reference, the method type and whether it succeeded.</li>
-              {chat && <li><strong>Chat messages:</strong> what you write or attach in our website chat, the email address you give there, and the page you were on. The chat runs on our own server.</li>}
+              {chat && <li><strong>Chat messages:</strong> {own ? "what you write in our website chat, the name, number or email address you give there, and the page you were on" : "what you write or attach in our website chat, the email address you give there, and the page you were on"}. The chat runs on our own server.</li>}
               <li><strong>Usage details:</strong> searches you run, pages you visit, your device and browser, and your network address, used to keep the site working and secure.</li>
             </ul>
           ),
@@ -70,10 +74,11 @@ export default async function PrivacyPage() {
                 <li>Our technology and booking partners, which connect us to those providers.</li>
                 <li>{gateway}, to take payments and make refunds.{gateway !== "Razorpay" && process.env.RAZORPAY_KEY_ID?.trim() ? " Razorpay handled some earlier payments and still makes their refunds." : ""}</li>
                 <li>Our email{process.env.SMS_PROVIDER || process.env.WHATSAPP_TOKEN ? ", SMS and WhatsApp" : ""} providers, to send you messages about your booking.</li>
+                {ai && <li>Anthropic, whose AI service (Claude) writes the first answers in our website chat. It receives the messages in that chat, but not your bookings or account details. Please don&apos;t write card or passport numbers there.</li>}
                 {analytics && <li>Google Analytics, which receives information about how the site is used, only if you accept its cookies.</li>}
                 <li>Government and law enforcement bodies, when the law requires it.</li>
               </ul>
-              <p>{OFFER.international && "Some providers, such as airlines and hotels abroad, are outside India. We share data with them only to deliver your booking. "}We do not sell your personal data.</p>
+              <p>{OFFER.international && "Some providers, such as airlines and hotels abroad, are outside India. We share data with them only to deliver your booking. "}{ai && "Anthropic is outside India too. "}We do not sell your personal data.</p>
             </>
           ),
         },
@@ -89,6 +94,7 @@ export default async function PrivacyPage() {
               )}
               <li>Your account and the travellers you saved in it, until you remove them or ask us to close the account.</li>
               <li>{OFFER.visa ? "Tour and visa enquiries" : "Enquiries"}, {enquiryDays ? `until ${enquiryDays} days after we last worked on them` : "until you ask us to delete them"}.</li>
+              {own && <li>Website chats, {enquiryDays ? `until ${enquiryDays} days after the last message` : "until you ask us to delete them"}.</li>}
               <li>Search and usage records, for about 6 months after your last visit.</li>
               <li>Records of the consent you gave, for as long as we hold the details it covers.</li>
             </ul>

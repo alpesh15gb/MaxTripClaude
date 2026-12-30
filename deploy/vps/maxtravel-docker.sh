@@ -1663,7 +1663,7 @@ const base=new PrismaClient();
 const DO=process.env.MT_DO==="1",WANT=(process.env.MT_EMAIL||"").toLowerCase().split(",").map(s=>s.trim()).filter(Boolean);
 // Every table is in one of these lists; a table in neither is reported, never deleted.
 const CLEAR=["ChangeRequest","GatewayRefund","Payment","PromoRedemption","WalletTxn","Booking","FunnelEvent","FunnelSession","SavedTraveller","PasswordReset","OtpCode","AlertLog","SearchSnapshot","FareDay","TravelPolicy","User","Company"];
-const KEEP=["Setting","PromoCode","MarkupRule","Counter","Enquiry","AdminAudit","AuthThrottle","SearchRoute"];
+const KEEP=["Setting","PromoCode","MarkupRule","Counter","Enquiry","AdminAudit","AuthThrottle","SearchRoute","ChatConversation","ChatMessage","PushDevice"];
 const NAMES={Booking:"bookings",Payment:"payments",GatewayRefund:"refunds sent to PhonePe",User:"logins (customers, company staff and other admins)",Company:"companies",TravelPolicy:"company travel policies",WalletTxn:"company wallet entries",
   ChangeRequest:"booking change requests",PromoRedemption:"promo code uses",FunnelSession:"visitor journeys (abandoned bookings report)",FunnelEvent:"steps in those journeys",SavedTraveller:"saved travellers",
   PasswordReset:"password links",OtpCode:"SMS codes",AlertLog:"past desk alerts",SearchSnapshot:"saved search results (new searches make them again)",FareDay:"saved calendar fares (new searches make them again)"};
@@ -1721,7 +1721,7 @@ async function show(d,s){
   const unsure=own.flatMap(b=>b.payments).filter(p=>!GATEWAY.notIn.includes(p.provider)&&p.test===null&&["SUCCESS","REFUNDED","CAPTURED_MISMATCH"].includes(p.status)).length;
   if(unsure)say("    WARNING: for "+unsure+" gateway payment(s) it was not recorded whether they were test or real. Look them up in the gateway dashboard first.");
   say("");say("  Stays: all Settings and saved keys, the admin login marked KEEP, "+await d.promoCode.count()+" promo codes (their use counts go back to 0), "+await d.markupRule.count({where:{companyId:null}})+" general markup rules,");
-  say("  the record of admin changes, the invoice number counter, and "+(has("Enquiry")?await d.enquiry.count():0)+" tour and visa enquiries (they may be from real visitors).");
+  say("  the record of admin changes, the invoice number counter, and "+(has("Enquiry")?await d.enquiry.count():0)+" tour and visa enquiries and "+(has("ChatConversation")?await d.chatConversation.count():0)+" website chats (they may be from real visitors).");
   const cr=await d.markupRule.count({where:{companyId:{not:null}}});if(cr)say("  Also deleted: "+cr+" markup rule(s) made for one of the companies above.");
   const odd=Prisma.dmmf.datamodel.models.map(m=>m.name).filter(n=>!CLEAR.includes(n)&&!KEEP.includes(n));
   if(odd.length)say("  WARNING: this script does not know these tables, so they are left alone: "+odd.join(", "));

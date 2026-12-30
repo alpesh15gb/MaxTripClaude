@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/auth";
 import { navCounts } from "@/lib/admin/queries";
+import { adminAppMetadata } from "@/lib/admin/app";
 import { adminBase } from "@/lib/admin/path";
 import { AdminPathProvider } from "@/components/admin/admin-path";
 import { AdminShell } from "@/components/admin/shell";
 import { Toaster } from "@/components/admin/client";
 
-export const metadata: Metadata = { title: { default: "Admin", template: "%s · MaxTravel Admin" }, robots: { index: false } };
+export const generateMetadata = (): Metadata => ({ title: { default: "Admin", template: "%s · MaxTravel Admin" }, robots: { index: false }, ...adminAppMetadata() });
 export const dynamic = "force-dynamic";
 
 // This check only decides what the frame shows. Next.js renders pages alongside their layout and can

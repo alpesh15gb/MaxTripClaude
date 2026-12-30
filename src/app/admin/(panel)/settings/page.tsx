@@ -1,4 +1,4 @@
-import { Building2, Check, CircleAlert, CreditCard, Gauge, Headset, History, Mail, Plane, Server, X } from "lucide-react";
+import { Building2, Check, CircleAlert, CreditCard, Gauge, Headset, History, Mail, MessageCircle, Plane, Server, X } from "lucide-react";
 import { supplierMode } from "@/lib/providers";
 import { modeProblem, paymentMode } from "@/lib/payments";
 import { closedNotice, productIsLive, testPayment, inUseText } from "@/lib/payments/real-money";
@@ -16,6 +16,10 @@ import { SectionLink, Sections } from "@/components/admin/sections";
 import { LEGAL_KEYS } from "@/lib/legal/seller";
 import { RETENTION_KEYS } from "@/lib/legal/retention-days";
 import { ApiKeysForm, type CardStatus } from "@/components/admin/api-keys-form";
+import { ChatSettingsForm } from "@/components/admin/chat-settings";
+import { aiHealth, aiUsedToday } from "@/lib/livechat/ai";
+import { pushDeviceCount } from "@/lib/livechat/push";
+import { chatSettings } from "@/lib/livechat/settings";
 import { keyStatus } from "@/lib/api-keys/runtime";
 import { adminTwoStepOn, currentUser, requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -40,6 +44,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       ? "Set up the admin phone code on your account first, then sign in again to change API keys."
       : undefined;
   const audit = await db.adminAudit.findMany({ where: { action: { not: "refund" } }, orderBy: { at: "desc" }, take: 40 }).catch(() => []);
+  const [chatDevices, chatUsed] = await Promise.all([pushDeviceCount(), aiUsedToday()]);
   const supplier = supplierMode();
   const payment = paymentMode();
   const base = appUrl();
@@ -338,6 +343,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             ),
           },
           { id: "contact", label: "Contact & email", icon: <Headset className={icon} />, content: contact },
+          {
+            id: "chat",
+            label: "Chat",
+            icon: <MessageCircle className={icon} />,
+            content: <ChatSettingsForm settings={chatSettings(settings)} apiKey={keys.find((k) => k.name === "ANTHROPIC_API_KEY")!} lockedReason={keysLocked} usedToday={chatUsed} problem={aiHealth.ok === false ? aiHealth.reason : undefined} devices={chatDevices} />,
+          },
           { id: "company", label: "Company & legal", icon: <Building2 className={icon} />, content: <LegalForm values={legalValues} fromEnv={legalEnv} /> },
           { id: "server", label: "Server", icon: <Server className={icon} />, content: server },
           { id: "changes", label: "Recent changes", icon: <History className={icon} />, content: changes },

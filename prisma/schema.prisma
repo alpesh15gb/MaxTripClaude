@@ -505,3 +505,67 @@ model AdminAudit {
 
   @@index([at])
 }
+
+// A customer's chat on the website. The browser holds a random token in a cookie; only its hash is kept here.
+model ChatConversation {
+  id             String    @id @default(cuid())
+  tokenHash      String    @unique
+  // BOT (the assistant answers) | WAITING (a person was asked for) | HUMAN (staff are answering) | CLOSED
+  status         String    @default("BOT")
+  userId         String?
+  name           String?
+  email          String?
+  phone          String?
+  // The page the customer last wrote from.
+  page           String?
+  lastText       String?
+  lastMessageAt  DateTime  @default(now())
+  // When the customer's browser last asked for new messages.
+  visitorSeenAt  DateTime?
+  waitingSince   DateTime?
+  // Staff phones were told about this wait.
+  notifiedAt     DateTime?
+  // The customer was asked for a number or email, because nobody was free.
+  contactAskedAt DateTime?
+  staffId        String?
+  staffName      String?
+  staffAt        DateTime?
+  // Messages from the customer staff haven't opened yet, once a person is wanted.
+  unread         Int       @default(0)
+  createdAt      DateTime  @default(now())
+  messages       ChatMessage[]
+
+  @@index([status, lastMessageAt])
+  @@index([lastMessageAt])
+}
+
+model ChatMessage {
+  id             Int              @id @default(autoincrement())
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  // CUSTOMER | BOT | STAFF | NOTE (what happened, shown to both sides) | PRIVATE (staff only)
+  sender         String
+  // BOT only: AI | PREPARED
+  source         String?
+  name           String?
+  text           String
+  createdAt      DateTime         @default(now())
+
+  @@index([conversationId, id])
+}
+
+// A staff phone or browser that gets chat notifications.
+model PushDevice {
+  id        String    @id @default(cuid())
+  userId    String
+  // The account's credentialsVersion when it was added: a password reset ends notifications too.
+  cv        Int       @default(0)
+  endpoint  String    @unique
+  p256dh    String
+  auth      String
+  label     String
+  lastOkAt  DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}

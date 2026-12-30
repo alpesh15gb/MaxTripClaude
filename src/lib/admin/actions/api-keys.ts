@@ -116,3 +116,20 @@ export async function testTripjackAction(_p: FormState, _fd: FormData): Promise<
     return { ok: false, message: errMsg(e) };
   }
 }
+
+/** The chat's Claude key has its own form (Settings > Chat), so payment settings can't hold it up. */
+export async function saveChatKeyAction(_p: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const actor = await assertKeysAdmin();
+    const name = "ANTHROPIC_API_KEY";
+    const clear = fd.get("clear") === "on";
+    const r = checkKeys({ [name]: { value: String(fd.get(name) ?? ""), clear } });
+    if (!r.ok) return { ok: false, errors: r.errors };
+    if (!(name in r.changes)) return { ok: false, errors: { [name]: "Paste the key first" } };
+    await saveKeys(r.changes, { actorId: actor.id, actorEmail: actor.email, action: "api-keys", detail: `${name} ${clear ? "cleared" : "set"}` });
+    refreshAdmin("/admin/settings");
+    return { ok: true, message: clear ? "Key removed. The chat uses its prepared answers." : "Key saved. Press Test to check it." };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}

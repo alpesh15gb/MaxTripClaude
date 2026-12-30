@@ -28,7 +28,7 @@ describe("how long personal details are kept", () => {
     const make = (ref: string, updatedAt: Date) => db.enquiry.create({ data: { ref, kind: "TOUR", name: "A", phone: "9876543210", email: "a@b.test", details: "{}", summary: "s", updatedAt } });
     await make("MPOLD001", ago(400));
     await make("MPNEW001", ago(5));
-    expect(await applyRetention()).toEqual({ ids: 0, enquiries: 0 });
+    expect(await applyRetention()).toEqual({ ids: 0, enquiries: 0, chats: 0 });
     expect(await clearEnquiries(365)).toBe(1);
     expect(await db.enquiry.findUnique({ where: { ref: "MPNEW001" } })).not.toBeNull();
   });

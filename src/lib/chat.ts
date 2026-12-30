@@ -1,4 +1,5 @@
-// Live chat (Chatwoot, on our own server). Set with CHATWOOT_URL and CHATWOOT_WEBSITE_TOKEN; without both, there is no chat.
+// Our own chat (lib/livechat) is switched on in admin Settings > Chat. Until it is, the site shows Chatwoot when that
+// is set up: a separate program on our own server. Set with CHATWOOT_URL and CHATWOOT_WEBSITE_TOKEN; without both, there is no chat.
 
 export interface ChatConfig {
   url: string;
@@ -24,3 +25,9 @@ export function chatConfig(env: Record<string, string | undefined> = process.env
 const CHAT_PAGES = /^\/(?:(?:flights|hotels)(?:\/[^/]+)?|hotels\/in\/[^/]+|cabs|insurance|tours|visa|about|contact|fees|refund-policy|shipping-policy|terms|privacy)?$/;
 
 export const chatAllowedOn = (pathname: string): boolean => CHAT_PAGES.test(pathname);
+
+// Our own chat doesn't read the page, so it can also help on trips, bookings and checkout. Not while money is being
+// paid, on sign-in pages, or in the corporate and admin panels.
+const OWN_CHAT_PAGES = /^\/(?:trips|account|(?:booking|checkout)\/[^/]+)$/;
+
+export const ownChatAllowedOn = (pathname: string): boolean => CHAT_PAGES.test(pathname) || OWN_CHAT_PAGES.test(pathname);

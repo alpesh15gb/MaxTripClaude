@@ -47,9 +47,14 @@ export async function clearEnquiries(days: number, now = Date.now()) {
   return (await db.enquiry.deleteMany({ where: { updatedAt: { lt: new Date(now - days * DAY) } } })).count;
 }
 
+/** Deletes website chats, with everything in them, once nobody has written in them for this many days. */
+export async function clearChats(days: number, now = Date.now()) {
+  return (await db.chatConversation.deleteMany({ where: { lastMessageAt: { lt: new Date(now - days * DAY) } } })).count;
+}
+
 export async function applyRetention() {
   const s = await getSettings();
   const ids = retentionDays(s[RETENTION_KEYS.travellerIds]);
   const enquiries = retentionDays(s[RETENTION_KEYS.enquiries]);
-  return { ids: ids ? await clearTravellerIds(ids) : 0, enquiries: enquiries ? await clearEnquiries(enquiries) : 0 };
+  return { ids: ids ? await clearTravellerIds(ids) : 0, enquiries: enquiries ? await clearEnquiries(enquiries) : 0, chats: enquiries ? await clearChats(enquiries) : 0 };
 }

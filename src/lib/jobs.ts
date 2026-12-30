@@ -9,6 +9,7 @@ import { progressCancellations } from "@/lib/booking/cancellation";
 import { supplierMode } from "@/lib/providers";
 import { pruneFunnel } from "@/lib/funnel";
 import { lockOldDetails } from "@/lib/lock-details";
+import { checkWaitingChats } from "@/lib/livechat/service";
 import { applyRetention } from "@/lib/retention";
 
 // Background work while the server runs: paid bookings still waiting on the supplier, cancellations
@@ -55,6 +56,12 @@ async function runAll() {
   } catch (e) {
     notes.push(`cancellation error: ${(e as Error).message}`);
   }
+  try {
+    const n = await checkWaitingChats();
+    if (n) notes.push(`chats waiting ${n}`);
+  } catch (e) {
+    notes.push(`chat error: ${(e as Error).message}`);
+  }
   if (supplierMode() === "TRIPJACK" && Date.now() - lastWalletCheck > 30 * 60_000) {
     lastWalletCheck = Date.now();
     await checkWallet().catch((e) => notes.push(`wallet error: ${(e as Error).message}`));
@@ -70,6 +77,7 @@ async function runAll() {
     const r = await applyRetention();
     if (r.ids) notes.push(`passport details removed from ${r.ids} old bookings`);
     if (r.enquiries) notes.push(`${r.enquiries} old enquiries deleted`);
+    if (r.chats) notes.push(`${r.chats} old chats deleted`);
   } catch (e) {
     notes.push(`retention error: ${(e as Error).message}`);
   }
