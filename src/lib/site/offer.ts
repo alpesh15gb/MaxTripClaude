@@ -1,9 +1,9 @@
-// What the website sells right now. Visa help, travel insurance and trips outside India are switched off
-// while the payment gateway account covers travel within India only. To sell one again, set it to true
-// and deploy: menus, pages, searches, the sitemap and the policy wording all follow this list.
+// What the website sells right now. To stop selling visa help, travel insurance or trips outside India (as we did
+// while PhonePe reviewed the site), set it to false and deploy: menus, pages, searches, the sitemap and the
+// policy wording all follow this list.
 //
 // Bookings already made keep working (tickets, invoices, cancellations). Nothing new can be started or paid.
-export const OFFER = { visa: false, insurance: false, international: false };
+export const OFFER = { visa: true, insurance: true, international: true };
 
 /** Whether customers can cancel a booking themselves. When off they ask the desk, and staff cancel it in admin. */
 export const SELF_CANCEL = false;

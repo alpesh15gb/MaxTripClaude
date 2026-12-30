@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-// The site as it is sold now: no visa help, no insurance, nothing outside India. The switches are read
-// fresh here, because the shared test setup turns everything on.
+// The site with visa help, insurance and trips abroad switched off, as it was for PhonePe's review. The switches
+// are read fresh here, because the shared test setup turns everything on.
 vi.resetModules();
 const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
 const flight = (from: string, to: string) => ({ from, to, date: day(10), pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" });
@@ -10,7 +10,8 @@ const flight = (from: string, to: string) => ({ from, to, date: day(10), pax: { 
 describe("services that are switched off", () => {
   beforeAll(async () => {
     const { OFFER } = await import("@/lib/site/offer");
-    expect(OFFER).toEqual({ visa: false, insurance: false, international: false });
+    expect(OFFER).toEqual({ visa: true, insurance: true, international: true }); // what the site sells now
+    Object.assign(OFFER, { visa: false, insurance: false, international: false });
   });
 
   it("are missing from the menus, the sitemap and the airport and city lists", async () => {
