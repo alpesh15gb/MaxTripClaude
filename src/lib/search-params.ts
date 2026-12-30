@@ -100,15 +100,20 @@ export function cabSearchUrl(q: CabSearch) {
 }
 
 /* /insurance?trip=INTERNATIONAL&dest=Dubai&start=YYYY-MM-DD&end=YYYY-MM-DD&ages=32,30 */
-export function parseInsuranceSearch(sp: SP): InsuranceSearch | null {
+/** The trip in a link that may not say the travellers' ages. The price depends on them, so they are asked, never assumed. */
+export function insuranceTrip(sp: SP): Omit<InsuranceSearch, "ages" | "travellers"> | null {
   const dest = line(get(sp, "dest"), 80);
   if (!dest) return null;
   const startDate = futureDay(get(sp, "start"), 7);
   const endRaw = get(sp, "end");
   const endDate = isDay(endRaw) && endRaw! >= startDate ? endRaw! : toDay(addDays(new Date(startDate), 6));
-  const ages = (get(sp, "ages") ?? "30").split(",").map((a) => Math.floor(Number(a))).filter((n) => n > 0 && n < 100).slice(0, 9);
-  return { tripType: "INTERNATIONAL", destination: dest, startDate, endDate, travellers: ages.length || 1, ages: ages.length ? ages : [30] };
+  return { tripType: "INTERNATIONAL", destination: dest, startDate, endDate };
+}
+export function parseInsuranceSearch(sp: SP): InsuranceSearch | null {
+  const trip = insuranceTrip(sp);
+  const ages = (get(sp, "ages") ?? "").split(",").map((a) => Math.floor(Number(a))).filter((n) => n > 0 && n < 100).slice(0, 9);
+  return trip && ages.length ? { ...trip, travellers: ages.length, ages } : null;
 }
 export function insuranceSearchUrl(q: InsuranceSearch) {
-  return `/insurance?${new URLSearchParams({ trip: q.tripType, dest: q.destination, start: q.startDate, end: q.endDate, ages: q.ages.join(",") })}`;
+  return `/insurance?${new URLSearchParams({ trip: q.tripType, dest: q.destination, start: q.startDate, end: q.endDate, ...(q.ages.length ? { ages: q.ages.join(",") } : {}) })}`;
 }

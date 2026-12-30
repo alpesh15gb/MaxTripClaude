@@ -11,9 +11,9 @@ import { ProductHero, ResultsBar } from "@/components/booking/product-hero";
 import { StartBookingButton } from "@/components/checkout/start-booking-button";
 import { EmptyState, LinkButton } from "@/components/ui";
 import { Maxi } from "@/components/maxi";
-import type { InsurancePlan } from "@/lib/providers";
+import type { InsurancePlan, InsuranceSearch } from "@/lib/providers";
 import { DateNotice } from "@/components/search/date-notice";
-import { get, parseInsuranceSearch } from "@/lib/search-params";
+import { get, insuranceTrip, parseInsuranceSearch } from "@/lib/search-params";
 import { feeNote, priceList } from "@/lib/pricing";
 import { currentActor } from "@/app/actions/booking";
 import { track } from "@/lib/funnel";
@@ -27,7 +27,7 @@ const lakh = (n: number) => (n >= 10000000 ? `₹${(n / 10000000).toLocaleString
 export default async function InsurancePage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const q = parseInsuranceSearch(sp);
-  if (!q) return <Landing />;
+  if (!q) return <Landing trip={insuranceTrip(sp) ?? undefined} />;
   let plans: InsurancePlan[] = [];
   let error: string | null = null;
   try {
@@ -237,7 +237,7 @@ function PlanCard({ p, price, travellers, searchJson }: { p: InsurancePlan; pric
   );
 }
 
-function Landing() {
+function Landing({ trip }: { trip?: Partial<InsuranceSearch> }) {
   const why = [
     { icon: HeartPulse, t: "Medical emergencies", d: "In-patient and outpatient care abroad, plus medical evacuation." },
     { icon: PlaneTakeoff, t: "Trip cancellation & delay", d: "Cover for cancellations, delays and missed connections." },
@@ -257,7 +257,7 @@ function Landing() {
         }
         sub="TripSafe plans insured by Aditya Birla Health Insurance, with 24/7 assistance wherever you are. No medical check-ups."
       >
-        <InsuranceSearchForm />
+        <InsuranceSearchForm initial={trip} />
       </ProductHero>
       <section className="container-page relative -mt-10">
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

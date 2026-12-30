@@ -54,7 +54,7 @@ export function crossSellFor(it: Itinerary): Offer[] {
         startDate: it.search.date,
         endDate: it.search.returnDate ?? it.search.date,
         travellers: pax.adults + pax.children,
-        ages: [...Array(pax.adults).fill(30), ...Array(pax.children).fill(8)],
+        ages: [],
       }),
       icon: ShieldCheck,
       title: "Insure this trip",
@@ -78,7 +78,7 @@ export function crossSellFor(it: Itinerary): Offer[] {
     const intl = !!city && city.country !== "India";
     const guests = it.search.rooms.reduce((a, r) => a + r.adults, 0);
     if (OFFER.insurance) out.push({
-      href: insuranceSearchUrl({ tripType: intl ? "INTERNATIONAL" : "DOMESTIC", destination: it.hotel.city, startDate: it.search.checkIn, endDate: it.search.checkOut, travellers: guests, ages: Array(Math.min(9, guests)).fill(30) }),
+      href: insuranceSearchUrl({ tripType: intl ? "INTERNATIONAL" : "DOMESTIC", destination: it.hotel.city, startDate: it.search.checkIn, endDate: it.search.checkOut, travellers: guests, ages: [] }),
       icon: ShieldCheck,
       title: "Insure your stay",
       body: "Trip cancellation and medical cover.",
