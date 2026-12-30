@@ -17,8 +17,11 @@ import { customerStatus } from "@/lib/booking/types";
 import { db } from "@/lib/db";
 import { createEnquiry } from "@/lib/enquiry";
 import { validGstin } from "@/lib/gstin";
+import { areaOf, splitAmenities } from "@/lib/hotels/text";
+import { barcodeText, flightLabel } from "@/lib/booking/ticket";
+import { Field, Input, Select } from "@/components/ui";
 import { mergeSameFlights, tidyBaggage } from "@/lib/providers/tripjack/flights";
-import { SupplierError, type FareOption, type FlightOption } from "@/lib/providers/types";
+import { SupplierError, type FareOption, type FlightOption, type FlightSegment } from "@/lib/providers/types";
 
 const RAW = "An unexpected internal error occurred. This has been logged; retry with standard backoff.";
 const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
@@ -196,5 +199,39 @@ describe("fares", () => {
   });
   it("writes baggage in kilos without guessing at pieces", () => {
     expect(["15Kilograms", "15 KG", "20", "5", "1", "2 Piece", "15 kg (1 bag)", undefined].map(tidyBaggage)).toEqual(["15 kg", "15 kg", "20 kg", "5 kg", "1", "2 Piece", "15 kg (1 bag)", undefined]);
+  });
+});
+
+describe("the e-ticket", () => {
+  const seg = (flightNo: string) => ({ id: "1", airline: "6E", flightNo, from: "HYD", to: "BOM", depart: "2027-01-07T06:00" }) as FlightSegment;
+  it("prints the airline code once, whichever way the number was saved", () => {
+    for (const n of ["6E 2134", "6E2134", "2134"]) expect(flightLabel(seg(n))).toBe("6E 2134");
+  });
+  it("still makes the barcode when the number carries the code", () => {
+    const code = (n: string) => barcodeText({ firstName: "Asha", lastName: "Rao" }, [{ seg: seg(n) }], "ABC123", "ECONOMY");
+    expect(code("6E 2134")).toMatch(/HYDBOM6E 2134 /);
+    expect(code("6E 2134")).toBe(code("2134"));
+  });
+});
+
+describe("small things people notice", () => {
+  it("never shows a country or state as the neighbourhood", () => {
+    expect(areaOf("12 Beach Rd, Baga, Goa, India", "Baga")).toBe("Baga");
+    expect(areaOf("House 7, India, 403512, x", "Morjim")).toBe("Morjim");
+    expect(areaOf("A, GA, 403, IN", "Chapora")).toBe("Chapora");
+    expect(areaOf("1 Rd, Banjara Hills, Hyderabad, India", "Hyderabad")).toBe("Banjara Hills");
+    expect(areaOf("", "Panaji")).toBe("Panaji");
+  });
+  it("leaves odd supplier amenities out", () => {
+    expect(splitAmenities(["Pool", "Food And Water Bowls", "Braille Or Raised Signage", "Proposal/Romance Packages", "Parking"]).offered).toEqual(["Pool", "Parking"]);
+  });
+  it("names every field for screen readers", () => {
+    const html = (child: React.ReactNode) => renderToStaticMarkup(createElement(Field, { label: "Email", error: "Enter it", children: child }));
+    for (const h of [html(createElement(Input, { name: "e" })), html(createElement(Select, { name: "e" })), html(createElement("div", null, createElement("span", null, "+91"), createElement(Input, { name: "e" })))]) {
+      const id = /<label for="([^"]+)"/.exec(h)?.[1];
+      expect(id).toBeTruthy();
+      expect(h).toMatch(new RegExp(`<(input|select)[^>]* id="${id}"`));
+      expect(h).toContain(`aria-describedby="${id}-note"`);
+    }
   });
 });

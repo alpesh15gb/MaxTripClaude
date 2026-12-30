@@ -2,7 +2,7 @@
 // Flow: city -> TripJack region ids -> hotel ids (static mapping) -> listing (live prices)
 // -> pricing (room options + reviewHash) -> review (bookingId) -> book -> booking details.
 // Field names follow the v3 responses the earlier MaxTravel app handled in production.
-import { cleanText, fixFreeWording, placeLine, splitAmenities, tidyPlace } from "@/lib/hotels/text";
+import { areaOf, cleanText, fixFreeWording, placeLine, splitAmenities, tidyPlace } from "@/lib/hotels/text";
 import { randomUUID } from "node:crypto";
 import { TtlMap } from "@/lib/ttl-map";
 import { hotelHost, tjh } from "./hotel-client";
@@ -411,7 +411,7 @@ function mapSummary(id: string, listing: Obj, c: Obj, q: HotelSearch, cheapest?:
     stars: Math.min(5, Math.max(0, Math.round(stars))),
     rating: 0,
     reviews: 0,
-    area: tidyPlace(full.split(",").slice(-3, -2)[0]) || tidyPlace(city),
+    area: areaOf(full, city),
     city: tidyPlace(city),
     address: placeLine(full),
     lat,
@@ -423,6 +423,8 @@ function mapSummary(id: string, listing: Obj, c: Obj, q: HotelSearch, cheapest?:
     fromPrice: Math.round(total / nights),
     totalFrom: total,
     propertyType: str(obj(src("property_type")).name, 80) || "Hotel",
+    checkInTime: str(obj(src("checkin")).begin_time, 20),
+    checkOutTime: str(obj(src("checkout")).time, 20),
   };
 }
 

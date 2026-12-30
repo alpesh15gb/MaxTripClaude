@@ -27,7 +27,8 @@ import { OFFER } from "@/lib/site/offer";
 import { airportOf } from "@/lib/airports";
 import { isDomestic } from "@/lib/providers/mock/data";
 import { parseFlightSearch } from "@/lib/flight-search-params";
-import { flightSearchUrl } from "@/lib/search-params";
+import { DateNotice } from "@/components/search/date-notice";
+import { flightSearchUrl, get } from "@/lib/search-params";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 
@@ -47,7 +48,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
 export default async function FlightsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const q = parseFlightSearch(sp);
-  if (!q) return <FlightsLanding />;
+  if (!q) return <FlightsLanding problem={linkProblem(sp)} />;
   const fresh = sp.fresh === "1";
 
   const A = airportOf(q.from);
@@ -65,6 +66,7 @@ export default async function FlightsPage({ searchParams }: { searchParams: SP }
       </div>
 
       <div className="container-page pt-5">
+        <DateNotice asked={get(sp, "date")} used={q.date} what="travel" />
         <h1 className="text-xl font-extrabold tracking-tight text-ink-900 sm:text-2xl">
           {A?.city ?? q.from} <span className="text-ink-400">{q.returnDate ? "⇄" : "→"}</span> {B?.city ?? q.to}
         </h1>
@@ -199,19 +201,28 @@ function FlightSearchProgress({ q }: { q: FlightSearch }) {
   );
 }
 
-function FlightsLanding() {
+/** Why a search link couldn't be used, so a wrong one isn't quietly swapped for an empty form. */
+function linkProblem(sp: Record<string, string | string[] | undefined>) {
+  const [from, to] = [get(sp, "from")?.toUpperCase(), get(sp, "to")?.toUpperCase()];
+  if (!from || !to) return null;
+  if (from === to) return "The departure and arrival airports are the same. Pick two different ones.";
+  return "We couldn't find flights for the airports in this link. Pick them again below.";
+}
+
+function FlightsLanding({ problem }: { problem: string | null }) {
   return (
     <div>
       <section className="hero-mesh pb-28 pt-10 text-white sm:pt-14">
         <div className="container-page relative">
           <MaxiBanner pose="flying" />
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent-300">Flights</p>
-          <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">{OFFER.international ? "Search 500+ airlines in one go" : "Search flights across India in one go"}</h1>
+          <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">{OFFER.international ? "Search airlines in India and abroad in one go" : "Search flights across India in one go"}</h1>
           <p className="mt-2 max-w-xl text-white/75">Live fares, clear baggage rules and the final price before you pay.</p>
         </div>
       </section>
       <div className="container-page -mt-20">
         <div className="rounded-3xl bg-white p-4 shadow-lift sm:p-6">
+          {problem && <Alert tone="warning" className="mb-4">{problem}</Alert>}
           <FlightSearchForm />
         </div>
         <PopularRoutes />

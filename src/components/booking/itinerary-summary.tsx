@@ -141,8 +141,8 @@ function HotelSummaryCard({ it }: { it: HotelIt }) {
         </div>
       </div>
       <div className="grid grid-cols-2 gap-px border-t border-ink-100 bg-ink-100">
-        <Info icon={<CalendarDays className="h-4 w-4" />} label="Check-in" value={fmtDate(q.checkIn, { weekday: "short", day: "numeric", month: "short", year: "numeric" })} />
-        <Info icon={<CalendarDays className="h-4 w-4" />} label="Check-out" value={fmtDate(q.checkOut, { weekday: "short", day: "numeric", month: "short", year: "numeric" })} />
+        <Info icon={<CalendarDays className="h-4 w-4" />} label="Check-in" value={`${fmtDate(q.checkIn, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}${h.checkInTime ? `, from ${h.checkInTime}` : ""}`} />
+        <Info icon={<CalendarDays className="h-4 w-4" />} label="Check-out" value={`${fmtDate(q.checkOut, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}${h.checkOutTime ? `, by ${h.checkOutTime}` : ""}`} />
       </div>
       <div className="space-y-2.5 border-t border-ink-100 p-4 text-sm sm:p-5">
         <p className="flex items-center gap-2 font-semibold text-ink-900">

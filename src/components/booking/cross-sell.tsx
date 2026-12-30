@@ -1,3 +1,4 @@
+import { placeLine } from "@/lib/hotels/text";
 // "Complete your trip" suggestions after a booking, prefilled from the itinerary.
 import { OFFER } from "@/lib/site/offer";
 import Link from "next/link";
@@ -32,7 +33,7 @@ export function crossSellFor(it: Itinerary): Offer[] {
         href: cabSearchUrl({ tripType: "AIRPORT", from: `${ap.city} Airport (${ap.code})`, date: last.arrive.slice(0, 10), time: last.arrive.slice(11, 16) }),
         icon: Car,
         title: `Need a cab from ${ap.city} airport?`,
-        body: "Fixed fares, your driver tracks your flight.",
+        body: "Fixed fares. Add your flight number for the driver.",
         tone: "bg-accent-50 text-accent-600",
       });
     }
@@ -64,10 +65,10 @@ export function crossSellFor(it: Itinerary): Offer[] {
     const ap = airportForCity(it.hotel.city);
     if (ap) {
       out.push({
-        href: cabSearchUrl({ tripType: "AIRPORT", from: `${ap.city} Airport (${ap.code})`, to: `${it.hotel.area}, ${it.hotel.city}`, date: it.search.checkIn, time: "12:00" }),
+        href: cabSearchUrl({ tripType: "AIRPORT", from: `${ap.city} Airport (${ap.code})`, to: placeLine(it.hotel.name, it.hotel.area, it.hotel.city), date: it.search.checkIn, time: "12:00" }),
         icon: Car,
         title: "Airport transfer to your hotel",
-        body: `${ap.city} airport → ${it.hotel.area}, fixed fare.`,
+        body: `${ap.city} airport → ${it.hotel.area || it.hotel.city}, fixed fare.`,
         tone: "bg-accent-50 text-accent-600",
       });
       out.push({ href: `/flights?to=${ap.code}&date=${it.search.checkIn}`, icon: Plane, title: `Flights to ${it.hotel.city}`, body: "Compare fares across airlines.", tone: "bg-brand-50 text-brand-600" });

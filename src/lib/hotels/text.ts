@@ -22,7 +22,7 @@ export function splitAmenities(names: string[]): { offered: string[]; notOffered
   const seen = new Set<string>();
   for (const raw of names) {
     const n = fixFreeWording(cleanText(raw)).trim();
-    if (!n) continue;
+    if (!n || ODD_AMENITY.test(n)) continue;
     const k = n.toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
@@ -102,6 +102,19 @@ export function placeLine(...parts: (string | undefined | null)[]): string {
   }
   return out.join(", ");
 }
+
+/**
+ * The neighbourhood in a full address ("..., Baga, Goa, India" is Baga). Suppliers' addresses vary, so a
+ * country, a state code or the city itself is never taken for one.
+ */
+export function areaOf(full: string, city: string): string {
+  const c = tidyPlace(city);
+  const part = tidyPlace(full.split(",").slice(-3, -2)[0]);
+  return !part || /^(india|[a-z]{2}|goa|kerala|telangana|maharashtra|karnataka|tamil nadu|rajasthan|delhi|[\d\s-]+)$/i.test(part) ? c : part;
+}
+
+/** Oddities in suppliers' amenity lists that read as a mistake next to "Pool" and "Parking". */
+const ODD_AMENITY = /food (and|&) water bowls|proposal|romance packages?|raised signage|number of (floors|rooms|buildings)|year built|smoke.?free property/i;
 
 /** A room's inclusions as shown to guests: cleaned, de-duplicated, with "No ..." items marked. */
 export function roomInclusions(list: unknown[] | undefined): { text: string; no: boolean }[] {

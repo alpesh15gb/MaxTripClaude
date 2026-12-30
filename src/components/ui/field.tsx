@@ -1,5 +1,5 @@
 import { cn } from "@/lib/format";
-import type { ComponentProps, ReactNode } from "react";
+import { Children, cloneElement, Fragment, isValidElement, useId, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 
 export const inputClass =
@@ -13,12 +13,43 @@ export function Label({ children, htmlFor, className }: { children: ReactNode; h
   );
 }
 
+const isControl = (t: unknown) => t === Input || t === Select || t === Textarea || t === "input" || t === "select" || t === "textarea";
+
+/** Gives the first text box, list or text area inside a field the field's id, so its label names it for screen readers. */
+function wire(node: ReactNode, id: string, note: string | undefined): { node: ReactNode; id?: string } {
+  if (Array.isArray(node)) {
+    let found: string | undefined;
+    const out = Children.map(node, (n) => {
+      if (found) return n;
+      const r = wire(n, id, note);
+      found = r.id;
+      return r.node;
+    });
+    return found ? { node: out, id: found } : { node };
+  }
+  if (!isValidElement(node)) return { node };
+  const el = node as ReactElement<Record<string, unknown> & { children?: ReactNode }>;
+  if (isControl(el.type)) {
+    if (el.props.type === "hidden" || el.props.type === "checkbox" || el.props.type === "radio") return { node };
+    const own = (el.props.id as string | undefined) ?? id;
+    return { node: cloneElement(el, { id: own, "aria-describedby": el.props["aria-describedby"] ?? note }), id: own };
+  }
+  if ((typeof el.type === "string" || el.type === Fragment) && el.type !== "label") {
+    const r = wire(el.props.children, id, note);
+    if (r.id) return { node: cloneElement(el, undefined, r.node), id: r.id };
+  }
+  return { node };
+}
+
 export function Field({ label, hint, error, children, className }: { label?: ReactNode; hint?: ReactNode; error?: string | null; children: ReactNode; className?: string }) {
+  const id = useId();
+  const note = error || hint ? `${id}-note` : undefined;
+  const box = wire(children, id, note);
   return (
     <div className={className}>
-      {label && <Label>{label}</Label>}
-      {children}
-      {error ? <p className="mt-1.5 text-xs font-medium text-rose-600">{error}</p> : hint ? <p className="mt-1.5 text-xs text-ink-500">{hint}</p> : null}
+      {label && <Label htmlFor={box.id}>{label}</Label>}
+      {box.node}
+      {error ? <p id={note} className="mt-1.5 text-xs font-medium text-rose-600">{error}</p> : hint ? <p id={note} className="mt-1.5 text-xs text-ink-500">{hint}</p> : null}
     </div>
   );
 }

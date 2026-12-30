@@ -91,7 +91,7 @@ export function TripCover({
           <span className="text-ink-700">No thanks, I&apos;ll travel without insurance</span>
         </label>
         <p className="pt-1 text-xs text-ink-500">
-          Issued by TripSafe after your ticket is confirmed, to the email above. The price includes GST and is set by each traveller&apos;s age, so we ask for dates of birth. If the policy
+          Issued by TripSafe after your ticket is confirmed, to the email you give below. The price includes GST and is set by each traveller&apos;s age, so we ask for dates of birth. If the policy
           can&apos;t be issued, we refund its amount. Not refundable once issued.
         </p>
       </div>

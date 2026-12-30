@@ -12,7 +12,8 @@ import { StartBookingButton } from "@/components/checkout/start-booking-button";
 import { EmptyState, LinkButton } from "@/components/ui";
 import { Maxi } from "@/components/maxi";
 import type { InsurancePlan } from "@/lib/providers";
-import { parseInsuranceSearch } from "@/lib/search-params";
+import { DateNotice } from "@/components/search/date-notice";
+import { get, parseInsuranceSearch } from "@/lib/search-params";
 import { feeNote, priceList } from "@/lib/pricing";
 import { currentActor } from "@/app/actions/booking";
 import { track } from "@/lib/funnel";
@@ -24,7 +25,8 @@ export const metadata: Metadata = pageMetadata({ title: "Travel insurance", desc
 const lakh = (n: number) => (n >= 10000000 ? `₹${(n / 10000000).toLocaleString("en-IN", { maximumFractionDigits: 2 })} Cr` : `₹${(n / 100000).toLocaleString("en-IN", { maximumFractionDigits: 1 })} L`);
 
 export default async function InsurancePage({ searchParams }: { searchParams: SP }) {
-  const q = parseInsuranceSearch(await searchParams);
+  const sp = await searchParams;
+  const q = parseInsuranceSearch(sp);
   if (!q) return <Landing />;
   let plans: InsurancePlan[] = [];
   let error: string | null = null;
@@ -59,6 +61,7 @@ export default async function InsurancePage({ searchParams }: { searchParams: SP
         <InsuranceSearchForm initial={q} compact />
       </ResultsBar>
       <div className="container-page py-6 sm:py-8">
+        <DateNotice asked={get(sp, "start")} used={q.startDate} what="start" />
         {error || !plans.length ? (
           <EmptyState art={<Maxi pose={error ? "sorry" : "searching"} className="h-28" />} title="No plans available" body={error ?? "Try different dates."} action={<LinkButton href="/insurance" variant="secondary">New search</LinkButton>} />
         ) : (
@@ -213,10 +216,11 @@ function PlanCard({ p, price, travellers, searchJson }: { p: InsurancePlan; pric
           <div>
             <p className="text-3xl font-extrabold tracking-tight text-ink-900 tabular">{money(price)}</p>
             <p className="text-xs text-ink-500">
-              {travellers > 1 ? `for ${travellers} travellers` : "for 1 traveller"}
+              {travellers > 1 ? `for ${travellers} travellers` : "for 1 traveller"}, by age. We check it against dates of birth before you pay.
             </p>
           </div>
         </div>
+        <p className="mt-3 text-xs leading-relaxed text-ink-500">{p.product ? `Group policy from ${p.insurer}, held by TripJack Pvt Ltd. Read the policy wording on the insurer's website before you buy.` : `Issued by ${p.insurer}.`}</p>
         <StartBookingButton
           fields={{ product: "INSURANCE", search: searchJson, planId: p.id }}
           className="mt-4"

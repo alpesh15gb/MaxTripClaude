@@ -101,6 +101,13 @@ export function legsByPnr(segs: FlightSegment[], pnrs: ReturnType<typeof readPnr
   return [...groups].map(([pnr, g]) => ({ pnr, segs: g }));
 }
 
+/** The number without its airline code: fares carry "6E 2134", and older bookings just "2134". */
+const bareNumber = (s: Pick<FlightSegment, "airline" | "flightNo">) => {
+  const n = s.flightNo.trim().toUpperCase();
+  return (n.startsWith(s.airline.toUpperCase()) ? n.slice(s.airline.length) : n).replace(/^[\s-]+/, "") || n;
+};
+export const flightLabel = (s: Pick<FlightSegment, "airline" | "flightNo">) => `${s.airline} ${bareNumber(s)}`;
+
 const CLASS: Record<Cabin, string> = { ECONOMY: "Y", PREMIUM_ECONOMY: "W", BUSINESS: "C", FIRST: "F" };
 const letters = (s: string) => s.normalize("NFD").replace(/[^A-Za-z ]/g, "").trim().toUpperCase();
 const dayOfYear = (iso: string) => {
@@ -119,7 +126,7 @@ export function barcodeText(t: Pick<Traveller, "firstName" | "lastName">, legs: 
   if (!last || !first || !/^[A-Z0-9]{5,7}$/.test(pnr) || !legs.length || legs.length > 4) return null;
   let out = `M${legs.length}${`${last}/${first}`.slice(0, 20).padEnd(20)}E`;
   for (const { seg, seat } of legs) {
-    const flight = /^(\d{1,4})([A-Z]?)$/.exec(seg.flightNo.trim());
+    const flight = /^(\d{1,4})([A-Z]?)$/.exec(bareNumber(seg));
     const day = dayOfYear(seg.depart);
     if (!flight || !/^[A-Z]{3}$/.test(seg.from) || !/^[A-Z]{3}$/.test(seg.to) || !/^[A-Z0-9]{2,3}$/.test(seg.airline) || !(day > 0)) return null;
     const s = /^(\d{1,3})([A-Z])$/.exec(seat ?? "");

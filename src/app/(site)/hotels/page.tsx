@@ -18,7 +18,8 @@ import { HotelResultsSkeleton } from "@/components/hotels/results-skeleton";
 import { Suspense } from "react";
 import { OFFER } from "@/lib/site/offer";
 import { CITIES, CITY_BY_CODE, sellsCity } from "@/lib/providers/mock/data";
-import { hotelSearchQuery, parseHotelSearch } from "@/lib/search-params";
+import { DateNotice } from "@/components/search/date-notice";
+import { get, hotelSearchQuery, parseHotelSearch } from "@/lib/search-params";
 import { feeNote, priceList } from "@/lib/pricing";
 import { currentActor } from "@/app/actions/booking";
 import { track } from "@/lib/funnel";
@@ -51,6 +52,11 @@ export default async function HotelsPage({ searchParams }: { searchParams: SP })
       <ResultsBar>
         <HotelSearchForm initial={q} compact />
       </ResultsBar>
+      {get(sp, "in") && get(sp, "in") !== q.checkIn && (
+        <div className="container-page pt-6">
+          <DateNotice asked={get(sp, "in")} used={q.checkIn} what="check-in" />
+        </div>
+      )}
       <Suspense
         key={hotelSearchQuery(q) + (fresh ? "#fresh" : "")}
         fallback={

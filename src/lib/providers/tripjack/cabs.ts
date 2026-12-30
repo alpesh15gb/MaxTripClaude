@@ -62,6 +62,8 @@ const SPOTS = new TtlMap<Spot>(6 * 3600_000, 5000);
 const LABELS = new TtlMap<string>(24 * 3600_000, 20_000);
 const tidy = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 300);
 
+const IN_INDIA = /,\s*(india|bharat)\.?$/i;
+
 async function places(input: string): Promise<PlaceSuggestion[]> {
   if (input.trim().length < 2) return [];
   const d = await tjCabs<{ places?: { id: string; displayLabel?: string; name?: string; value?: string; order?: number }[] }>("POST", "/cabs/v1/google-places", { input: tidy(input) });
@@ -71,7 +73,9 @@ async function places(input: string): Promise<PlaceSuggestion[]> {
     .map((p) => ({ id: p.value || p.id, label: p.displayLabel || p.name || "" }))
     .filter((p) => p.id && p.label);
   for (const p of list) LABELS.set(p.id, p.label);
-  return list;
+  // "Hyderabad Airport" is also in Pakistan. Places in India come first; without trips abroad, only those.
+  const [home, abroad] = [list.filter((p) => IN_INDIA.test(p.label)), list.filter((p) => !IN_INDIA.test(p.label))];
+  return OFFER.international || !home.length ? [...home, ...abroad] : home;
 }
 
 /** Cabs run where the site sells trips. A place without a country is let through. */
@@ -180,6 +184,23 @@ export function cabFareFloor(distanceKm: number, journeyType?: string, legs = 1)
 }
 
 let floorWarned = 0;
+
+/**
+ * What a customer should choose from: a car shown twice with the same terms is listed once, at its lowest
+ * fare, and fares many times the cheapest (a ₹1.8 lakh limousine beside a ₹1,700 sedan) are left out.
+ */
+function sensible(list: CabOption[]): CabOption[] {
+  const top = Math.min(...list.map((c) => c.total)) * 15;
+  const seen = new Set<string>();
+  return [...list]
+    .sort((a, b) => a.total - b.total)
+    .filter((c) => {
+      const key = JSON.stringify([c.label, c.model, c.seats, c.bags, c.freeCancelHours, c.waitingTime, c.inclusions, c.exclusions]);
+      if (c.total > top || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
 
 /** Turns a /cabs/v2/quotes response into normalised cab options. Exported for tests. */
 export function mapQuotes(d: TjQuoteData): CabOption[] {
@@ -313,7 +334,7 @@ export const tripjackCabs: CabProvider = {
     const d = await tjCabs<TjQuoteData>("POST", "/cabs/v2/quotes", body);
     const pax = q.pax ?? 1;
     const names = { pickup: body.origin.displayAddress, drop: q.to && q.tripType !== "HOURLY" ? body.destination.displayAddress : undefined };
-    return mapQuotes(d).filter((c) => c.seats >= pax).map((c) => ({ ...c, ...names }));
+    return sensible(mapQuotes(d).filter((c) => c.seats >= pax)).map((c) => ({ ...c, ...names }));
   },
   async book(req): Promise<BookResult> {
     const cab = (req.extra?.cab ?? null) as CabOption | null;

@@ -11,9 +11,20 @@ export function SignupForm({ next, byEmail }: { next?: string; /** The password 
   const f = state?.fields;
   if (state?.sent) {
     return (
+      <>
       <Alert tone="success" title="Check your inbox">
         We&apos;ve sent an email to {state.sent}. Open the link in it to choose your password and finish. The link works once, for 24 hours. Nothing there after a few minutes? Check your spam folder.
       </Alert>
+      <form action={action} className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink-600">
+        <input type="hidden" name="name" value={f?.name ?? ""} />
+        <input type="hidden" name="email" value={state.sent} />
+        <input type="hidden" name="mobile" value={f?.mobile ?? ""} />
+        <input type="hidden" name="consent" value="on" />
+        {next && <input type="hidden" name="next" value={next} />}
+        <SubmitButton variant="outline" size="sm" pendingText="Sending…">Send the email again</SubmitButton>
+        <a href={next ? `/signup?next=${encodeURIComponent(next)}` : "/signup"} className="font-semibold text-brand-700 hover:underline">Use another address</a>
+      </form>
+      </>
     );
   }
   return (

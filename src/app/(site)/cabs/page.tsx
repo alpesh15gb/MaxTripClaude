@@ -10,7 +10,8 @@ import { StartBookingButton } from "@/components/checkout/start-booking-button";
 import { EmptyState, LinkButton } from "@/components/ui";
 import { Maxi } from "@/components/maxi";
 import { cabs, type CabOption, type CabSearch } from "@/lib/providers";
-import { parseCabSearch } from "@/lib/search-params";
+import { DateNotice } from "@/components/search/date-notice";
+import { get, parseCabSearch } from "@/lib/search-params";
 import { feeNote, priceList } from "@/lib/pricing";
 import { currentActor } from "@/app/actions/booking";
 import { track } from "@/lib/funnel";
@@ -27,7 +28,8 @@ const place = (s?: string) => {
 };
 
 export default async function CabsPage({ searchParams }: { searchParams: SP }) {
-  const q = parseCabSearch(await searchParams);
+  const sp = await searchParams;
+  const q = parseCabSearch(sp);
   if (!q) return <Landing />;
 
   let list: CabOption[] = [];
@@ -57,6 +59,7 @@ export default async function CabsPage({ searchParams }: { searchParams: SP }) {
         <CabSearchForm initial={q} compact />
       </ResultsBar>
       <div className="container-page py-6 sm:py-8">
+        <DateNotice asked={get(sp, "date")} used={q.date} what="pickup" />
         {error || !items.length ? (
           <EmptyState art={<Maxi pose={error ? "sorry" : "searching"} className="h-28" />} title="No cabs available" body={error ?? "Try a different pickup time or trip type."} action={<LinkButton href="/cabs" variant="secondary">New search</LinkButton>} />
         ) : (
@@ -195,7 +198,7 @@ function CabCard({ c, price, searchJson, cheapest }: { c: CabOption; price: numb
 
 function Landing() {
   const kinds = [
-    { icon: Plane, t: "Airport transfers", d: "Meet & greet at arrivals, with free waiting time.", c: "bg-brand-50 text-brand-600" },
+    { icon: Plane, t: "Airport transfers", d: "Rides to and from the airport. Waiting time is listed on each cab.", c: "bg-brand-50 text-brand-600" },
     { icon: Route, t: "Outstation trips", d: "One-way and round trips between cities, at a fixed fare.", c: "bg-accent-50 text-accent-600" },
     { icon: Timer, t: "Local (hourly)", d: "Keep a car and driver for 4 to 12 hours in the city.", c: "bg-emerald-50 text-emerald-600" },
   ];

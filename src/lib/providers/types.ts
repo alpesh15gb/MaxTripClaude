@@ -172,6 +172,9 @@ export interface HotelSummary {
   fromPrice: number; // net per night, cheapest option
   totalFrom: number; // net for the stay
   propertyType: string;
+  /** "2:00 PM", when the supplier says. Kept with the booking so the guest sees it. */
+  checkInTime?: string;
+  checkOutTime?: string;
 }
 
 export interface RoomOption {

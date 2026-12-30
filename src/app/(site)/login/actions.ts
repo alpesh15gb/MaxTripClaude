@@ -52,7 +52,7 @@ export async function signupAction(_prev: AuthState, fd: FormData): Promise<Auth
       if (!user.active) return;
       await (unopened(user) ? sendSignupLink(user) : sendAlreadyRegistered(user));
     });
-    return { sent: email };
+    return { sent: email, fields };
   }
   const exists = await db.user.findUnique({ where: { email } });
   if (exists) return { error: "An account with this email already exists. Log in instead.", fields };

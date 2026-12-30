@@ -86,7 +86,8 @@ async function routeFares() {
     (r) => r.net!,
     (r) => ({ product: "FLIGHT", channel: actor.channel, companyId: actor.companyId, airline: r.airline ?? undefined, origin: r.from, destination: r.to, cabin: "ECONOMY", domestic: isDomestic(r.from, r.to) }),
   );
-  return rows.map((r) => ({ ...r, price: r.net != null ? prices[priced.indexOf(r)] : null }));
+  // Routes with a fare to show come first.
+  return rows.map((r) => ({ ...r, price: r.net != null ? prices[priced.indexOf(r)] : null })).sort((a, b) => Number(a.price == null) - Number(b.price == null));
 }
 
 async function offers() {
@@ -226,7 +227,7 @@ export default async function Home() {
                         <span className="block text-sm font-extrabold text-ink-900 tabular">{money(r.price)}</span>
                       </>
                     ) : (
-                      <ArrowRight className="h-4 w-4 text-ink-400 group-hover:text-brand-600" />
+                      <span className="flex items-center gap-1 text-xs font-semibold text-brand-700">See fares <ArrowRight className="h-3.5 w-3.5" aria-hidden /></span>
                     )}
                   </span>
                 </SearchLink>

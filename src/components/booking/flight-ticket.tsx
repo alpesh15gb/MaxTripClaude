@@ -5,7 +5,7 @@ import { LogoImage } from "@/components/logo";
 import { BRAND, altEmailFor } from "@/lib/brand";
 import { checkinUrl } from "@/lib/booking/checkin";
 import type { Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
-import { airportLine, barcodeText, isInternational, journeys, legsByPnr, paxCount, reachBy, readPnrs, seatOn, shortBaggage, ticketDay, ticketFor, tidyBaggage } from "@/lib/booking/ticket";
+import { airportLine, barcodeText, flightLabel, isInternational, journeys, legsByPnr, paxCount, reachBy, readPnrs, seatOn, shortBaggage, ticketDay, ticketFor, tidyBaggage } from "@/lib/booking/ticket";
 import { cn, fmtTime, minutesToDuration, terminalLabel } from "@/lib/format";
 import { CABIN_LABEL, type FlightSegment } from "@/lib/providers/types";
 
@@ -47,7 +47,7 @@ function Leg({ seg }: { seg: FlightSegment }) {
     <div className="grid break-inside-avoid grid-cols-[1fr_auto_1fr] items-start gap-3 px-5 py-5 sm:gap-3 sm:px-7">
       <End seg={seg} side="from" />
       <div className="w-[92px] pt-5 text-center sm:w-[160px]">
-        <p className={cn("text-[14px] font-extrabold sm:text-[15px]", NAVY)}>{seg.airline} {seg.flightNo}</p>
+        <p className={cn("text-[14px] font-extrabold sm:text-[15px]", NAVY)}>{flightLabel(seg)}</p>
         <p className="text-[11px] text-[#8590a3]">{seg.airlineName}</p>
         <div className={cn("my-1.5 flex items-center gap-2", ORANGE)}>
           <span className="flex-1 border-t-2 border-dashed border-[#cfd5e1]" />
@@ -173,7 +173,7 @@ export function FlightTicket({ bookingRef, pnr, ticketNumbers, it, travellers, a
               ["Airline PNR", pnrs.length ? pnrs.map((p) => <span key={p.route ?? p.pnr} className="block">{p.pnr}{p.route && <span className="ml-1.5 text-[10px] font-semibold text-[#7b879b]">{p.route}</span>}</span>) : "To follow"],
               ["Booking ID", bookingRef],
               ["Class", CABIN_LABEL[it.fare.cabin]],
-              ["Passengers", paxCount(travellers)],
+              ["Travellers", paxCount(travellers)],
             ].map(([k, v], i) => (
               <div key={i} className={cn("px-5 py-3.5 sm:px-6", i % 2 === 1 && "border-l border-[#e6eaf1]", i === 2 && "sm:border-l sm:border-[#e6eaf1]")}>
                 <dt className={LABEL}>{k}</dt>

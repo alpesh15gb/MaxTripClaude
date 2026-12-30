@@ -70,8 +70,8 @@ describe("opening an account with email on", () => {
 
   it("answers the same for a new and an existing address, and only the mailbox learns more", async () => {
     await db.user.create({ data: { email: "old@links.test", name: "Old", role: "CUSTOMER", passwordHash: await hashPassword("right-password") } });
-    expect(await signup("old@links.test")).toEqual({ sent: "old@links.test" });
-    expect(await signup("new@links.test")).toEqual({ sent: "new@links.test" });
+    expect(await signup("old@links.test")).toEqual({ sent: "old@links.test", fields: expect.any(Object) });
+    expect(await signup("new@links.test")).toEqual({ sent: "new@links.test", fields: expect.any(Object) });
     expect(mails.map((m) => m.subject)).toEqual(["You already have a MaxTravel account", "Finish creating your MaxTravel account"]);
     expect(mails[0].text).not.toContain("token=");
     expect(jar.has("mt_session")).toBe(false);
@@ -197,7 +197,7 @@ describe("asking for the sign-up email again", () => {
     for (const email of ["has@links.test", "hasnt@links.test"]) {
       await db.authThrottle.deleteMany();
       mails.length = 0;
-      for (let i = 0; i < 5; i++) expect(await signup(email)).toEqual({ sent: email });
+      for (let i = 0; i < 5; i++) expect(await signup(email)).toEqual({ sent: email, fields: expect.any(Object) });
       const r = await signup(email);
       expect(r?.sent).toBeUndefined();
       expect(r?.fields?.email).toBe(email);
