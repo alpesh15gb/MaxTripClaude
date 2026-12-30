@@ -67,6 +67,7 @@ export function ChatInbox({ initial, show }: { initial: ChatRow[]; show: "open" 
         <ul className="divide-y divide-ink-100 overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft">
           {rows.map((c) => {
             const s = CHAT_STATUS[c.status] ?? CHAT_STATUS.CLOSED;
+            const badge = <Badge tone={s.tone} className="whitespace-nowrap">{c.status === "HUMAN" && c.staffName ? `With ${c.staffName}` : s.text}</Badge>;
             return (
               <li key={c.id}>
                 <Link href={adminHref(`/admin/chats/${c.id}`)} className="flex items-center gap-3 px-4 py-3.5 hover:bg-ink-50 sm:px-5">
@@ -77,9 +78,10 @@ export function ChatInbox({ initial, show }: { initial: ChatRow[]; show: "open" 
                       <span className="shrink-0 text-xs text-ink-500" suppressHydrationWarning>{timeAgo(c.at)}</span>
                     </span>
                     <span className={cn("block truncate text-sm", c.unread ? "text-ink-900" : "text-ink-500")}>{c.lastText || "No message yet"}</span>
+                    <span className="mt-1.5 block sm:hidden">{badge}</span>
                   </span>
                   {c.unread > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-rose-600 px-1.5 text-xs font-bold text-white">{c.unread}</span>}
-                  <Badge tone={s.tone} className="hidden whitespace-nowrap sm:inline-flex">{c.status === "HUMAN" && c.staffName ? `With ${c.staffName}` : s.text}</Badge>
+                  <span className="hidden shrink-0 sm:block">{badge}</span>
                 </Link>
               </li>
             );
