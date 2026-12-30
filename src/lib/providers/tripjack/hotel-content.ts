@@ -76,7 +76,7 @@ const SECTIONS: [string[], string, string][] = [
   [["business_amenities", "business"], "business", "For work and events"],
   [["renovations"], "renovations", "Recent work"],
   [["spoken_languages", "languages"], "languages", "Languages spoken"],
-  [["onsite_payments", "payments", "payment"], "payments", "Payment at the hotel"],
+  [["onsite_payments", "payments", "payment"], "payments", "What the hotel accepts for extras"],
   [["national_ratings", "rating"], "ratings", "Official rating"],
 ];
 

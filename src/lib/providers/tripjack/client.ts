@@ -38,7 +38,7 @@ export async function tj<T = unknown>(path: string, body: unknown, timeoutMs = 4
     } & T;
     if (!res.ok || json?.status?.success === false || (json.errors && json.errors.length)) {
       const e = json.errors?.[0];
-      throw new SupplierError(e?.message || e?.details || `Booking service error ${res.status}`, e?.errCode || `HTTP_${res.status}`, json.errors, res.status);
+      throw SupplierError.said(e?.message || e?.details || `Booking service error ${res.status}`, e?.errCode || `HTTP_${res.status}`, json.errors, res.status);
     }
     return json;
   } catch (err) {

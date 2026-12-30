@@ -62,7 +62,7 @@ export async function tjh<T = Record<string, unknown>>(host: HotelHost, path: st
       const code = e?.errCode || `HTTP_${res.status}`;
       // Logged for `docker logs`; never includes the key or the request body.
       console.warn("[tripjack-hotel]", method, path.split("?")[0], "http", res.status, "code", code, (e?.message || e?.details || "").slice(0, 200));
-      throw new SupplierError(e?.message || e?.details || `Hotel service error ${res.status}`, code, json.errors, res.status);
+      throw SupplierError.said(e?.message || e?.details || `Hotel service error ${res.status}`, code, json.errors, res.status);
     }
     return json as T;
   } catch (err) {

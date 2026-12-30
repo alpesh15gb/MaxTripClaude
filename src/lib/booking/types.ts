@@ -81,6 +81,9 @@ export const STATUS_LABEL: Record<string, string> = {
   CANCELLED: "Cancelled",
   REJECTED: "Rejected",
 };
+/** What the customer reads. A paid booking that waits for the hotel or airline isn't waiting for a payment. */
+export const customerStatus = (b: { status: string; payments: { status: string }[] }) =>
+  b.status === "PENDING_PAYMENT" && b.payments.some((p) => p.status === "SUCCESS") ? "Being confirmed" : STATUS_LABEL[b.status] ?? b.status;
 export const STATUS_TONE: Record<string, "neutral" | "positive" | "negative" | "attention"> = {
   DRAFT: "neutral",
   PENDING_APPROVAL: "attention",

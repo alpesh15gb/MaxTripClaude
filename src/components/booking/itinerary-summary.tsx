@@ -32,6 +32,9 @@ function FlightSummary({ it }: { it: FlightIt }) {
     <>
       <Journey label="Departure" segs={onward} />
       {ret.length > 0 && <Journey label="Return" segs={ret} border />}
+      {[otherAirports(onward, it.search.from, it.search.to), otherAirports(ret, it.search.to, it.search.from)].filter(Boolean).map((t) => (
+        <p key={t} className="border-t border-amber-100 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 sm:px-5">{t}</p>
+      ))}
       <div className="grid gap-px border-t border-ink-100 bg-ink-100 sm:grid-cols-3">
         <Info icon={<Luggage className="h-4 w-4" />} label="Baggage" value={`Cabin ${f.cabinBaggage} · Check-in ${f.checkinBaggage}`} />
         <Info icon={<Users className="h-4 w-4" />} label="Travellers" value={`${total} · ${CABIN_LABEL[f.cabin]} · ${f.fareType} fare`} />
@@ -48,6 +51,15 @@ function FlightSummary({ it }: { it: FlightIt }) {
       </div>
     </>
   );
+}
+
+/** Says so when the flight uses another airport of the same city than the one that was searched. */
+function otherAirports(segs: FlightSegment[], from: string, to: string) {
+  if (!segs.length) return null;
+  const a = segs[0].from;
+  const b = segs[segs.length - 1].to;
+  const parts = [a !== from && `leaves from ${a}, not ${from}`, b !== to && `lands at ${b}, not ${to}`].filter(Boolean);
+  return parts.length ? `Check the airport: this flight ${parts.join(" and ")}.` : null;
 }
 
 function Journey({ label, segs, border }: { label: string; segs: FlightSegment[]; border?: boolean }) {

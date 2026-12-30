@@ -1,7 +1,7 @@
 import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { Inbox, Stamp, TreePalm, X } from "lucide-react";
+import { Inbox, Stamp, TreePalm, X, PhoneCall } from "lucide-react";
 import { has } from "@/lib/contains";
 import { db } from "@/lib/db";
 import { timeAgo } from "@/lib/format";
@@ -22,7 +22,7 @@ export default async function EnquiriesPage({ searchParams }: { searchParams: Pr
   const status = sp1(sp, "status") ?? "OPEN";
   const page = pageOf(sp);
   const where: Prisma.EnquiryWhereInput = {
-    ...(kind === "TOUR" || kind === "VISA" ? { kind } : {}),
+    ...(kind === "TOUR" || kind === "VISA" || kind === "BOOKING" ? { kind } : {}),
     ...(status === "OPEN" ? { status: { in: ["NEW", "CONTACTED", "QUOTED"] } } : ENQUIRY_STATUSES.includes(status as EnquiryStatus) ? { status } : {}),
     ...(q ? { OR: [{ name: has(q) }, { email: { contains: q.toLowerCase() } }, { phone: { contains: q.replace(/\D/g, "") || q } }, { ref: { contains: q.toUpperCase() } }, { summary: has(q) }] } : {}),
   };
@@ -44,6 +44,7 @@ export default async function EnquiriesPage({ searchParams }: { searchParams: Pr
             <option value="">Tours and visas</option>
             <option value="TOUR">Tour packages</option>
             <option value="VISA">Visas</option>
+            <option value="BOOKING">Booking requests</option>
           </PillSelect>
           <PillSelect name="status" defaultValue={status} aria-label="Status">
             <option value="OPEN">Open</option>
@@ -83,7 +84,7 @@ export default async function EnquiriesPage({ searchParams }: { searchParams: Pr
                   <Td>
                     <Link href={adminHref(`/admin/enquiries/${e.id}`)} className="flex items-center gap-3">
                       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">
-                        {e.kind === "VISA" ? <Stamp className="h-4 w-4" /> : <TreePalm className="h-4 w-4" />}
+                        {e.kind === "VISA" ? <Stamp className="h-4 w-4" /> : e.kind === "BOOKING" ? <PhoneCall className="h-4 w-4" /> : <TreePalm className="h-4 w-4" />}
                       </span>
                       <span className="min-w-0">
                         <span className="block max-w-md truncate font-semibold text-ink-900">{e.summary}</span>

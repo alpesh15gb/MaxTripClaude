@@ -28,7 +28,7 @@ export function InsuranceSearchForm({ initial, compact }: { initial?: Partial<In
   const [dest, setDest] = useState(initial?.destination ?? "");
   const [start, setStart] = useState(initial?.startDate && initial.startDate >= today ? initial.startDate : toDay(addDays(new Date(), 7)));
   const [end, setEnd] = useState(initial?.endDate && initial.endDate >= start ? initial.endDate : toDay(addDays(parseDay(start), 6)));
-  const [ages, setAges] = useState<(number | "")[]>(initial?.ages?.length ? initial.ages : [30]);
+  const [ages, setAges] = useState<(number | "")[]>(initial?.ages?.length ? initial.ages : [""]);
   const [error, setError] = useState<string | null>(null);
 
   const days = nightsBetween(start, end) + 1;
@@ -126,7 +126,7 @@ export function InsuranceSearchForm({ initial, compact }: { initial?: Partial<In
           {ages.length < 9 && (
             <button
               type="button"
-              onClick={() => setAges((xs) => [...xs, 30])}
+              onClick={() => setAges((xs) => [...xs, ""])}
               className="mt-3 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-brand-300 text-sm font-bold text-brand-700 hover:bg-brand-50"
             >
               <Plus className="h-4 w-4" /> Add traveller

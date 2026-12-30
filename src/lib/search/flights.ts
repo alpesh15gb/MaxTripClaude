@@ -12,9 +12,9 @@ import { allow } from "@/lib/rate-limit";
 
 useSearchStore();
 
-// "F2": answers saved under "F" were asked for without non-stop flights.
+// "F3": answers saved under "F" were asked for without non-stop flights, and under "F2" listed some flights twice.
 export const flightKey = (q: FlightSearch) =>
-  ["F2", supplierMode(), q.from, q.to, q.date, q.returnDate ?? "", q.cabin, q.pax.adults, q.pax.children, q.pax.infants, q.directOnly ? 1 : 0].join("|");
+  ["F3", supplierMode(), q.from, q.to, q.date, q.returnDate ?? "", q.cabin, q.pax.adults, q.pax.children, q.pax.infants, q.directOnly ? 1 : 0].join("|");
 
 /**
  * How long a search stays good, by how far away the flight is (the way Skyscanner and the big

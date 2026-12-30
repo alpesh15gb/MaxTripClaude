@@ -1,4 +1,6 @@
-import { Building2, Check, CircleAlert, CreditCard, Gauge, Headset, History, Mail, MessageCircle, Plane, Server, X } from "lucide-react";
+import { SalesForm } from "@/components/admin/sales-form";
+import { offlineReason, REQUEST_ONLY, SALE_PRODUCTS, saleKey } from "@/lib/booking/sales";
+import { Building2, Check, CircleAlert, CreditCard, Gauge, Headset, History, Mail, MessageCircle, Plane, Server, X, Store } from "lucide-react";
 import { supplierMode } from "@/lib/providers";
 import { modeProblem, paymentMode } from "@/lib/payments";
 import { closedNotice, productIsLive, testPayment, inUseText } from "@/lib/payments/real-money";
@@ -239,6 +241,17 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     </div>
   );
 
+  const BLOCKED: Record<string, string> = {
+    NO_WALLET_USER: "Takes requests until the TripJack wallet user is entered under Payments & TripJack",
+    TEST_SERVER: "Takes requests until its live TripJack address is entered under Payments & TripJack",
+  };
+  const sales = await Promise.all(
+    SALE_PRODUCTS.map(async (p) => {
+      const why = await offlineReason(p, { ...settings, [saleKey(p)]: "" });
+      return { id: p, label: PRODUCT_LABEL[p], online: settings[saleKey(p)] !== REQUEST_ONLY, blocked: why ? BLOCKED[why] : undefined };
+    }),
+  );
+
   const contact = (
     <div className="space-y-5">
       <BrandForm phone={settings["brand.supportPhone"]} email={settings["brand.supportEmail"]} />
@@ -321,6 +334,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         initial={sp.section}
         sections={[
           { id: "overview", label: "Overview", icon: <Gauge className={icon} />, badge: todo.length > 0 && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800 tabular">{todo.length}</span>, content: overview },
+          { id: "sales", label: "Online sales", icon: <Store className={icon} />, content: <SalesForm rows={sales} /> },
           {
             id: "connections",
             label: "Payments & TripJack",

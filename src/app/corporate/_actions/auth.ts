@@ -1,4 +1,5 @@
 "use server";
+import { GSTIN_ERROR, validGstin } from "@/lib/gstin";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createSession, hashPassword, signInWithPassword, CORP_ROLES, type Role } from "@/lib/auth";
@@ -43,13 +44,11 @@ export type RegisterState =
   | { ok: true; company: string; email: string; /** They still have to open an emailed link. */ confirm: boolean }
   | undefined;
 
-const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
-
 const registerSchema = z
   .object({
     companyName: z.string().trim().min(2, "Enter your company's name.").max(120),
     legalName: z.string().trim().min(2, "Enter the registered legal name.").max(160),
-    gstin: z.string().trim().toUpperCase().regex(GSTIN, "GSTIN should be 15 characters, e.g. 29ABCDE1234F1Z5."),
+    gstin: z.string().trim().toUpperCase().refine(validGstin, GSTIN_ERROR),
     address: z.string().trim().min(5, "Enter the registered address.").max(300),
     city: z.string().trim().min(2, "Enter the city.").max(80),
     state: z.string().trim().min(2, "Choose the state.").max(80),

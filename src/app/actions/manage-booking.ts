@@ -26,7 +26,11 @@ async function ownBooking(id: string) {
 }
 
 const friendly = (e: unknown) => {
-  if (e instanceof CancelError || e instanceof SupplierError) return forCustomer(e.message);
+  if (e instanceof CancelError) return forCustomer(e.message);
+  if (e instanceof SupplierError) {
+    if (e.forShopper !== e.message) console.warn("[manage] supplier error:", e.code, e.message);
+    return forCustomer(e.forShopper);
+  }
   console.error("[self-cancel]", e);
   return "Something went wrong on our side. Please try again, or call us.";
 };

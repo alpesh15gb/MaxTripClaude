@@ -160,8 +160,8 @@ function mapFare(p: TjPrice, q: FlightSearch): FareOption {
     taxes: total - base,
     perAdult: a?.fC?.TF ?? total,
     refundable: (a?.rT ?? 0) > 0,
-    cabinBaggage: a?.bI?.cB || "7 kg",
-    checkinBaggage: a?.bI?.iB || "As per airline",
+    cabinBaggage: tidyBaggage(a?.bI?.cB) || "7 kg",
+    checkinBaggage: tidyBaggage(a?.bI?.iB) || "As per airline",
     seatsLeft: a?.sR,
     mealIncluded: a?.mI,
   };
@@ -193,6 +193,41 @@ function mapTrip(t: TjTrip, q: FlightSearch, idx: number, dir: string): FlightOp
   };
 }
 
+/**
+ * TripJack lists one flight several times when more than one source sells it. Shoppers see it once, with
+ * every different fare: of two fares alike in all they are told about, the cheaper one stays. Special
+ * return fares are kept as they are, because each only goes with its own partner on the way back.
+ */
+export function mergeSameFlights(list: FlightOption[]): FlightOption[] {
+  const byFlight = new Map<string, FlightOption>();
+  for (const o of list) {
+    const key = o.segments.map((s) => `${s.flightNo}@${s.from}${s.depart}-${s.to}${s.arrive}`).join(">");
+    const first = byFlight.get(key);
+    byFlight.set(key, first ? { ...first, fares: [...first.fares, ...o.fares] } : o);
+  }
+  return [...byFlight.values()].map((o) => {
+    const seen = new Set<string>();
+    const fares = [...o.fares]
+      .sort((a, b) => a.total - b.total)
+      .filter((f) => {
+        if (/special return/i.test(f.fareType)) return true;
+        const k = [f.fareType, f.cabin, f.cabinBaggage, f.checkinBaggage, f.refundable, !!f.mealIncluded].join("|");
+        return !seen.has(k) && !!seen.add(k);
+      });
+    return { ...o, fares };
+  });
+}
+
+/** "15Kilograms" and a bare "5" both mean kilos; "1 Piece" and anything else stays as sent. */
+export function tidyBaggage(v: string | undefined) {
+  const s = v?.trim();
+  if (!s) return undefined;
+  const m = /^(\d{1,2})\s*(kgs?|kilograms?|kilos?)?\.?$/i.exec(s);
+  // One or two without a unit could be pieces.
+  if (!m || (!m[2] && Number(m[1]) < 5)) return s;
+  return `${m[1]} kg`;
+}
+
 export const tripjackFlights: FlightProvider = {
   name: "TRIPJACK",
   async search(q) {
@@ -218,7 +253,7 @@ export const tripjackFlights: FlightProvider = {
       ? ti.ONWARD!.map((t, i) => mapTrip(t, q, i, "O")).filter(wanted)
       : (ti.COMBO ?? []).map((t, i) => mapTrip(t, q, i, "O")).filter((o) => wanted(o) && (!q.returnDate || o.segments.some((s) => s.back)));
     const ret = separate ? (ti.RETURN ?? []).map((t, i) => mapTrip(t, q, i, "R")).filter(wanted) : [];
-    return { onward: onward.sort((a, b) => a.fares[0].total - b.fares[0].total), return: ret, searchedAt: new Date().toISOString() };
+    return { onward: mergeSameFlights(onward).sort((a, b) => a.fares[0].total - b.fares[0].total), return: mergeSameFlights(ret), searchedAt: new Date().toISOString() };
   },
 
   async review(priceIds, q) {

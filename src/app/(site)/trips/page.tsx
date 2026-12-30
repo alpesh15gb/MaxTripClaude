@@ -9,7 +9,7 @@ import { currentUser } from "@/lib/auth";
 import { grantedBookingIds } from "@/lib/booking/guest-access";
 import { visitorId } from "@/lib/funnel";
 import { FindBookingForm } from "@/components/booking/find-booking-form";
-import { STATUS_LABEL, STATUS_TONE } from "@/lib/booking/types";
+import { customerStatus, STATUS_TONE } from "@/lib/booking/types";
 import { db } from "@/lib/db";
 import { cn, fmtDate, money } from "@/lib/format";
 
@@ -43,6 +43,7 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
     : { OR: [...(guestIds.length ? [{ id: { in: guestIds } }] : []), ...(sid ? [{ sessionId: sid, userId: null }] : [])] };
   const all = !user && !where.OR.length ? [] : await db.booking.findMany({
     where,
+    include: { payments: { select: { status: true } } },
     orderBy: [{ travelDate: "asc" }, { createdAt: "desc" }],
     take: 200,
   });
@@ -142,7 +143,7 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
                       <div className="flex items-start justify-between gap-3">
                         <p className="line-clamp-2 text-base font-bold leading-snug text-ink-900">{b.title}</p>
                         <Badge tone={STATUS_TONE[b.status] ?? "neutral"} className="shrink-0">
-                          {STATUS_LABEL[b.status] ?? b.status}
+                          {customerStatus(b)}
                         </Badge>
                       </div>
                       {b.subtitle && <p className="mt-0.5 truncate text-sm text-ink-500">{b.subtitle}</p>}

@@ -18,7 +18,7 @@ describe("hotel description", () => {
   it("turns TripJack's JSON description into headed sections", () => {
     const a = hotelAbout(SAMPLE)!;
     expect(a.headline).toBe("Near Goa Science Centre");
-    expect(a.sections.map((s) => s.title)).toEqual(["Location", "Rooms", "Food and drink", "Things to do here", "For work and events", "Languages spoken", "Payment at the hotel"]);
+    expect(a.sections.map((s) => s.title)).toEqual(["Location", "Rooms", "Food and drink", "Things to do here", "For work and events", "Languages spoken", "What the hotel accepts for extras"]);
     expect(a.attractions).toEqual([
       { name: "Miramar Beach", distance: "0.1 km" },
       { name: "Goa Science Centre", distance: "0.8 km" },

@@ -33,7 +33,7 @@ export async function tjCabs<T>(method: "GET" | "POST", path: string, body?: unk
     if (!res.ok || json.success === false) {
       const err = typeof json.error === "object" ? json.error : undefined;
       const msg = err?.message || json.message || (typeof json.error === "string" ? json.error : "") || `Cab booking error ${res.status}`;
-      throw new SupplierError(msg, err?.code || json.errorCode || `HTTP_${res.status}`, json, res.status);
+      throw SupplierError.said(msg, err?.code || json.errorCode || `HTTP_${res.status}`, json, res.status);
     }
     return json.data as T;
   } catch (e) {
@@ -380,7 +380,7 @@ export const tripjackCabs: CabProvider = {
       });
     } catch (e) {
       // It may have been paid. Keep the operator's reference, so the booking can be checked again.
-      if (isUncertain(e)) return waiting;
+      if (isUncertain(e)) return { ...waiting, staffNote: `TripJack gave no clear answer when the cab was paid from the wallet (${(e as Error).message}).` };
       throw e;
     }
     try {

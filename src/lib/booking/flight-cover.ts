@@ -1,4 +1,5 @@
 import "server-only";
+import { offlineReason } from "./sales";
 import { amountOnly, tidyCoverText, withoutCruise } from "@/lib/insurance-text";
 // TripSafe travel insurance offered inside a flight booking (the way MakeMyTrip, Akasa and others
 // add "secure your trip" at checkout). The quote comes from the same TripSafe API as the standalone
@@ -112,7 +113,7 @@ export async function quoteCover(s: InsuranceSearch): Promise<InsurancePlan[]> {
  * reachable, or takes longer than 4 seconds, so the flight checkout is never held up by it.
  */
 export async function coverOffers(it: FlightIt, channel: "B2C" | "CORPORATE", companyId?: string | null): Promise<{ search: InsuranceSearch; offers: CoverOffer[] } | null> {
-  if (!coverEnabled()) return null;
+  if (!coverEnabled() || (await offlineReason("INSURANCE"))) return null;
   const search = coverSearchFor(it, defaultAges(it));
   if (!search) return null;
   try {
@@ -143,7 +144,7 @@ export async function coverOffers(it: FlightIt, channel: "B2C" | "CORPORATE", co
  * saves their details. Throws a SupplierError when the plan can't be offered for them.
  */
 export async function priceCover(it: FlightIt, travellers: Traveller[], planId: string, channel: "B2C" | "CORPORATE", companyId?: string | null): Promise<FlightCover> {
-  if (!OFFER.insurance) throw new SupplierError("We don't offer travel insurance at the moment. Please continue without it.", "NOT_COVERED");
+  if (!OFFER.insurance || (await offlineReason("INSURANCE"))) throw new SupplierError("We don't offer travel insurance at the moment. Please continue without it.", "NOT_COVERED");
   const ages = travellers.map((t) => (t.dob ? ageOn(t.dob, it.search.date) : DEFAULT_AGE[t.type]));
   const search = coverSearchFor(it, ages);
   if (!search) throw new SupplierError("Travel insurance isn't available for this trip.", "NOT_COVERED");

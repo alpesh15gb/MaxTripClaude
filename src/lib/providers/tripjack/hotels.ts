@@ -564,6 +564,7 @@ export const tripjackHotels: HotelProvider = {
     const per = Math.ceil(r.travellers.length / rooms);
     const digits = r.contact.phone.replace(/\D/g, "");
     const national = digits.length > 10 && digits.startsWith("91") ? digits.slice(-10) : digits;
+    let said = "";
     try {
       await tjh("booker", "/oms/v3/hotel/book", {
         bookingId: r.supplierRef,
@@ -577,16 +578,24 @@ export const tripjackHotels: HotelProvider = {
       });
     } catch (e) {
       // Never send Book twice: read the booking back instead, whatever the error was.
-      console.warn("[tripjack-hotel] book reply was an error; reading the booking back", (e as Error).message);
+      said = (e as Error).message;
+      console.warn("[tripjack-hotel] book reply was an error; reading the booking back", said);
     }
+    const unclear = (why: string) => `TripJack ${said ? `answered the booking with an error (${said})` : "took the booking"}${why}.`;
     // A slow read-back isn't a failure: the stay may be booked, so it waits as pending and is checked again.
-    return hotelStatus(r.supplierRef).catch((e) => ({
-      ok: true,
-      supplierRef: r.supplierRef,
-      status: "PENDING" as const,
-      confirmationNo: r.supplierRef,
-      message: `Your stay is being confirmed with the hotel (${(e as Error).message})`,
-    }));
+    try {
+      const res = await hotelStatus(r.supplierRef);
+      return res.status === "PENDING" && said ? { ...res, staffNote: unclear(" and still shows it as in progress") } : res;
+    } catch (e) {
+      return {
+        ok: true,
+        supplierRef: r.supplierRef,
+        status: "PENDING",
+        confirmationNo: r.supplierRef,
+        message: "Your stay is being confirmed with the hotel",
+        staffNote: unclear(`, and reading it back failed (${(e as Error).message})`),
+      };
+    }
   },
 
   status: (supplierRef) => hotelStatus(supplierRef),

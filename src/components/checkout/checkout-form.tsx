@@ -1,5 +1,6 @@
 "use client";
 // Checkout: traveller + contact + GST details on the left, live fare summary + promo + CTA on the right.
+import { GSTIN_ERROR, validGstin } from "@/lib/gstin";
 import { FareRulesBox } from "./fare-rules-box";
 import type { SavedPick } from "@/lib/saved-travellers";
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
@@ -225,7 +226,7 @@ export function CheckoutForm(props: {
     if (!isEmailAddress(contact.email.trim())) e["contact.email"] = "Enter a valid email address";
     if (!/^[6-9]\d{9}$/.test(contact.phone.replace(/\D/g, ""))) e["contact.phone"] = "Enter a valid 10-digit mobile number";
     if (gstOn) {
-      if (!/^[0-9]{2}[A-Z0-9]{13}$/.test(gst.number.trim().toUpperCase())) e["gst.number"] = "GSTIN should be 15 characters, e.g. 29ABCDE1234F1Z5";
+      if (!validGstin(gst.number)) e["gst.number"] = GSTIN_ERROR;
       if (!gst.name.trim()) e["gst.name"] = "Registered company name is required";
       if (gst.email && !isEmailAddress(gst.email.trim())) e["gst.email"] = "Enter a valid email";
     }
@@ -361,7 +362,7 @@ export function CheckoutForm(props: {
         )}
 
         {/* Travellers */}
-        <Section icon={<User className="h-4 w-4" />} title="Traveller details" sub={isFlight || isInsurance ? `Enter names exactly as they appear on the ${OFFER.international ? "passport or " : ""}government ID.` : "We'll share these with the property / partner."}>
+        <Section icon={<User className="h-4 w-4" />} title="Traveller details" sub={isFlight || isInsurance ? `Enter names exactly as they appear on the ${OFFER.international ? "passport or " : ""}government ID.` : it.kind === "CAB" ? "We'll share these with your driver." : "We'll share these with the hotel."}>
           <div className="space-y-5">
             {travellers.map((t, i) => {
               const s = slots[i];

@@ -9,7 +9,7 @@ import { addressList, sendMail } from "@/lib/email";
 import { alertDesk } from "@/lib/alerts";
 import { allow } from "@/lib/rate-limit";
 import { getSettings } from "@/lib/pricing";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, money } from "@/lib/format";
 import { CONSENT_NEEDED, consentStamp } from "@/lib/legal/version";
 
 import { OFFER } from "@/lib/site/offer";
@@ -64,13 +64,28 @@ export const visaSchema = z.object({
 
 export type TourEnquiry = z.infer<typeof tourSchema>;
 export type VisaEnquiry = z.infer<typeof visaSchema>;
-export type EnquiryInput = TourEnquiry | VisaEnquiry;
+/** A trip picked on the site that the desk books by hand. Everything but the contact details comes from the saved booking, never from the form. */
+export const bookingSchema = z.object({
+  kind: z.literal("BOOKING"),
+  bookingId: z.string().min(1).max(60),
+  bookingRef: z.string().min(1).max(20),
+  product: z.string().max(20),
+  trip: z.string().max(400),
+  dates: z.string().max(400),
+  price: z.number(),
+  ...contact,
+});
+export type BookingEnquiry = z.infer<typeof bookingSchema>;
+export type EnquiryInput = TourEnquiry | VisaEnquiry | BookingEnquiry;
+type EnquiryKind = EnquiryInput["kind"];
+export const ENQUIRY_KIND_LABEL: Record<string, string> = { TOUR: "Tour package", VISA: "Visa", BOOKING: "Booking" };
 
 const REF_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const newRef = (kind: string) => `${kind === "VISA" ? "MV" : "MP"}${Array.from({ length: 6 }, () => REF_CHARS[Math.floor(Math.random() * REF_CHARS.length)]).join("")}`;
+const newRef = (kind: string) => `${kind === "VISA" ? "MV" : kind === "BOOKING" ? "MB" : "MP"}${Array.from({ length: 6 }, () => REF_CHARS[Math.floor(Math.random() * REF_CHARS.length)]).join("")}`;
 
 /** One line for lists and emails. */
 export function summarise(e: EnquiryInput) {
+  if (e.kind === "BOOKING") return `${e.trip} · ${e.dates} · ${money(e.price)}`.slice(0, 300);
   if (e.kind === "TOUR") {
     const pax = `${e.adults} adult${e.adults > 1 ? "s" : ""}${e.children ? `, ${e.children} child${e.children > 1 ? "ren" : ""}` : ""}`;
     const when = e.date ? fmtDate(e.date) : "flexible dates";
@@ -81,6 +96,14 @@ export function summarise(e: EnquiryInput) {
 
 /** Field labels and values for the admin page and the email. */
 export function detailRows(e: EnquiryInput): [string, string][] {
+  if (e.kind === "BOOKING")
+    return [
+      ["Trip", e.trip],
+      ["Details", e.dates],
+      ["Price shown", `${money(e.price)} (not paid)`],
+      ["Booking reference", e.bookingRef],
+      ["Notes", e.notes ?? "—"],
+    ];
   const yes = (b?: boolean) => (b ? "Yes" : "No");
   if (e.kind === "TOUR") {
     return [
@@ -115,11 +138,11 @@ const PER_EMAIL_DAY = 4;
 const MAIL_PER_HOUR = 60;
 export const TOO_MANY_ENQUIRIES = "You've sent a few enquiries already. Please call us and we'll help straight away.";
 
-export type EnquiryResult = { ok: true; ref: string; kind: "TOUR" | "VISA" } | { ok: false; errors: Record<string, string>; message?: string };
+export type EnquiryResult = { ok: true; ref: string; kind: EnquiryKind } | { ok: false; errors: Record<string, string>; message?: string };
 
 export async function createEnquiry(raw: Record<string, unknown>, meta: { userId?: string | null; /** Asked only once the form is filled in right, so typing mistakes don't use up anyone's tries. */ allowed?: () => boolean }): Promise<EnquiryResult> {
   if (raw.kind === "VISA" && !OFFER.visa) return { ok: false, errors: {}, message: "We don't offer visa help at the moment." };
-  const schema = raw.kind === "VISA" ? visaSchema : tourSchema;
+  const schema = raw.kind === "VISA" ? visaSchema : raw.kind === "BOOKING" ? bookingSchema : tourSchema;
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     const errors: Record<string, string> = {};
@@ -154,7 +177,7 @@ async function notify(ref: string, e: EnquiryInput) {
   const desk = process.env.ENQUIRY_NOTIFY_EMAIL || s["brand.supportEmail"] || BRAND.email;
   const phone = s["brand.supportPhone"] || BRAND.phone;
   const replyDesk = s["brand.supportEmail"] || BRAND.email;
-  const what = e.kind === "TOUR" ? "Tour package" : "Visa";
+  const what = ENQUIRY_KIND_LABEL[e.kind];
   const rows: [string, string][] = [["Reference", ref], ["Name", e.name], ["Mobile", `+91 ${e.phone}`], ["Email", e.email], ["City", e.city ?? "—"], ...detailRows(e)];
   const failed = (who: string) => (err: Error) => console.warn(`[enquiry] ${ref}: email to the ${who} failed:`, err.message);
   // Two separate emails: one that fails doesn't stop the other. The enquiry itself is saved and listed in admin.

@@ -66,6 +66,13 @@ export function otherAirportNote(f: VLeg, expect?: { from: string; to: string })
   return parts.length ? `Other airport: this flight ${parts.join(" and ")}.` : null;
 }
 
+/** The same in a few words, for the narrow round-trip columns: "From HDO, not DEL". */
+function airportTag(f: VLeg, expect: { from: string; to: string }) {
+  const from = f.segments[0].from;
+  const to = f.segments[f.segments.length - 1].to;
+  return [from !== expect.from && `From ${from}, not ${expect.from}`, to !== expect.to && `To ${to}, not ${expect.to}`].filter(Boolean).join(" · ");
+}
+
 function flightNos(f: VFlight) {
   return [...f.segments, ...(f.back?.segments ?? [])].map((s) => s.flightNo).join(" · ");
 }
@@ -169,7 +176,7 @@ export function FlightCard({
 }
 
 export function FareFacts({ fare, dense }: { fare: VFare; dense?: boolean }) {
-  const cancel = !fare.refundable ? "Non-refundable" : fare.cancelFee === 0 ? "Free cancellation" : `Cancellation fee ${money(fare.cancelFee ?? 0)}`;
+  const cancel = !fare.refundable ? "Non-refundable" : fare.cancelFee === 0 ? "Free cancellation" : fare.cancelFee != null ? `Cancellation fee ${money(fare.cancelFee)}` : "Refundable, airline charges apply";
   const change = fare.changeFee === 0 ? "Free date change" : fare.changeFee != null ? `Date change ${money(fare.changeFee)}` : "Date change as per airline";
   const rows = [
     { icon: <Briefcase className="h-3.5 w-3.5" />, t: `Cabin bag ${fare.cabinBaggage}`, ok: true },
@@ -307,7 +314,7 @@ export function LegRow({
       </button>
       <div className="flex items-center justify-between border-t border-dashed border-ink-100 px-3 py-1 sm:px-4">
         {otherAirportNote(f, expect) ? (
-          <span className="truncate text-[11px] font-semibold text-amber-700" title={otherAirportNote(f, expect) ?? undefined}>Other airport</span>
+          <span className="truncate text-[11px] font-semibold text-amber-700" title={otherAirportNote(f, expect) ?? undefined}>{airportTag(f, expect!)}</span>
         ) : (
           <span className="truncate text-[11px] font-semibold text-ink-500">{f.fares.some((x) => x.refundable) ? "Refundable options" : "Non-refundable"}</span>
         )}
@@ -337,7 +344,7 @@ export function LegRow({
             ))}
           </div>
           <p className="mt-2 text-[11px] text-ink-500">
-            {fare.checkinBaggage} check-in · {fare.refundable ? (fare.cancelFee === 0 ? "free cancellation" : "refundable") : "non-refundable"}
+            {fare.checkinBaggage} check-in · {fare.refundable ? (fare.cancelFee === 0 ? "free cancellation" : "refundable, airline charges apply") : "non-refundable"}
           </p>
         </div>
       )}

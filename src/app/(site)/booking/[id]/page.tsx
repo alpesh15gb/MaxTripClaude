@@ -12,7 +12,7 @@ import { returnedPayment } from "@/lib/booking/refunds";
 import { getSettings } from "@/lib/pricing";
 import { ticketFor } from "@/lib/booking/ticket";
 import type { Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
-import { STATUS_LABEL, STATUS_TONE } from "@/lib/booking/types";
+import { customerStatus, STATUS_TONE } from "@/lib/booking/types";
 import { ItinerarySummary } from "@/components/booking/itinerary-summary";
 import { PriceBreakdown } from "@/components/booking/price-breakdown";
 import { CrossSell } from "@/components/booking/cross-sell";
@@ -42,6 +42,13 @@ function paymentLabel(p?: Payment) {
   return { icon: CreditCard, t: `${p.method ? METHOD_LABEL[p.method] ?? p.method : "Online payment"} via ${gatewayName(p.provider)}${p.provider === "MOCK" ? " (sandbox)" : ""}` };
 }
 
+// Always our own words: the saved reason is for staff and can carry the supplier's.
+const WAITING_TEXT: Record<string, string> = {
+  FLIGHT: "The airline is issuing your ticket.",
+  HOTEL: "We're waiting for the hotel's final confirmation.",
+  CAB: "We're waiting for the cab operator's confirmation.",
+  INSURANCE: "The insurer is issuing your policy.",
+};
 const ISSUING_TITLE: Record<string, string> = {
   FLIGHT: "Your ticket is being issued",
   HOTEL: "Your stay is being confirmed",
@@ -85,7 +92,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
             <div className="mb-3 flex items-center justify-between gap-3">
               <h2 className="text-base font-bold text-white">Trip details</h2>
               <Badge tone={STATUS_TONE[b.status] === "neutral" ? "neutral" : STATUS_TONE[b.status]} dot>
-                {STATUS_LABEL[b.status] ?? b.status}
+                {customerStatus(b)}
               </Badge>
             </div>
             <ItinerarySummary it={it} />
@@ -224,7 +231,8 @@ function Hero({ b, firstName, violations, latest, supportPhone, canPay, returned
   const ref = (
     <div className="mt-6 flex flex-wrap gap-3">
       <RefChip label="Booking ref" value={b.ref} />
-      {b.pnr && <RefChip label={REF_LABEL[b.product] ?? "Confirmation"} value={b.pnr} />}
+      {/* Until it is confirmed, the supplier's number is an order number that a hotel or airline can't find. */}
+      {b.pnr && !["PENDING_PAYMENT", "FAILED"].includes(b.status) && <RefChip label={REF_LABEL[b.product] ?? "Confirmation"} value={b.pnr} />}
     </div>
   );
 
@@ -325,7 +333,7 @@ function Hero({ b, firstName, violations, latest, supportPhone, canPay, returned
             title="We couldn't confirm this booking"
             sub={`The ${b.product === "FLIGHT" ? "airline" : b.product === "HOTEL" ? "hotel" : "partner"} couldn't confirm your booking. ${
               b.payments.some((p) => p.status === "SUCCESS")
-                ? `Our desk is returning your ${money(b.total)} and will email you once it is on its way.`
+                ? `Our desk is returning your ${money(b.total)} and will email you once it is on its way. Banks usually show it within 5 to 7 working days after that.`
                 : b.payments.some((p) => p.status === "REFUNDED" && ["WALLET", "CREDIT"].includes(p.provider))
                   ? `${money(b.total)} is back on your company's MaxTravel account.`
                   : `We've sent back your ${money(b.total)}. It should reach your original payment method in 5–7 working days.`
@@ -347,7 +355,7 @@ function Hero({ b, firstName, violations, latest, supportPhone, canPay, returned
 
   if (b.status === "PENDING_PAYMENT") {
     const confirming = latest?.status === "INITIATED";
-    const ticketing = !confirming && !!b.failureReason;
+    const ticketing = !confirming && b.payments.some((p) => p.status === "SUCCESS");
     return (
       <section className={cn(shell, "hero-mesh")}>
         <AutoRefresh max={360} check={confirming && latest?.provider === "PHONEPE" ? `/api/bookings/${b.id}/payment` : undefined} />
@@ -356,7 +364,7 @@ function Hero({ b, firstName, violations, latest, supportPhone, canPay, returned
             icon={<Loader2 className="h-8 w-8 animate-spin" />}
             eyebrow={ticketing ? "Payment received" : "Payment pending"}
             title={ticketing ? ISSUING_TITLE[b.product] ?? "Your booking is being confirmed" : "We're confirming your payment"}
-            sub={ticketing ? `${forCustomer(b.failureReason)}. We'll email you as soon as it's done, and this page updates by itself.` : "This page updates automatically. If you closed the payment window, you can continue where you left off."}
+            sub={ticketing ? `${WAITING_TEXT[b.product] ?? "We're waiting for the final confirmation."} You don't need to pay or book again. We'll email you as soon as it's confirmed, and if it can't be, you'll get your money back.` : "This page updates automatically. If you closed the payment window, you can continue where you left off."}
           />
           {confirming && canPay && latest?.redirectUrl && (
             <div className="mt-6">

@@ -3,12 +3,26 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { saveSettings } from "../audit";
+import { REQUEST_ONLY, SALE_PRODUCTS, saleKey } from "@/lib/booking/sales";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 import { checkLegal } from "@/lib/legal/validate";
 import { LEGAL_KEYS } from "@/lib/legal/seller";
 import { RETENTION_KEYS } from "@/lib/legal/retention-days";
 
 export type FormState = { ok?: boolean; message?: string; errors?: Record<string, string>; /** What was typed, so a mistake in one field doesn't clear the others. */ typed?: Record<string, string> } | null;
+
+/** Which products customers pay for online. The rest take a request that the desk calls back about. */
+export async function saveSalesAction(_p: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const admin = await assertAdmin();
+    const values = Object.fromEntries(SALE_PRODUCTS.map((p) => [saleKey(p), fd.get(p) === "on" ? null : REQUEST_ONLY]));
+    await db.$transaction((tx) => saveSettings(tx, admin, "online-sales", "What we sell online", values));
+    refreshAdmin("/admin/settings");
+    return { ok: true, message: "Saved. It applies to customers straight away." };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}
 
 const Schema = z.object({
   phone: z.string().trim().regex(/^\+?[0-9][0-9\s-]{8,17}$/, "Enter a phone number, e.g. +91 70950 18018"),

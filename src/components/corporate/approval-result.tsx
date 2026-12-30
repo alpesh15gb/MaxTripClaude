@@ -38,7 +38,7 @@ export async function ApprovalResult({ user, decided, error }: { user: Pick<User
   if (b.status === "PENDING_PAYMENT")
     return (
       <Alert tone="success" title="Approved and paid. Confirmation in progress" className="mb-5">
-        {b.title} for {who}. {forCustomer(b.failureReason) ?? "The supplier is confirming it"}; it will show as confirmed once that's done. {link}
+        {b.title} for {who}. The supplier is confirming it; it will show as confirmed once that's done. {link}
       </Alert>
     );
   if (b.status === "PAYMENT_FAILED")
@@ -53,7 +53,7 @@ export async function ApprovalResult({ user, decided, error }: { user: Pick<User
   if (b.status === "FAILED")
     return (
       <Alert tone="error" title="Approved, but the supplier couldn't confirm" className="mb-5">
-        {forCustomer(b.failureReason) ?? "The booking failed at the supplier."} Any amount charged has been refunded to your company. {link}
+        The booking failed at the supplier. Any amount charged has been refunded to your company. {link}
       </Alert>
     );
   if (b.status === "REJECTED")

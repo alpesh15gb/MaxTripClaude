@@ -365,6 +365,8 @@ export interface BookResult {
   ticketNumbers?: string[];
   confirmationNo?: string;
   message?: string;
+  /** For staff only: why a pending booking needs someone to look at it now. The desk is told straight away. */
+  staffNote?: string;
 }
 
 /** What cancelling would cost, before anything is submitted. Amounts are of the money paid to the supplier. */
@@ -462,10 +464,21 @@ export interface InsuranceProvider {
 
 export class SupplierError extends Error {
   /** httpStatus: the supplier's HTTP answer, when there was one. */
-  constructor(message: string, public code = "SUPPLIER_ERROR", public details?: unknown, public httpStatus?: number) {
+  constructor(message: string, public code = "SUPPLIER_ERROR", public details?: unknown, public httpStatus?: number, private raw = false) {
     super(message);
   }
+
+  /** The supplier's own words, for staff and the server log. Shoppers read forShopper instead. */
+  static said(message: string, code: string, details?: unknown, httpStatus?: number) {
+    return new SupplierError(message, code, details, httpStatus, true);
+  }
+
+  /** What a shopper may read: messages we wrote ourselves, and a plain sentence in place of anything technical. */
+  get forShopper() {
+    return this.raw || this.code === "CONFIG" || this.code === "NETWORK" ? NOT_NOW : this.message;
+  }
 }
+const NOT_NOW = "We couldn't complete this with our booking partner just now. Please search again, or call us and we'll help.";
 
 /** The other booking TripJack names when it refuses one as a duplicate ("This is a duplicate booking of TJS1031..."). */
 export const duplicateOf = (message: string | null | undefined) => (/duplicate/i.test(message ?? "") ? (message!.match(/\bTJ[A-Z]*\d{6,}\b/i)?.[0].toUpperCase() ?? null) : null);

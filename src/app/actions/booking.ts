@@ -117,7 +117,11 @@ export async function canEditBooking(b: Owned) {
 }
 
 function friendly(e: unknown) {
-  if (e instanceof BookingError || e instanceof SupplierError) return forCustomer(e.message);
+  if (e instanceof BookingError) return forCustomer(e.message);
+  if (e instanceof SupplierError) {
+    if (e.forShopper !== e.message) console.warn("[booking] supplier error:", e.code, e.message);
+    return forCustomer(e.forShopper);
+  }
   console.error(e);
   return "Something went wrong on our side. Please try again.";
 }

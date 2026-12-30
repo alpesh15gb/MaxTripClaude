@@ -128,6 +128,14 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
     go({ from, to, date, returnDate: round && ret ? (ret < date ? date : ret) : undefined, pax, cabin, directOnly: direct || undefined });
   };
 
+  /** On the results page the tick works at once, unless other changes still wait for Update. */
+  const pickDirect = (on: boolean) => {
+    setDirect(on);
+    const now = current();
+    if (!compact || !initial?.from || !now) return;
+    if (flightSearchUrl({ ...now, directOnly: undefined }) === flightSearchUrl({ ...(initial as FlightSearch), directOnly: undefined })) go({ ...now, directOnly: on || undefined });
+  };
+
   const onDepart = (d: string) => {
     setDate(d);
     if (ret && ret < d) setRet(toDay(addDays(parseDay(d), 2)));
@@ -135,7 +143,7 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
 
   const nonstop = (className?: string) => (
     <label className={cn("flex min-h-9 w-fit cursor-pointer items-center gap-2 text-sm font-semibold text-ink-700", className)}>
-      <input type="checkbox" checked={direct} onChange={(e) => setDirect(e.target.checked)} className="h-4.5 w-4.5 rounded accent-brand-600" />
+      <input type="checkbox" checked={direct} onChange={(e) => pickDirect(e.target.checked)} className="h-4.5 w-4.5 rounded accent-brand-600" />
       Non-stop flights only
     </label>
   );

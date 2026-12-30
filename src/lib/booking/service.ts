@@ -22,6 +22,9 @@ import { fmtDate, money, nightsBetween, parseDay, safeJson, toDay } from "@/lib/
 import type { CheckoutInput, Itinerary, SelectedAddon, Traveller } from "./types";
 import { needsApproval, policyViolations } from "./policy";
 import { pricedFor, quotedFares, rematchPriceIds, rememberQuoted, shownNet } from "@/lib/search/flights";
+import { offlineReason } from "./sales";
+import { GSTIN_ERROR, validGstin } from "@/lib/gstin";
+import { policyStatus } from "@/lib/providers/tripsafe/live";
 import { ageOn, coverSearchFor, defaultAges, priceCover, quoteCover, type FlightCover } from "./flight-cover";
 import { checkSeats, SeatError, seatMapsFor, seatsByTraveller } from "./seats";
 import { heldAmount, refundMismatch, refundMoney } from "./refunds";
@@ -464,7 +467,7 @@ export function validateDetails(it: Itinerary, input: CheckoutInput): string[] {
   }
   if (input.cab?.flightNo && !/^[A-Za-z0-9]{2}\s?-?\d{1,5}[A-Za-z]?$/.test(input.cab.flightNo.trim())) errs.push("Enter a valid flight number, e.g. 6E 2134.");
   if (input.cab?.request && input.cab.request.length > 200) errs.push("Keep the special request under 200 characters.");
-  if (input.gst?.number && !/^[0-9]{2}[A-Z0-9]{13}$/.test(input.gst.number.toUpperCase())) errs.push("GSTIN should be 15 characters, e.g. 27ABCDE1234F1Z5.");
+  if (input.gst?.number && !validGstin(input.gst.number)) errs.push(GSTIN_ERROR);
   if (input.gst?.number && input.gst.email && !isEmailAddress(input.gst.email.trim())) errs.push("Enter a valid email address for the GST details.");
   return errs;
 }
@@ -510,7 +513,7 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
     try {
       cover = await priceCover(it, travellers, input.cover.planId, b.channel as "B2C" | "CORPORATE", b.companyId);
     } catch (e) {
-      throw new BookingError(e instanceof SupplierError ? e.message : "We couldn't add the travel insurance right now. Please try again or continue without it.", "COVER");
+      throw new BookingError(e instanceof SupplierError ? e.forShopper : "We couldn't add the travel insurance right now. Please try again or continue without it.", "COVER");
     }
   }
   // A policy on its own is priced again for the travellers' real ages, from their dates of birth.
@@ -520,7 +523,12 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
     const ages = travellers.map((t) => ageOn(t.dob!, search.startDate));
     if (ages.join() !== search.ages.join()) {
       const nextSearch = { ...search, ages, travellers: ages.length };
-      const next = (await insurance().quote(nextSearch)).find((p) => p.id === plan.id);
+      const plans = await insurance().quote(nextSearch).catch((e) => {
+        if (!(e instanceof SupplierError) || !["NOT_COVERED", "INS_8353"].includes(e.code)) throw e;
+        const who = ages.length > 1 ? `travellers aged ${ages.join(", ")}` : `a traveller aged ${ages[0]}`;
+        throw new BookingError(`No plan is available online for ${who} on this trip. Nothing was charged. Please call us and we'll look for other cover.`, "PLAN_GONE");
+      });
+      const next = plans.find((p) => p.id === plan.id);
       if (!next) throw new BookingError("This plan isn't available for these travellers' ages. Please search again.", "PLAN_GONE");
       const p = await priceDraft("INSURANCE", next.premium, { product: "INSURANCE", channel: b.channel as "B2C" | "CORPORATE", companyId: b.companyId });
       it = { ...it, search: nextSearch, plan: next };
@@ -538,7 +546,7 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
     contactEmail: input.contact.email.trim().toLowerCase(),
     contactPhone: input.contact.phone.trim(),
     contactKey: mailboxKey(input.contact.email),
-    gstDetails: input.gst?.number ? JSON.stringify({ gst: input.gst }) : null,
+    gstDetails: input.gst?.number ? JSON.stringify({ gst: { ...input.gst, number: input.gst.number.trim().toUpperCase() } }) : null,
     insurance: cover ? JSON.stringify(cover) : null,
     ...totals,
   });
@@ -619,6 +627,7 @@ export async function startCheckout(bookingId: string, appUrl: string, opts: { p
   if (!EDITABLE.includes(b.status)) throw new BookingError("This booking can't be paid right now.", "LOCKED");
   if (!b.contactEmail || b.travellers === "[]") throw new BookingError("Please add traveller details first.", "VALIDATION");
   const it = safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary);
+  await assertSoldOnline(b);
   assertSameSupplier(b);
   if (b.companyId) assertActiveCompany(b.company);
   await renewOffer(b, it);
@@ -719,6 +728,18 @@ async function assertRealTrip(b: Pick<Booking, "product">, provider: string) {
   throw new BookingError(`${what} can't be booked online right now, so nothing was charged. Please call us and we'll help.`, "PAYMENT_INIT");
 }
 
+/** Staff can switch a product to requests only, and one that can't be booked by itself after payment is never paid for. */
+async function assertSoldOnline(b: Pick<Booking, "product">) {
+  const why = await offlineReason(b.product);
+  // Test servers under real payments have their own check and alert (assertRealTrip).
+  if (why !== "SWITCHED_OFF" && why !== "NO_WALLET_USER") return;
+  if (why === "NO_WALLET_USER") {
+    const what = b.product === "CAB" ? "Cabs" : "Insurance";
+    await alertDesk(`no-wallet-user:${b.product}`, `${what} can't be paid for online`, ["The TripJack wallet user id isn't set, so a booking would fail after the customer has paid. Customers send a request instead.", "Enter it in admin Settings > Payments & TripJack."], { everyMinutes: 12 * 60 });
+  }
+  throw new BookingError("Our travel desk books this for you, so there is nothing to pay online. Please reload the page and send us your request.", "REQUEST_ONLY");
+}
+
 /** A price from another supplier (the sandbox, or TripJack before a switch) can't be booked with the current one. */
 function assertSameSupplier(b: Booking) {
   if (supplierOf(b) !== supplierMode()) throw new BookingError("This price is no longer available. Please search again to book this trip.", "SEARCH");
@@ -742,7 +763,7 @@ async function renewInsurance(b: Booking, it: Itinerary) {
   try {
     now = await priceCover(it, safeJson<Traveller[]>(b.travellers, []), cover.plan.id, b.channel as "B2C" | "CORPORATE", b.companyId);
   } catch (e) {
-    throw new BookingError(e instanceof SupplierError ? e.message : "We couldn't check the travel insurance just now. Please try again or continue without it.", "COVER");
+    throw new BookingError(e instanceof SupplierError ? e.forShopper : "We couldn't check the travel insurance just now. Please try again or continue without it.", "COVER");
   }
   if (Math.abs(now.net - cover.net) < 1 && Math.abs(now.sell - cover.sell) < 1) return;
   const saved = await writeEdit(b, { insurance: JSON.stringify(now), ...(await recompute(b, { insuranceTotal: now.sell })) });
@@ -780,6 +801,7 @@ export async function chargeCompany(bookingId: string): Promise<CheckoutOutcome>
   if (!b?.company) throw new BookingError("Company not found", "NOT_FOUND");
   assertActiveCompany(b.company);
   const c = b.company;
+  await assertSoldOnline(b);
   assertSameSupplier(b);
   await assertRealTrip(b, c.billingMode === "WALLET" ? "WALLET" : "CREDIT");
   // Checked again on the version being charged, in case the trip was changed since it was approved.
@@ -982,6 +1004,12 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
     await completeJourney(b.id);
     if (res.status !== "PENDING") await notifyConfirmed(b.id);
     else await tellWaiting(b);
+    if (res.status === "PENDING" && res.staffNote) {
+      await alertDesk(`pending:${b.id}`, `${b.ref} is paid but not confirmed yet`, [
+        `${b.ref} (${b.title}) is paid. ${res.staffNote}`,
+        "Check it on TripJack now. Then use Mark as issued, or Refund and close, on the booking in admin.",
+      ]);
+    }
   } catch (e) {
     const ref = res.supplierRef || b.supplierRef;
     console.error(`[fulfill] ${b.ref} is booked (${ref}), but saving it failed:`, e);
@@ -1032,7 +1060,8 @@ async function notBooked(b: Booking, e: Error): Promise<CheckoutOutcome> {
     return { kind: "confirmed", bookingId: b.id };
   }
   // Only the one who closes the booking refunds it.
-  if (!(await settleBooking(b.id, { status: "FAILED", failureReason: reason }))) return { kind: "failed", bookingId: b.id, reason };
+  const told = "The booking couldn't be confirmed. We're returning the money and will email you.";
+  if (!(await settleBooking(b.id, { status: "FAILED", failureReason: reason }))) return { kind: "failed", bookingId: b.id, reason: told };
   await releasePromo(b.id);
   const out = await refundBooking(b.id, "Refund: supplier booking failed");
   await tellNotBooked(b, out);
@@ -1040,7 +1069,7 @@ async function notBooked(b: Booking, e: Error): Promise<CheckoutOutcome> {
     `The supplier couldn't confirm ${b.ref} (${b.title}): ${reason}.`,
     out.waiting ? `The refund of ${money(out.waiting)} waits for your approval: open the booking in admin and press Send refund, or retry the supplier first.` : out.failed > 0 ? `The automatic refund of ${money(out.failed)} failed, so it has to be refunded by hand.` : `${money(out.refunded)} was refunded automatically.`,
   ]);
-  return { kind: "failed", bookingId: b.id, reason };
+  return { kind: "failed", bookingId: b.id, reason: told };
 }
 
 /**
@@ -1160,7 +1189,8 @@ export async function recheckSupplier(bookingId: string) {
   const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
   if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
   if (!paidPending(b)) throw new BookingError("This booking isn't waiting on the supplier.", "LOCKED");
-  const p = amendableFor(b); // the supplier it was booked with, whatever the site uses now
+  // The supplier it was booked with, whatever the site uses now.
+  const p = canCheckPolicy(b) ? { status: policyStatus } : amendableFor(b);
   if (!p?.status) throw new BookingError("This supplier can't be re-checked automatically. Confirm it on the supplier's portal, then mark it as issued.", "UNSUPPORTED");
   const res = await p.status(b.supplierRef ?? "");
   if (res.status === "CONFIRMED") {
@@ -1199,7 +1229,7 @@ export async function refundAndClose(bookingId: string, reason: string) {
  */
 export async function recheckPendingBookings() {
   const list = await db.booking.findMany({
-    where: { status: "PENDING_PAYMENT", invoiceNo: { not: null }, product: { in: ["FLIGHT", "HOTEL", "CAB"] } },
+    where: { status: "PENDING_PAYMENT", invoiceNo: { not: null }, product: { in: ["FLIGHT", "HOTEL", "CAB", "INSURANCE"] } },
     include: { payments: true },
     take: 50,
   });
@@ -1226,7 +1256,7 @@ export async function recheckPendingBookings() {
     ]);
   }
   for (const b of list) {
-    if (!paidPending(b)) continue;
+    if (!paidPending(b) || (b.product === "INSURANCE" && !canCheckPolicy(b))) continue; // the rest of the policies: flagInsurance
     out.checked++;
     try {
       const st = await recheckSupplier(b.id);
@@ -1252,10 +1282,13 @@ export async function recheckPendingBookings() {
   return out;
 }
 
+/** A policy TripSafe has taken an order for. Before that the reference is our own (INS...), which TripSafe doesn't know. */
+const canCheckPolicy = (b: Pick<Booking, "product" | "supplier" | "itinerary" | "supplierRef">) => b.product === "INSURANCE" && supplierOf(b) === "TRIPJACK" && !!b.supplierRef && !b.supplierRef.startsWith("INS");
+
 /** A paid booking waiting longer than this is worth a person's time. */
 const LONG_MS = 30 * 60_000;
 
-/** Policies can't be checked automatically, so the desk hears about the ones that are still not issued. */
+/** Not every policy can be checked automatically, so the desk hears about the ones that are still not issued. */
 async function flagInsurance() {
   const before = new Date(Date.now() - LONG_MS);
   const own = await db.booking.findMany({ where: { product: "INSURANCE", status: "PENDING_PAYMENT", invoiceNo: { not: null }, updatedAt: { lt: before }, payments: { some: { status: "SUCCESS" } } }, take: 50 });
@@ -1385,6 +1418,7 @@ export async function approveBooking(bookingId: string, approverId: string, note
   // Approvals can take hours, and the airline holds a price for minutes.
   try {
     const now = await db.booking.findUniqueOrThrow({ where: { id: b.id } });
+    await assertSoldOnline(now);
     assertSameSupplier(now);
     await renewOffer(now, safeJson<Itinerary>(now.itinerary, null as unknown as Itinerary));
   } catch (e) {
@@ -1394,8 +1428,10 @@ export async function approveBooking(bookingId: string, approverId: string, note
     if (!now.approvedAt) throw new BookingError(e.message, "FARE_CHANGED");
     // A free seat that was taken meanwhile doesn't stop the trip: it was approved at this same total.
     if (e.code !== "SEAT") {
-      await db.booking.updateMany({ where: { id: b.id, status: "DRAFT", ...UNPAID }, data: { status: "PAYMENT_FAILED", failureReason: e.message } });
-      return { kind: "failed" as const, bookingId: b.id, reason: e.message };
+      const reason = e instanceof SupplierError ? e.forShopper : e.message;
+      if (reason !== e.message) console.warn(`[approve] ${b.ref}:`, e.message);
+      await db.booking.updateMany({ where: { id: b.id, status: "DRAFT", ...UNPAID }, data: { status: "PAYMENT_FAILED", failureReason: reason } });
+      return { kind: "failed" as const, bookingId: b.id, reason };
     }
   }
   return chargeCompany(b.id);

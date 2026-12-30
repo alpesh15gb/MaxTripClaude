@@ -1,9 +1,10 @@
+import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { notFound } from "next/navigation";
 import { Mail, MessageCircle, Phone } from "lucide-react";
 import { db } from "@/lib/db";
 import { fmtDateTime } from "@/lib/format";
-import { detailRows, type EnquiryInput } from "@/lib/enquiry";
+import { ENQUIRY_KIND_LABEL, detailRows, type EnquiryInput } from "@/lib/enquiry";
 import { ENQUIRY_STATUSES, ENQUIRY_STATUS_LABEL } from "@/lib/enquiry-options";
 import { addEnquiryNoteAction, setEnquiryStatusAction } from "@/lib/admin/actions/enquiries";
 import { ActionForm } from "@/components/admin/client";
@@ -37,7 +38,7 @@ export default async function EnquiryDetail({ params }: { params: Promise<{ id: 
     <div className="animate-fade-up">
       <PageHeader
         back={{ href: adminHref("/admin/enquiries"), label: "Enquiries" }}
-        title={e.kind === "VISA" ? `Visa enquiry · ${e.name}` : `Tour package enquiry · ${e.name}`}
+        title={`${ENQUIRY_KIND_LABEL[e.kind] ?? "Tour package"} ${e.kind === "BOOKING" ? "request" : "enquiry"} · ${e.name}`}
         sub={
           <>
             <span className="font-mono">{e.ref}</span> · received {fmtDateTime(e.createdAt)}
@@ -49,6 +50,11 @@ export default async function EnquiryDetail({ params }: { params: Promise<{ id: 
         <div className="space-y-5 xl:col-span-2">
           <Panel title="What they asked for" sub={e.summary}>
             <Dl items={detailRows(input).map(([k, v]) => [k, v] as [string, string])} />
+            {input.kind === "BOOKING" && (
+              <Link href={adminHref(`/admin/bookings/${input.bookingId}`)} className="mt-4 inline-block text-sm font-semibold text-brand-600 hover:text-brand-700">
+                Open the trip they picked
+              </Link>
+            )}
           </Panel>
           <Panel title="Call notes" sub="Visible to admins only">
             <ActionForm action={addEnquiryNoteAction} fields={{ id: e.id }} className="space-y-3">

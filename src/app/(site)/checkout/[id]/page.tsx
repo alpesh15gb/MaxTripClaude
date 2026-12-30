@@ -1,3 +1,7 @@
+import { RequestForm } from "@/components/checkout/request-form";
+import { offlineReason } from "@/lib/booking/sales";
+import { getSettings } from "@/lib/pricing";
+import { telHref } from "@/lib/brand";
 import { gatewayName } from "@/lib/payments/names";
 import { paymentMode } from "@/lib/payments/real-money";
 import { savedTravellers } from "@/lib/saved-travellers";
@@ -64,6 +68,35 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   if (!it) notFound();
 
   const user = await currentUser();
+  if (await offlineReason(b.product)) {
+    const s = await getSettings();
+    const phone = s["brand.supportPhone"];
+    return (
+      <div className="min-h-dvh bg-ink-50">
+        <div className="hero-mesh text-white">
+          <div className="container-page py-5 sm:py-6">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-white/60">Trip {b.ref}</p>
+            <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">Request this trip</h1>
+          </div>
+        </div>
+        <div className="container-page grid gap-6 py-6 sm:py-8 lg:grid-cols-[1fr_400px] lg:items-start">
+          <div className="min-w-0 space-y-4">
+            <ItinerarySummary it={it} />
+            <p className="flex items-baseline justify-between gap-4 rounded-2xl border border-ink-100 bg-white p-5 shadow-soft">
+              <span className="text-sm text-ink-600">Price when you searched, with our booking fee. We confirm it when we call.</span>
+              <span className="text-2xl font-extrabold text-ink-900 tabular">{money(b.total)}</span>
+            </p>
+          </div>
+          <RequestForm
+            bookingId={b.id}
+            contact={{ name: b.contactName ?? user?.name ?? "", email: b.contactEmail ?? user?.email ?? "", phone: (b.contactPhone ?? user?.phone ?? "").replace(/\D/g, "").slice(-10) }}
+            deskPhone={phone}
+            deskTel={telHref(phone)}
+          />
+        </div>
+      </div>
+    );
+  }
   const channel = b.channel === "CORPORATE" ? "CORPORATE" : "B2C";
   const promos = (await visiblePromos(b.product, channel)).map((p) => ({ code: p.code, title: p.title, description: p.description }));
   const savedGst = safeJson<{ gst?: { number: string; name: string; email: string; phone: string; address: string } }>(b.gstDetails, {}).gst ?? null;

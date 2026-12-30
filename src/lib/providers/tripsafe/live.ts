@@ -4,7 +4,7 @@ import { addDays, toDay } from "@/lib/format";
 import { SupplierError } from "../types";
 import type { BookRequest, BookResult, InsurancePlan, InsuranceSearch } from "../types";
 import { tripjackPayUserId } from "../tripjack/account";
-import { bookTripsafe, searchTripsafe, tripsafeDetail, type TsPlan, type TsSearch } from "./api";
+import { bookTripsafe, searchTripsafe, tripsafeDetail, type TsBookingDetail, type TsPlan, type TsSearch } from "./api";
 import { destinationCountries, NOT_INSURED } from "./countries";
 import { PRODUCT } from "./plans";
 
@@ -61,7 +61,7 @@ const gender = (t: { title: string; gender?: string }) => (t.gender ? (/^f/i.tes
 export async function bookLive(req: BookRequest): Promise<BookResult> {
   const payUserId = tripjackPayUserId();
   // Without a wallet user, keep the earlier flow: staff buy the policy on TripJack and record it.
-  if (!payUserId) return { ok: true, supplierRef: req.supplierRef, status: "PENDING", message: "Your TripSafe policy is being issued" };
+  if (!payUserId) return { ok: true, supplierRef: req.supplierRef, status: "PENDING", message: "Your TripSafe policy is being issued", staffNote: "No TripJack wallet user is set, so the policy has to be bought on TripJack by hand." };
   const search = req.extra?.search as InsuranceSearch | undefined;
   const plan = req.extra?.plan as InsurancePlan | undefined;
   if (!search || !plan) throw new SupplierError("This insurance booking is missing its plan. Please search again.", "PLAN_MISSING");
@@ -94,9 +94,21 @@ export async function bookLive(req: BookRequest): Promise<BookResult> {
   });
   if (booked.paymentResult && /fail/i.test(booked.paymentResult.status)) throw new SupplierError("The policy couldn't be paid for from the supplier wallet.", booked.paymentResult.errorCode || "WALLET");
   const detail = await tripsafeDetail(booked.bookingId).catch(() => null);
-  const status = (detail?.status ?? booked.status).toUpperCase();
-  if (["FAILED", "ABORTED", "PAYMENT_FAILED", "CANCELLED", "UNCONFIRMED"].includes(status)) throw new SupplierError("TripSafe couldn't issue the policy.", status);
+  const res = readPolicy(booked.bookingId, detail?.status ?? booked.status, detail);
+  if (res.status === "FAILED" || (detail?.status ?? booked.status).toUpperCase() === "UNCONFIRMED") throw new SupplierError("TripSafe couldn't issue the policy.", "POLICY_FAILED");
+  return res;
+}
+
+function readPolicy(bookingId: string, raw: string, detail: TsBookingDetail | null): BookResult {
+  const status = String(raw ?? "").toUpperCase();
+  if (["FAILED", "ABORTED", "PAYMENT_FAILED", "CANCELLED"].includes(status)) return { ok: false, supplierRef: bookingId, status: "FAILED", message: `TripSafe reports the policy as ${status.toLowerCase().replace(/_/g, " ")}` };
   const policies = (detail?.productInfo?.insuranceTravellerInfos ?? []).map((t) => t.policyId).filter(Boolean);
-  if (status === "SUCCESS") return { ok: true, supplierRef: booked.bookingId, status: "CONFIRMED", confirmationNo: policies.join(", ") || booked.bookingId };
-  return { ok: true, supplierRef: booked.bookingId, status: "PENDING", message: "Your TripSafe policy is being issued" };
+  if (status === "SUCCESS") return { ok: true, supplierRef: bookingId, status: "CONFIRMED", confirmationNo: policies.join(", ") || bookingId };
+  return { ok: true, supplierRef: bookingId, status: "PENDING", message: "Your TripSafe policy is being issued" };
+}
+
+/** Asks TripSafe again about a policy that was still being issued. */
+export async function policyStatus(bookingId: string): Promise<BookResult> {
+  const d = await tripsafeDetail(bookingId);
+  return readPolicy(bookingId, d.status, d);
 }
