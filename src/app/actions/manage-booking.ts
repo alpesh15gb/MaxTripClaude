@@ -1,4 +1,5 @@
 "use server";
+import { SELF_CANCEL } from "@/lib/site/offer";
 import { forCustomer } from "@/lib/site/customer-text";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
@@ -10,6 +11,9 @@ import { alertDesk } from "@/lib/alerts";
 import { sendBookingNote } from "@/lib/email";
 import { fmtDate, money } from "@/lib/format";
 import { SupplierError } from "@/lib/providers/types";
+
+/** Shown instead of the Cancel button, and the answer to an old page that still has one. */
+const ASK_DESK = "To cancel this booking, please call or email us. We'll tell you the charges and your refund first.";
 
 // What a customer can do with their own booking: see what cancelling costs, cancel, or ask for a
 // date change. Each action checks that this visitor may change the booking: for a company's booking that
@@ -32,7 +36,7 @@ export type QuoteState = { ok: true; preview: CustomerCancelPreview } | { ok: fa
 export async function quoteMyCancellationAction(bookingId: string): Promise<QuoteState> {
   const b = await ownBooking(bookingId);
   if (!b) return { ok: false, error: "We couldn't find this booking." };
-  const block = selfCancelBlocker(b);
+  const block = SELF_CANCEL ? selfCancelBlocker(b) : ASK_DESK;
   if (block) return { ok: false, error: block };
   if (!allow(`cancel-quote:${b.id}`, 10, 10 * 60_000)) return { ok: false, error: "Please wait a few minutes before checking again, or call us." };
   try {
@@ -47,7 +51,7 @@ export type CancelState = { ok: true; message: string } | { ok: false; error: st
 export async function cancelMyBookingAction(bookingId: string, reason: string): Promise<CancelState> {
   const b = await ownBooking(bookingId);
   if (!b) return { ok: false, error: "We couldn't find this booking." };
-  const block = selfCancelBlocker(b);
+  const block = SELF_CANCEL ? selfCancelBlocker(b) : ASK_DESK;
   if (block) return { ok: false, error: block };
   try {
     const after = await cancelBooking(b.id, { by: "CUSTOMER", reason: `Cancelled by customer${reason.trim() ? `: ${plain(reason, 200)}` : ""}` });

@@ -78,7 +78,10 @@ afterEach(async () => {
 });
 
 // Other test files empty the payments table, which these rows point at.
-afterAll(() => db.gatewayRefund.deleteMany());
+afterAll(async () => {
+  await db.gatewayRefund.deleteMany();
+  await db.alertLog.deleteMany(); // a repeated alert is held back, which would hide it from other tests
+});
 
 const s = { from: "DEL", to: "BOM", date: toDay(addDays(new Date(), 24)), pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" as const };
 async function started() {

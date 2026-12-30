@@ -9,7 +9,7 @@ type Cover = { plan: { name: string }; status: string; policies?: string; refund
 export function coverStatus(c: Cover) {
   if (c.status === "ISSUED") return c.policies ? `Policy ${c.policies}` : "Policy issued";
   if (c.status === "PENDING") return "Policy being issued";
-  if (c.status === "FAILED") return `Not issued · ${money(c.refunded ?? 0)} refunded`;
+  if (c.status === "FAILED") return `Not issued · refund of ${money(c.refunded ?? 0)}`;
   return "Issued after your ticket is confirmed";
 }
 

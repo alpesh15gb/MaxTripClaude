@@ -1,5 +1,5 @@
 import "server-only";
-import type { Company, Payment } from "@prisma/client";
+import type { Booking, Company, Payment, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { gateway, gatewayFor, testPayment } from "@/lib/payments";
 import { readRefund, type RefundState } from "@/lib/payments/phonepe";
@@ -13,11 +13,22 @@ export interface RefundOutcome {
   /** Money that still has to go back because a refund was rejected, failed or got no clear answer. */
   failed: number;
   errors: string[];
+  /** The part of `failed` that simply waits for staff to approve it. */
+  waiting?: number;
 }
+
+/**
+ * Card and UPI refunds can't be called back, so none leaves by itself: it waits on the payment (refundDue) until
+ * staff press Send refund in admin. REFUNDS=auto on the server sends them straight away instead. Money on a
+ * company's own MaxTravel balance always goes back at once.
+ */
+export const refundsWait = () => process.env.REFUNDS?.trim().toLowerCase() !== "auto";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const stamp = (amt: number, err: string) => `${new Date().toISOString().slice(0, 16)} ${money(amt)}: ${err}`.slice(0, 500);
 const UNCLEAR = "The gateway gave no clear answer, so the refund may or may not have gone through. Check the gateway dashboard before sending it again";
+
+const WAITS = "It waits for approval in admin";
 
 type Sent = { ok: true } | { ok: false; error: string; unclear?: boolean };
 
@@ -54,6 +65,13 @@ async function refundCompany(p: Payment, company: Company, amt: number, note: st
   });
 }
 
+/** Notes on the payment what should go back, without sending anything. */
+async function holdRefund(p: Payment, amt: number): Promise<Sent> {
+  const w = await db.payment.updateMany({ where: { id: p.id, status: "SUCCESS", refunded: p.refunded, refundDue: p.refundDue, refundingAt: null }, data: { refundDue: round2(p.refundDue + amt) } });
+  if (!w.count) throw new Moved();
+  return { ok: false, error: WAITS };
+}
+
 async function refundCard(p: Payment, amt: number): Promise<Sent> {
   const claimed = await db.payment.updateMany({ where: { id: p.id, status: "SUCCESS", refunded: p.refunded, refundingAt: null }, data: { refundingAt: new Date() } });
   if (!claimed.count) throw new Moved();
@@ -62,7 +80,7 @@ async function refundCard(p: Payment, amt: number): Promise<Sent> {
   await db.payment.update({
     where: { id: p.id },
     data: r.ok
-      ? { refunded, refundError: null, refundingAt: null, status: refunded >= p.amount - 0.5 ? "REFUNDED" : "SUCCESS" }
+      ? { refunded, refundDue: round2(Math.max(0, p.refundDue - amt)), refundError: null, refundingAt: null, status: refunded >= p.amount - 0.5 ? "REFUNDED" : "SUCCESS" }
       : { refundError: stamp(amt, r.error), ...(r.unclear ? {} : { refundingAt: null }) },
   });
   return r;
@@ -83,12 +101,16 @@ export async function refundMoney(bookingId: string, note: string, amount?: numb
   for (const { id } of b.payments.filter((x) => x.status === "SUCCESS")) {
     for (let attempt = 0; attempt < 4 && left > 0; attempt++) {
       const p = await db.payment.findUniqueOrThrow({ where: { id } });
-      const amt = round2(Math.min(p.amount - p.refunded, left));
+      const company = (p.provider === "WALLET" || p.provider === "CREDIT") && !!b.company;
+      const wait = !company && refundsWait();
+      // What already waits for approval isn't asked for a second time.
+      const amt = round2(Math.min(p.amount - p.refunded - (wait ? p.refundDue : 0), left));
       if (p.status !== "SUCCESS" || amt <= 0) break;
       let r: Sent;
       try {
         if (p.refundingAt) r = { ok: false, error: "An earlier refund of this payment hasn't been settled yet. Check the gateway dashboard" };
-        else if ((p.provider === "WALLET" || p.provider === "CREDIT") && b.company) r = await refundCompany(p, b.company, amt, note).then(() => ({ ok: true as const }));
+        else if (company) r = await refundCompany(p, b.company!, amt, note).then(() => ({ ok: true as const }));
+        else if (wait) r = await holdRefund(p, amt);
         else r = await refundCard(p, amt);
       } catch (e) {
         if (e instanceof Moved) continue; // look again at what is left to refund
@@ -98,21 +120,31 @@ export async function refundMoney(bookingId: string, note: string, amount?: numb
       if (r.ok) out.refunded = round2(out.refunded + amt);
       else {
         out.failed = round2(out.failed + amt);
+        if (r.error === WAITS) out.waiting = round2((out.waiting ?? 0) + amt);
         out.errors.push(r.error);
       }
       left = round2(left - amt);
       break;
     }
   }
-  if (out.failed > 0) {
+  if (out.waiting) {
+    await alertDesk(`refund-due:${b.id}`, `Approve a refund of ${money(out.waiting)} for ${b.ref}`, [
+      `${money(out.waiting)} should go back to the customer for ${b.ref} (${b.title}).`,
+      "Nothing has been sent. Open the booking in admin, check it, and press Send refund.",
+    ], { everyMinutes: 10 });
+  }
+  if (out.failed > (out.waiting ?? 0)) {
     await alertDesk(`refund:${b.id}`, `Refund failed for ${b.ref}`, [
-      `${money(out.failed)} could not be refunded for ${b.ref} (${b.title}).`,
-      `Reason: ${out.errors.join("; ")}`,
+      `${money(out.failed - (out.waiting ?? 0))} could not be refunded for ${b.ref} (${b.title}).`,
+      `Reason: ${out.errors.filter((e) => e !== WAITS).join("; ")}`,
       "Check it on the gateway dashboard and refund it there if it hasn't gone back, then use Mark refund done on the booking.",
     ], { everyMinutes: 10 });
   }
   return out;
 }
+
+/** What is held and not already waiting to go back. A new refund can only take from this. */
+export const freeAmount = (payments: { status: string; amount: number; refunded: number; refundDue: number }[]) => round2(heldAmount(payments) - payments.filter((p) => p.status === "SUCCESS").reduce((a, p) => a + p.refundDue, 0));
 
 /** What is still held for a booking (paid and not yet refunded). */
 export function heldAmount(payments: { status: string; amount: number; refunded: number }[]) {
@@ -127,6 +159,7 @@ export function heldAmount(payments: { status: string; amount: number; refunded:
 export async function refundMismatch(paymentId: string) {
   const p = await db.payment.findUnique({ where: { id: paymentId }, include: { booking: true } });
   if (!p || p.status !== "CAPTURED_MISMATCH") return false;
+  if (refundsWait()) return holdMismatch(p);
   const claimed = await db.payment.updateMany({ where: { id: p.id, status: "CAPTURED_MISMATCH", refundingAt: null }, data: { refundingAt: new Date() } });
   if (!claimed.count) return false; // someone else is already sending it back
   const amt = p.captured ?? p.amount;
@@ -169,15 +202,13 @@ export async function settleGatewayRefund(id: string, now: { state: RefundState;
     if (!(await tx.gatewayRefund.updateMany({ where: { id, state: "PENDING" }, data: row })).count) return false;
     const w = await tx.payment.updateMany({
       where: { id: p.id, status: p.status, refunded: p.refunded, refundingAt: null },
-      data: { refunded: round2(Math.max(0, p.refunded - r.amount)), refundError: stamp(r.amount, err), status: p.captured != null ? "CAPTURED_MISMATCH" : "SUCCESS" },
+      data: { refunded: round2(Math.max(0, p.refunded - r.amount)), refundDue: round2(p.refundDue + r.amount), refundError: stamp(r.amount, err), status: p.captured != null ? "CAPTURED_MISMATCH" : "SUCCESS" },
     });
     if (!w.count) throw new Moved(); // changed meanwhile: undone here, and tried again at the next check
     if (p.captured != null) return true;
     // "Mark refund done" goes by what a cancellation still owes, and by whether staff already ticked it off.
-    const b = await tx.booking.findUniqueOrThrow({ where: { id: p.bookingId }, select: { cancellation: true } });
-    const c = safeJson<{ state?: string; refunded?: number; refundFailed?: number } | null>(b.cancellation, null);
-    const cancellation = c?.state === "DONE" ? JSON.stringify({ ...c, refunded: round2(Math.max(0, (c.refunded ?? 0) - r.amount)), refundFailed: round2((c.refundFailed ?? 0) + r.amount) }) : undefined;
-    await tx.booking.update({ where: { id: p.bookingId }, data: { refundVerifiedAt: null, cancellation } });
+    await noteCancellationRefund(tx, p.bookingId, -r.amount);
+    await tx.booking.update({ where: { id: p.bookingId }, data: { refundVerifiedAt: null } });
     return true;
   }).catch((e) => {
     if (e instanceof Moved) return false;
@@ -186,7 +217,7 @@ export async function settleGatewayRefund(id: string, now: { state: RefundState;
   if (!done) return false;
   await alertDesk(`refund-late:${id}`, `Refund failed for ${p.booking.ref}`, [
     `${money(r.amount)} for ${p.booking.ref} (${p.booking.title}) didn't reach the customer. ${err}.`,
-    "The customer may have been told it was on its way. Refund it from the PhonePe dashboard, then use Mark refund done on the booking.",
+    "The customer may have been told it was on its way. Open the booking in admin and press Send refund to try again, or refund it on the PhonePe dashboard and use Mark refund done.",
     `Refund ${id}, payment ${p.merchantTxnId}`,
   ]);
   return true;
@@ -216,6 +247,57 @@ export async function recheckGatewayRefunds(now = Date.now()) {
     }
   }
   return out;
+}
+
+/** The same, when refunds wait for approval: the amount is noted and the desk and the customer are told. */
+async function holdMismatch(p: Payment & { booking: Booking }) {
+  const amt = p.captured ?? p.amount;
+  const w = await db.payment.updateMany({ where: { id: p.id, status: "CAPTURED_MISMATCH", refundDue: 0, refundingAt: null }, data: { refundDue: amt } });
+  if (!w.count) return false;
+  await alertDesk(`mismatch:${p.id}`, `Payment didn't match ${p.booking.ref}`, [
+    `${money(amt)} was paid for ${p.booking.ref} (${p.booking.title}) but wasn't used. ${p.note ?? "It didn't fit the booking"}.`,
+    "Nothing has been sent back yet. Open the booking in admin, check it, and press Send refund.",
+    `Payment ${p.merchantTxnId}`,
+  ]);
+  const told = returnedPayment([{ status: "CAPTURED_MISMATCH", captured: amt, amount: p.amount }]);
+  if (told) await sendBookingNote(p.bookingId, "About your payment", "Your payment couldn't be used", [told]).catch((e) => console.error("mismatch email failed", e));
+  return false;
+}
+
+/** Refunds of a booking that wait for approval. One being sent, or without a clear answer, isn't offered again. */
+export const dueRefunds = <P extends Pick<Payment, "status" | "refundDue" | "refundingAt">>(payments: P[]) => payments.filter((p) => p.refundDue > 0 && !p.refundingAt && ["SUCCESS", "CAPTURED_MISMATCH"].includes(p.status));
+
+/**
+ * Staff approved a waiting refund: sends exactly the amount they saw, once. If the gateway refuses it, it
+ * keeps waiting and can be sent again; without a clear answer it is locked until staff check the dashboard.
+ */
+export async function sendDueRefund(paymentId: string, seen: number): Promise<{ ok: true; amount: number } | { ok: false; error: string }> {
+  const p = await db.payment.findUnique({ where: { id: paymentId } });
+  if (!p || !dueRefunds([p]).length || Math.abs(p.refundDue - seen) > 0.001) return { ok: false, error: "This refund has just changed or was already handled. Reload the page and look again." };
+  const amt = p.refundDue;
+  const claimed = await db.payment.updateMany({ where: { id: p.id, status: p.status, refunded: p.refunded, refundDue: p.refundDue, refundingAt: null }, data: { refundingAt: new Date() } });
+  if (!claimed.count) return { ok: false, error: "Someone else has just handled this refund. Reload the page." };
+  const r = await sendToGateway(p, amt);
+  if (!r.ok) {
+    await db.payment.update({ where: { id: p.id }, data: { refundError: stamp(amt, r.error), ...(r.unclear ? {} : { refundingAt: null }) } });
+    return { ok: false, error: r.error };
+  }
+  const refunded = round2(p.refunded + amt);
+  await db.payment.update({
+    where: { id: p.id },
+    data: { refunded, refundDue: 0, refundError: null, refundingAt: null, status: p.status === "CAPTURED_MISMATCH" || refunded >= p.amount - 0.5 ? "REFUNDED" : "SUCCESS" },
+  });
+  if (p.status === "SUCCESS") await noteCancellationRefund(db, p.bookingId, amt);
+  return { ok: true, amount: amt };
+}
+
+/** Keeps a finished cancellation's own record of what went back in step. A negative amount came undone. */
+async function noteCancellationRefund(tx: Pick<Prisma.TransactionClient, "booking">, bookingId: string, amount: number) {
+  const b = await tx.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { cancellation: true } });
+  const c = safeJson<{ state?: string; refunded?: number; refundFailed?: number } | null>(b.cancellation, null);
+  if (c?.state !== "DONE") return;
+  const next = { ...c, refunded: round2(Math.max(0, (c.refunded ?? 0) + amount)), refundFailed: round2(Math.max(0, (c.refundFailed ?? 0) - amount)) || undefined };
+  await tx.booking.update({ where: { id: bookingId }, data: { cancellation: JSON.stringify(next) } });
 }
 
 /** What to tell the customer about their newest payment that arrived but couldn't be used, or null. */

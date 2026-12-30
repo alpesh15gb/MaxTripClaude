@@ -218,7 +218,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                         <p className="font-semibold text-ink-900">Travel insurance premium · {cover.plan.name}</p>
                         <p className="text-xs text-ink-500">
                           Collected on behalf of the insurer through TripSafe; the insurer&apos;s GST is included and invoiced on the policy.
-                          {cover.status === "FAILED" ? ` Policy not issued; ₹${(cover.refunded ?? 0).toLocaleString("en-IN")} refunded.` : ""}
+                          {cover.status === "FAILED" ? ` Policy not issued; refund of ₹${(cover.refunded ?? 0).toLocaleString("en-IN")}.` : ""}
                         </p>
                       </td>
                       <td className="px-3 py-3 text-ink-500">—</td>

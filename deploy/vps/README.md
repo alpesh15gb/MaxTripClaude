@@ -102,6 +102,8 @@ the key, `/opt/maxtravel-v2/secrets/data-key`, and records stored earlier are en
   go in `extra.env`: `PAYMENT_MODE=phonepe`, `PHONEPE_ENV=production` (or `sandbox`), `PHONEPE_CLIENT_ID`,
   `PHONEPE_CLIENT_VERSION`, `PHONEPE_CLIENT_SECRET`, `PHONEPE_WEBHOOK_USERNAME` and `PHONEPE_WEBHOOK_PASSWORD`.
   Keep the Razorpay keys: refunds of payments taken with Razorpay still go through Razorpay.
+- **Refunds.** Card and UPI refunds wait in admin until someone presses Send refund on the booking. To have them
+  sent straight away instead, put `REFUNDS=auto` in `extra.env` and build.
 - **Which TripJack server, and Razorpay test or live.** The new app uses the same environment as the
   old keys. `check` shows what it found, for example "TripJack test server" or "Razorpay in test mode".
   If the old settings don't say which TripJack server, it uses the test server and tells you; add

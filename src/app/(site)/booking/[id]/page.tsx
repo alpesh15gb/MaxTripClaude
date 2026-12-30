@@ -1,3 +1,4 @@
+import { SELF_CANCEL } from "@/lib/site/offer";
 import { forCustomer } from "@/lib/site/customer-text";
 import { emailEnabled } from "@/lib/email";
 import type { Metadata } from "next";
@@ -187,7 +188,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
               <ManageBooking
                 bookingId={b.id}
                 product={b.product}
-                cancelBlock={selfCancelBlocker(b)}
+                cancelBlock={SELF_CANCEL ? selfCancelBlocker(b) : "To cancel this booking, please call or email us. We'll tell you the charges and your refund first."}
                 canChange={b.product === "FLIGHT" || b.product === "HOTEL"}
                 twoDates={twoDates}
                 openChange={openChange ? `You asked for a date change on ${fmtDateTime(openChange.createdAt)}. We'll contact you with the cost.` : null}

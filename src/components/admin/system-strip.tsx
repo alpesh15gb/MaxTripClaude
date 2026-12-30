@@ -55,11 +55,11 @@ async function Wallet() {
 }
 
 async function RefundIssues() {
-  const n = await db.payment.count({ where: { status: { in: ["SUCCESS", "CAPTURED_MISMATCH"] }, refundError: { not: null } } });
+  const n = await db.payment.count({ where: { status: { in: ["SUCCESS", "CAPTURED_MISMATCH"] }, OR: [{ refundError: { not: null } }, { refundDue: { gt: 0 } }] } });
   if (!n) return null;
   return (
     <a href={adminHref("/admin/bookings?status=ATTENTION")} className="inline-flex items-center gap-1.5 font-semibold text-rose-600 hover:underline">
-      <AlertTriangle className="h-4 w-4" /> {n} refund{n === 1 ? "" : "s"} didn&apos;t go through
+      <AlertTriangle className="h-4 w-4" /> {n} refund{n === 1 ? " needs" : "s need"} your attention
     </a>
   );
 }

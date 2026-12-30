@@ -5,6 +5,9 @@
 // Bookings already made keep working (tickets, invoices, cancellations). Nothing new can be started or paid.
 export const OFFER = { visa: false, insurance: false, international: false };
 
+/** Whether customers can cancel a booking themselves. When off they ask the desk, and staff cancel it in admin. */
+export const SELF_CANCEL = false;
+
 /** Places in this country can be searched and booked. */
 export const sellsCountry = (country: string | undefined) => country !== undefined && (OFFER.international || country === "India");
 

@@ -58,7 +58,7 @@ export function bookingFilters(sp: SP): BookingFilters {
 }
 
 /** Money that arrived and didn't go where it should, whatever the booking's own status says. */
-const MONEY_STUCK: Prisma.BookingWhereInput = { payments: { some: { status: { in: ["SUCCESS", "CAPTURED_MISMATCH"] }, OR: [{ refundError: { not: null } }, { status: "CAPTURED_MISMATCH" }] } } };
+const MONEY_STUCK: Prisma.BookingWhereInput = { payments: { some: { status: { in: ["SUCCESS", "CAPTURED_MISMATCH"] }, OR: [{ refundError: { not: null } }, { refundDue: { gt: 0 } }, { status: "CAPTURED_MISMATCH" }] } } };
 
 /** Bookings someone has to look at. A payment page that was simply closed isn't one: nothing was paid. */
 export const needsAttention = (): Prisma.BookingWhereInput => ({

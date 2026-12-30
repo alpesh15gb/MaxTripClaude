@@ -922,7 +922,7 @@ const PENDING_TEXT: Record<string, string> = {
   INSURANCE: "Your policy is being issued",
 };
 
-/** Books with the supplier after money is secured. Refunds automatically if the supplier fails. */
+/** Books with the supplier after money is secured. If the supplier fails, the money is refunded or waits for approval. */
 export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
   const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
   if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
@@ -1034,11 +1034,11 @@ async function notBooked(b: Booking, e: Error): Promise<CheckoutOutcome> {
   // Only the one who closes the booking refunds it.
   if (!(await settleBooking(b.id, { status: "FAILED", failureReason: reason }))) return { kind: "failed", bookingId: b.id, reason };
   await releasePromo(b.id);
-  const out = await refundBooking(b.id, "Automatic refund: supplier booking failed");
+  const out = await refundBooking(b.id, "Refund: supplier booking failed");
   await tellNotBooked(b, out);
   await alertDesk(`failed:${b.id}`, `Booking failed for ${b.ref}`, [
     `The supplier couldn't confirm ${b.ref} (${b.title}): ${reason}.`,
-    out.failed > 0 ? `The automatic refund of ${money(out.failed)} failed, so it has to be refunded by hand.` : `${money(out.refunded)} was refunded automatically.`,
+    out.waiting ? `The refund of ${money(out.waiting)} waits for your approval: open the booking in admin and press Send refund, or retry the supplier first.` : out.failed > 0 ? `The automatic refund of ${money(out.failed)} failed, so it has to be refunded by hand.` : `${money(out.refunded)} was refunded automatically.`,
   ]);
   return { kind: "failed", bookingId: b.id, reason };
 }

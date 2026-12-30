@@ -9,7 +9,7 @@ export default defineConfig({
     fileParallelism: false,
     globalSetup: ["tests/global-setup.ts"],
     setupFiles: ["tests/sell-everything.ts"],
-    env: { DATABASE_URL: "file:./test.db", SUPPLIER_MODE: "mock", PAYMENT_MODE: "mock", AUTH_SECRET: "test-secret-test-secret-test-secret-1" },
+    env: { DATABASE_URL: "file:./test.db", SUPPLIER_MODE: "mock", PAYMENT_MODE: "mock", REFUNDS: "auto", AUTH_SECRET: "test-secret-test-secret-test-secret-1" },
   },
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "src"), "server-only": path.resolve(import.meta.dirname, "tests/server-only-stub.ts") } },
 });

@@ -1,3 +1,4 @@
+import { dueRefunds } from "@/lib/booking/refunds";
 import { requireAdmin } from "@/lib/auth";
 import { coverStatus } from "@/components/booking/price-breakdown";
 import Link from "next/link";
@@ -33,7 +34,7 @@ import { marginOf, PRODUCT_SINGULAR, REFUND_MARK, signed, STAGE_LABEL } from "@/
 import { Badge, buttonClass } from "@/components/ui";
 import { ConfirmAction } from "@/components/admin/client";
 import { Dl, PageHeader, Panel, ProductIcon, StageDots, StatusBadge } from "@/components/admin/ui";
-import { cancelBookingAction, closeChangeRequestAction, markIssuedAction, markRefundDoneAction, quoteCancellationAction, recheckSupplierAction, refundAndCloseAction, resendConfirmationAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
+import { cancelBookingAction, closeChangeRequestAction, markIssuedAction, markRefundDoneAction, quoteCancellationAction, recheckSupplierAction, refundAndCloseAction, resendConfirmationAction, sendRefundAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
 import { cancellationOf } from "@/lib/booking/cancellation";
 import { paidPending } from "@/lib/booking/service";
 import { adminHref } from "@/lib/admin/path";
@@ -91,6 +92,9 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
   const cancelRec = cancellationOf(b);
   const quote = cancelRec?.state === "QUOTED" && cancelRec.quote && Date.now() - Date.parse(cancelRec.quote.at) < 30 * 60_000 ? cancelRec.quote : null;
   const refundIssues = b.payments.filter((p) => p.refundError && (p.status === "SUCCESS" || p.status === "CAPTURED_MISMATCH"));
+
+  // Refunds nobody has approved yet.
+  const due = dueRefunds(b.payments);
 
   // Status timeline
   const events: Ev[] = [{ at: b.createdAt, title: "Booking created", sub: `${b.channel === "CORPORATE" ? "Corporate" : "B2C"} · ${PRODUCT_SINGULAR[b.product]}`, tone: "brand", icon: <CircleDot className="h-3.5 w-3.5" /> }];
@@ -154,7 +158,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 action={recheckSupplierAction}
                 fields={{ id: b.id }}
                 title="Check with the supplier again?"
-                body={`We'll ask TripJack for the latest status of ${b.supplierRef ?? "this booking"}. If it's confirmed, the customer gets their confirmation email. If TripJack says it failed, the customer is refunded. The app also checks this by itself every few minutes.`}
+                body={`We'll ask TripJack for the latest status of ${b.supplierRef ?? "this booking"}. If it's confirmed, the customer gets their confirmation email. If TripJack says it failed, the booking is closed and the refund waits for you to send. The app also checks this by itself every few minutes.`}
                 confirmLabel="Check now"
               >
                 <RefreshCw className="h-4 w-4" /> Check status
@@ -181,21 +185,21 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 action={retrySupplierAction}
                 fields={{ id: b.id }}
                 title="Retry the supplier booking?"
-                body={heldPayment ? `We'll try to book ${b.title} with ${b.supplier} again using the payment we're holding. If it fails again, the customer is refunded automatically.` : "The payment for this booking has already been refunded, so it can't be retried."}
+                body={heldPayment ? `We'll try to book ${b.title} with ${b.supplier} again using the payment we're holding. If it fails again, the refund waits here for you to send.` : "The payment for this booking has already been refunded, so it can't be retried."}
                 confirmLabel="Retry booking"
                 disabled={!heldPayment}
               >
                 <RefreshCw className="h-4 w-4" /> Retry supplier
               </ConfirmAction>
             )}
-            {(heldMismatch || (["FAILED", "CANCELLED"].includes(b.status) && b.payments.length > 0 && !refundVerified)) && (
+            {(heldMismatch || due.length > 0 || (["FAILED", "CANCELLED"].includes(b.status) && b.payments.length > 0 && !refundVerified)) && (
               <ConfirmAction
                 action={markRefundDoneAction}
                 fields={{ id: b.id }}
                 title="Mark the refund as done?"
                 body={
-                  heldMismatch && !["FAILED", "CANCELLED"].includes(b.status)
-                    ? "Confirm you've refunded the payment that didn't match this booking (gateway dashboard). The booking itself and its own payment aren't touched."
+                  (heldMismatch || due.length > 0) && !["FAILED", "CANCELLED"].includes(b.status)
+                    ? "Confirm you've already sent the refund shown on this page yourself, on the gateway dashboard. The booking itself stays as it is."
                     : "Confirm you've checked the refund reached the customer (gateway dashboard or wallet ledger). This adds a note to the booking and marks any held payment as refunded."
                 }
                 confirmLabel="Mark refund done"
@@ -211,12 +215,12 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 tone="danger"
                 variant="outline"
                 className="border-rose-200 text-rose-600 hover:border-rose-300 hover:bg-rose-50"
-                title={`Refund and close ${b.ref}?`}
-                body="Use this only when the supplier won't confirm it. Check TripJack first that no ticket or booking exists, because the customer gets all their money back and the booking is closed."
-                confirmLabel="Refund and close"
+                title={`Close ${b.ref} and refund it?`}
+                body="Use this only when the supplier won't confirm it. Check TripJack first that no ticket or booking exists, because the booking is closed. The full refund then waits here until you press Send refund."
+                confirmLabel="Close booking"
                 reason={{ label: "Reason", placeholder: "e.g. TripJack confirmed the booking failed" }}
               >
-                <Undo2 className="h-4 w-4" /> Refund and close
+                <Undo2 className="h-4 w-4" /> Close and refund
               </ConfirmAction>
             )}
             {canCancel && b.status === "CONFIRMED" && !quote && (
@@ -245,7 +249,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                     {b.supplier} keeps {money(quote.supplierCharges)}. The booking fee of {money(quote.bookingFee)}
                     {quote.insuranceKept ? `, the issued insurance of ${money(quote.insuranceKept)}` : ""}
                     {quote.ourFee ? ` and our cancellation fee of ${money(quote.ourFee)}` : ""} aren't refunded, so the customer gets <b>{money(quote.refund)}</b> back.
-                    {quote.estimate ? " The airline confirms the final figure; the refund follows the airline's figure unless you change it below." : ""}
+                    {quote.estimate ? " The airline confirms the final figure; the refund follows the airline's figure unless you change it below." : ""} The refund isn't sent until you press Send refund.
                     {quote.message ? <span className="mt-1 block text-xs text-amber-700">{quote.message}</span> : null} This can&apos;t be undone.
                   </>
                 }
@@ -304,11 +308,31 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
         </div>
       )}
 
+      {due.map((p) => (
+        <div key={p.id} className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <div className="min-w-0 flex-1">
+            <span className="font-semibold">{money2(p.refundDue)} waits for your approval. </span>
+            {p.captured != null ? `This payment wasn't used: ${p.note ?? "it didn't fit the booking"}.` : `Nothing has been sent to the customer yet. They paid ${money2(p.amount)}${p.refunded > 0 ? `, and ${money2(p.refunded)} has gone back already` : ""}.`}
+            <span className="block text-xs opacity-75">{providerLabel(p.provider)} · {p.merchantTxnId}</span>
+          </div>
+          <ConfirmAction
+            action={sendRefundAction}
+            fields={{ paymentId: p.id, amount: String(p.refundDue) }}
+            tone="danger"
+            title={`Send ${money2(p.refundDue)} back?`}
+            body={`${providerLabel(p.provider)} returns ${money2(p.refundDue)} to the way the customer paid, and we email them. This can't be undone. If you've already refunded it on the gateway dashboard, use Mark refund done instead.`}
+            confirmLabel="Send refund"
+          >
+            <Undo2 className="h-4 w-4" /> Send refund
+          </ConfirmAction>
+        </div>
+      ))}
+
       {refundIssues.length > 0 && (
         <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
           <span className="font-semibold">A refund didn&apos;t go through: </span>
           {refundIssues.map((p) => p.refundError).join(" · ")}
-          <span className="mt-1 block text-xs opacity-80">Refund it from the gateway dashboard, then use Mark refund done.</span>
+          <span className="mt-1 block text-xs opacity-80">{due.length > 0 ? "Press Send refund to try again, or refund it on the gateway dashboard and use Mark refund done." : "Check the gateway dashboard and refund it there if it hasn't gone back, then use Mark refund done."}</span>
         </div>
       )}
       {cancelRec && cancelRec.state !== "QUOTED" && cancelRec.quote && (
@@ -319,10 +343,10 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
           {cancelRec.state === "SENDING" || cancelRec.state === "REFUNDING"
             ? "this takes a few seconds. If it stays like this, check it on TripJack and the gateway dashboard."
             : cancelRec.state === "SUBMITTED"
-            ? `sent ${cancelRec.submittedAt ? fmtDateTime(new Date(cancelRec.submittedAt)) : ""}${cancelRec.amendmentId ? ` (amendment ${cancelRec.amendmentId})` : ""}. Expected refund ${money(cancelRec.refundOverride ?? cancelRec.quote.refund)}; it goes out when the supplier settles.`
+            ? `sent ${cancelRec.submittedAt ? fmtDateTime(new Date(cancelRec.submittedAt)) : ""}${cancelRec.amendmentId ? ` (amendment ${cancelRec.amendmentId})` : ""}. Expected refund ${money(cancelRec.refundOverride ?? cancelRec.quote.refund)}; it waits here for you to send once the supplier settles.`
             : cancelRec.state === "REJECTED"
               ? cancelRec.message || "The supplier didn't accept it. The booking is still confirmed."
-              : `supplier kept ${money(cancelRec.quote.supplierCharges)}, customer refunded ${money(cancelRec.refunded ?? 0)}${cancelRec.refundFailed ? `, ${money(cancelRec.refundFailed)} still to refund by hand` : ""}.`}
+              : `supplier kept ${money(cancelRec.quote.supplierCharges)}, customer refunded ${money(cancelRec.refunded ?? 0)}${cancelRec.refundFailed ? `, ${money(cancelRec.refundFailed)} still to refund` : ""}.`}
         </div>
       )}
       {b.failureReason && b.status !== "CONFIRMED" && (
@@ -331,7 +355,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
           {b.failureReason}
           {b.status === "FAILED" && (
             <span className="mt-1 block text-xs opacity-80">
-              {heldPayment ? "The customer's payment is still held — retry the supplier booking or refund it." : refundVerified ? "Refund verified." : b.payments.length ? "An automatic refund was issued. Verify it reached the customer, then mark it done." : "No payment was taken."}
+              {heldPayment ? "The customer's payment is still held — retry the supplier booking or send the refund." : refundVerified ? "Refund verified." : b.payments.length ? "A refund was sent. Verify it reached the customer, then mark it done." : "No payment was taken."}
             </span>
           )}
         </div>

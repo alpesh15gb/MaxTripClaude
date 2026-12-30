@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { fulfill, fullyPaid, markIssued, recheckSupplier, refundAndClose, renewForRetry } from "@/lib/booking/service";
 import { cancelBooking, cancellationOf, quoteCancellation } from "@/lib/booking/cancellation";
 import { takePromo } from "@/lib/booking/promos";
-import { refundMoney } from "@/lib/booking/refunds";
+import { dueRefunds, refundMoney, sendDueRefund } from "@/lib/booking/refunds";
 import { money, round2 } from "@/lib/format";
 import { fmtDateTime } from "@/lib/format";
 import { emailEnabled, mailHealth, sendBookingConfirmation, sendBookingNote } from "@/lib/email";
@@ -43,8 +43,9 @@ export async function cancelBookingAction(_p: R, fd: FormData): Promise<R> {
     }
     const after = await cancelBooking(id, { reason: `Cancelled by admin (${admin.name})${reason ? `: ${reason}` : ""}`, by: "ADMIN", refundOverride });
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings");
-    if (after.status === "CANCELLING") return { ok: true, message: `${b.ref} cancellation sent to the supplier. The refund goes out once they confirm.` };
+    if (after.status === "CANCELLING") return { ok: true, message: `${b.ref} cancellation sent to the supplier. Once they confirm, the refund appears here for you to send.` };
     const c = cancellationOf(after);
+    if (c?.refundFailed && dueRefunds(await db.payment.findMany({ where: { bookingId: id } })).length) return { ok: true, message: `${b.ref} is cancelled. The refund of ${money(c.refundFailed)} hasn't been sent: check it and press Send refund.` };
     if (c?.refundFailed) return { ok: false, message: `${b.ref} is cancelled, but the refund of ${money(c.refundFailed)} didn't go through. Refund it from the gateway dashboard, then use Mark refund done.` };
     return { ok: true, message: `${b.ref} cancelled.${c ? (c.refunded ? ` ${money(c.refunded)} was refunded.` : " Nothing was refundable.") : ""}` };
   } catch (e) {
@@ -57,8 +58,9 @@ export async function refundAndCloseAction(_p: R, fd: FormData): Promise<R> {
     const admin = await assertAdmin();
     const id = String(fd.get("id"));
     const reason = String(fd.get("reason") ?? "").trim();
-    const out = await refundAndClose(id, `Refunded and closed by admin (${admin.name})${reason ? `: ${reason}` : ""}`);
+    const out = await refundAndClose(id, `Closed by admin (${admin.name})${reason ? `: ${reason}` : ""}`);
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
+    if (out.waiting) return { ok: true, message: `Closed. The refund of ${money(out.waiting)} hasn't been sent: check it and press Send refund.` };
     return out.failed > 0
       ? { ok: false, message: `The booking is closed, but the refund of ${money(out.failed)} failed: ${out.errors.join("; ")}. Refund it from the gateway dashboard, then mark it done.` }
       : { ok: true, message: `Refunded ${money(out.refunded)} and closed.` };
@@ -84,6 +86,8 @@ export async function retrySupplierAction(_p: R, fd: FormData): Promise<R> {
     const claimed = await db.$transaction(async (tx) => {
       const w = await tx.booking.updateMany({ where: { id, status: "FAILED", payments: { none: { status: "SUCCESS", refundingAt: { not: null } } } }, data: { status: "PENDING_PAYMENT" } });
       if (!w.count) return "Someone is already retrying this booking.";
+      // The money is being used after all, so it no longer waits to go back.
+      await tx.payment.updateMany({ where: { bookingId: id, status: "SUCCESS" }, data: { refundDue: 0, refundError: null } });
       const hold = b.promoCode ? await takePromo(tx, await tx.booking.findUniqueOrThrow({ where: { id } }), { paid: true }) : null;
       if (hold && !hold.ok) throw new PromoGone(hold.reason);
       return null;
@@ -97,7 +101,7 @@ export async function retrySupplierAction(_p: R, fd: FormData): Promise<R> {
     const now = await db.booking.findUniqueOrThrow({ where: { id }, include: { payments: true } });
     if (now.status === "CONFIRMED") return { ok: true, message: `${b.ref} is now confirmed with the supplier.` };
     if (now.status === "PENDING_PAYMENT") return { ok: true, message: `The supplier has ${b.ref} but hasn't confirmed it yet. We check again every few minutes.` };
-    const back = now.payments.some((p) => p.status === "SUCCESS") ? "The payment could not be refunded automatically, so refund it by hand." : "The payment has been refunded.";
+    const back = now.payments.some((p) => p.status === "SUCCESS") ? "The payment is still held: use Send refund, or refund it by hand." : "The payment has been refunded.";
     return { ok: false, message: res.kind === "failed" ? `Supplier still couldn't confirm: ${res.reason}. ${back}` : "Retry didn't complete." };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
@@ -113,7 +117,9 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
     if (!b) return { ok: false, message: "Booking not found." };
     const closed = ["FAILED", "CANCELLED"].includes(b.status);
     const unmatched = b.payments.filter((p) => p.status === "CAPTURED_MISMATCH");
-    if (!closed && !unmatched.length) return { ok: false, message: "Only failed or cancelled bookings have refunds to verify." };
+    // Part of a booking that otherwise stands, such as insurance that couldn't be issued.
+    const parts = closed ? [] : dueRefunds(b.payments.filter((p) => p.status === "SUCCESS"));
+    if (!closed && !unmatched.length && !parts.length) return { ok: false, message: "Only failed or cancelled bookings have refunds to verify." };
     // Company wallet and credit money is ours to give back: send it, instead of only noting that it was.
     const owed = b.payments.filter((p) => p.status === "SUCCESS" && COMPANY.includes(p.provider) && (b.status === "FAILED" || p.refundError));
     if (closed && owed.length) {
@@ -123,13 +129,16 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
     }
     // Money that never fitted the booking can be marked at any time; the booking's own payment only once it is closed.
     const returned = unmatched.map((p) =>
-      db.payment.updateMany({ where: { id: p.id, status: "CAPTURED_MISMATCH" }, data: { status: "REFUNDED", refunded: p.captured ?? p.amount, refundError: null, refundingAt: null, note: `${p.note ? p.note + " · " : ""}${REFUND_MARK} ${admin.name} on ${fmtDateTime(new Date())}${note ? ` (${note})` : ""}` } }),
+      db.payment.updateMany({ where: { id: p.id, status: "CAPTURED_MISMATCH" }, data: { status: "REFUNDED", refunded: p.captured ?? p.amount, refundDue: 0, refundError: null, refundingAt: null, note: `${p.note ? p.note + " · " : ""}${REFUND_MARK} ${admin.name} on ${fmtDateTime(new Date())}${note ? ` (${note})` : ""}` } }),
     );
     if (!closed) {
-      await db.$transaction(returned);
+      await db.$transaction([
+        ...returned,
+        ...parts.map((p) => db.payment.updateMany({ where: { id: p.id, status: "SUCCESS", refunded: p.refunded, refundDue: p.refundDue }, data: { refunded: round2(p.refunded + p.refundDue), refundDue: 0, refundError: null } })),
+      ]);
       refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
-      const amount = unmatched.reduce((a, p) => a + (p.captured ?? p.amount), 0);
-      return { ok: true, message: `The unmatched payment on ${b.ref} is marked as refunded. ${await tellRefunded(id, b.title, amount)}` };
+      const amount = unmatched.reduce((a, p) => a + (p.captured ?? p.amount), 0) + parts.reduce((a, p) => a + p.refundDue, 0);
+      return { ok: true, message: `The refund on ${b.ref} is marked as done. ${await tellRefunded(id, b.title, amount)}` };
     }
     const byHand = outstanding(b);
     const sentBack = byHand.reduce((a, x) => a + x.amount, 0) + unmatched.reduce((a, p) => a + (p.captured ?? p.amount), 0);
@@ -137,7 +146,7 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
       ...returned,
       ...byHand.map(({ p, amount }) => {
         const refunded = round2(p.refunded + amount);
-        return db.payment.updateMany({ where: { id: p.id, status: "SUCCESS", refunded: p.refunded }, data: { status: refunded >= p.amount - 0.5 ? "REFUNDED" : "SUCCESS", refunded, refundError: null, refundingAt: null } });
+        return db.payment.updateMany({ where: { id: p.id, status: "SUCCESS", refunded: p.refunded }, data: { status: refunded >= p.amount - 0.5 ? "REFUNDED" : "SUCCESS", refunded, refundDue: 0, refundError: null, refundingAt: null } });
       }),
       db.booking.update({
         where: { id },
@@ -146,6 +155,23 @@ export async function markRefundDoneAction(_p: R, fd: FormData): Promise<R> {
     ]);
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
     return { ok: true, message: `Refund for ${b.ref} marked as done.${sentBack > 0 ? ` ${await tellRefunded(id, b.title, sentBack)}` : ""}` };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}
+
+/** The only way a waiting card or UPI refund leaves: an admin looked at it and pressed Send refund. */
+export async function sendRefundAction(_p: R, fd: FormData): Promise<R> {
+  try {
+    const admin = await assertAdmin();
+    const pay = await db.payment.findUnique({ where: { id: String(fd.get("paymentId")) }, include: { booking: { select: { id: true, ref: true, title: true } } } });
+    if (!pay) return { ok: false, message: "Payment not found." };
+    const r = await sendDueRefund(pay.id, Number(fd.get("amount")));
+    const b = pay.booking;
+    await db.adminAudit.create({ data: { actorId: admin.id, actorEmail: admin.email, action: "refund", detail: `${b.ref}: refund of ${money(Number(fd.get("amount")))} ${r.ok ? "sent" : "not sent"} (${pay.merchantTxnId})` } }).catch(() => {});
+    refreshAdmin(`/admin/bookings/${b.id}`, "/admin/bookings", "/admin");
+    if (!r.ok) return { ok: false, message: r.error };
+    return { ok: true, message: `Refund of ${money(r.amount)} for ${b.ref} sent. ${await tellRefunded(b.id, b.title, r.amount)}` };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
@@ -178,7 +204,7 @@ function outstanding(b: Booking & { payments: Payment[] }) {
   for (const p of b.payments) {
     if (p.status !== "SUCCESS" || COMPANY.includes(p.provider)) continue;
     // On a cancelled booking only a refund that is still marked as failed; pressing twice adds nothing.
-    if (b.status !== "FAILED" && !p.refundError && !p.refundingAt) continue;
+    if (b.status !== "FAILED" && !p.refundError && !p.refundingAt && !p.refundDue) continue;
     const amount = round2(Math.min(p.amount - p.refunded, left));
     if (amount <= 0) continue;
     out.push({ p, amount });
@@ -219,7 +245,7 @@ export async function recheckSupplierAction(_p: R, fd: FormData): Promise<R> {
     const status = await recheckSupplier(id);
     refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings", "/admin");
     if (status === "CONFIRMED") return { ok: true, message: `The supplier has confirmed it. ${confirmationNote()}` };
-    if (status === "FAILED") return { ok: true, message: "The supplier says it failed, so the booking is closed and the customer refunded." };
+    if (status === "FAILED") return { ok: true, message: "The supplier says it failed, so the booking is closed. If a refund is due, it waits for you to press Send refund." };
     return { ok: false, message: "The supplier still shows it as pending. Try again in a few minutes." };
   } catch (e) {
     return { ok: false, message: errMsg(e) };

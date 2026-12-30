@@ -30,7 +30,7 @@ import { SearchLink } from "@/components/search/prefetch-link";
 import { airportOf } from "@/lib/airports";
 import { CITIES, isDomestic, sellsCity, sellsRoute } from "@/lib/providers/mock/data";
 import { feeNote, priceList } from "@/lib/pricing";
-import { OFFER, listOf, pageOff } from "@/lib/site/offer";
+import { OFFER, listOf, pageOff, SELF_CANCEL } from "@/lib/site/offer";
 import { BRAND } from "@/lib/brand";
 import { flightSearchUrl, hotelSearchUrl } from "@/lib/search-params";
 import { currentActor } from "@/app/actions/booking";
@@ -294,7 +294,7 @@ export default async function Home() {
           {[
             { icon: <ReceiptText className="h-5 w-5" />, t: "No hidden charges", s: "Prices include taxes. Our booking fee is shown with the results and itemised before you pay." },
             { icon: <Zap className="h-5 w-5" />, t: "Checked before you pay", s: "We check the price and availability again at checkout, and show you any change first." },
-            { icon: <BadgeCheck className="h-5 w-5" />, t: "Easy changes & refunds", s: "Cancel or change from My trips. Refunds go back to your original payment method." },
+            { icon: <BadgeCheck className="h-5 w-5" />, t: "Easy changes & refunds", s: `${SELF_CANCEL ? "Cancel or change from My trips" : "Call or email our desk to cancel or change"}. Refunds go back to your original payment method.` },
             { icon: <Headset className="h-5 w-5" />, t: "People you can call or visit", s: "Our desk in Ramgopalpet, Secunderabad picks up from 9 AM to 9 PM, all 7 days." },
           ].map((x) => (
             <li key={x.t} className="rounded-2xl border border-ink-100 bg-white p-6 shadow-soft">

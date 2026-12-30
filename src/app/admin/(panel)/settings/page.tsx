@@ -38,7 +38,7 @@ export default async function SettingsPage() {
     : !meRow?.totpEnabledAt
       ? "Set up the admin phone code on your account first, then sign in again to change API keys."
       : undefined;
-  const audit = await db.adminAudit.findMany({ orderBy: { at: "desc" }, take: 8 }).catch(() => []);
+  const audit = await db.adminAudit.findMany({ where: { action: { not: "refund" } }, orderBy: { at: "desc" }, take: 8 }).catch(() => []);
   const supplier = supplierMode();
   const payment = paymentMode();
   const base = appUrl();

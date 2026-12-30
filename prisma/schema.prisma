@@ -195,6 +195,8 @@ model Payment {
   // Money sent back so far, and the last refund error the gateway gave (cleared when a refund succeeds).
   refunded      Float    @default(0)
   refundError   String?
+  // Money that should go back but waits until staff press Send refund in admin.
+  refundDue     Float    @default(0)
   // Set while a refund is being sent. Stays set when the gateway gave no clear answer, so the same money
   // is never sent twice; staff check the gateway and mark the refund as done.
   refundingAt   DateTime?

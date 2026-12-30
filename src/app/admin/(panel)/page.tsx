@@ -101,7 +101,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <AttentionRow key={c.id} href={adminHref(`/admin/corporates/${c.id}`)} icon={<Building2 className="h-4 w-4" />} tone="amber" title={`${c.name} is waiting for approval`} sub={`Signed up ${timeAgo(c.createdAt)}`} />
             ))}
             {att.refunds.map((b) => (
-              <AttentionRow key={b.id} href={adminHref(`/admin/bookings/${b.id}`)} icon={<AlertTriangle className="h-4 w-4" />} tone="rose" title={`${b.ref} has money to send back`} sub={`${b.title} · the automatic refund didn't go through`} />
+              <AttentionRow key={b.id} href={adminHref(`/admin/bookings/${b.id}`)} icon={<AlertTriangle className="h-4 w-4" />} tone="rose" title={`${b.ref} has money to send back`} sub={`${b.title} · a refund needs your approval or didn't go through`} />
             ))}
             {att.failed.map((b) => (
               <AttentionRow

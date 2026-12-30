@@ -1,6 +1,6 @@
 import { gatewayName } from "@/lib/payments/names";
 import { paymentMode } from "@/lib/payments/real-money";
-import { OFFER } from "@/lib/site/offer";
+import { OFFER, SELF_CANCEL } from "@/lib/site/offer";
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site/seo";
 import Link from "next/link";
@@ -76,7 +76,7 @@ export default async function TermsPage() {
           title: "Changes and cancellations",
           body: (
             <>
-              <p>You can cancel from My trips or by calling us. What you get back depends on the service provider&apos;s rules and is explained in our <Link href="/refund-policy">cancellation and refund policy</Link>.</p>
+              <p>{SELF_CANCEL ? "You can cancel from My trips or by calling us." : "To cancel, call or email us with your booking reference."} What you get back depends on the service provider&apos;s rules and is explained in our <Link href="/refund-policy">cancellation and refund policy</Link>.</p>
               <p>Airlines sometimes change schedules or cancel flights. When that happens we tell you as soon as we hear and help you take the airline&apos;s offer, such as another flight or a refund.</p>
             </>
           ),

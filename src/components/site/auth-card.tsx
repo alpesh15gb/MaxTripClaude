@@ -14,7 +14,7 @@ export function AuthCard({ title, sub, children }: { title: string; sub: string;
             {[
               { i: <Zap className="h-4 w-4" />, t: "Faster checkout with saved details" },
               { i: <BadgeCheck className="h-4 w-4" />, t: "Member-only offers and early sale access" },
-              { i: <Headset className="h-4 w-4" />, t: "Manage, cancel or change bookings anytime" },
+              { i: <Headset className="h-4 w-4" />, t: "See your trips and tickets anytime" },
               { i: <Lock className="h-4 w-4" />, t: "Secure connection, and your data is never sold" },
             ].map((x) => (
               <li key={x.t} className="flex items-center gap-3 text-sm text-white/85">

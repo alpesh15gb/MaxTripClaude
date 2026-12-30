@@ -10,7 +10,7 @@ import { getSettings } from "@/lib/pricing";
 import { money, safeJson } from "@/lib/format";
 import { alertDesk } from "@/lib/alerts";
 import { sendBookingNote } from "@/lib/email";
-import { heldAmount, refundMoney } from "./refunds";
+import { freeAmount, refundMoney } from "./refunds";
 import { releasePromo } from "./promos";
 import { startsAt } from "./trip-time";
 import type { FlightCover } from "./flight-cover";
@@ -158,7 +158,7 @@ export async function quoteCancellation(bookingId: string): Promise<CancelPrevie
   } else {
     q = { charges: supplierPaid, refund: 0, message: "This supplier doesn't give cancellation charges online, so no refund is assumed." };
   }
-  const calc = customerRefund(b, heldAmount(b.payments), q, await ourCancelFee());
+  const calc = customerRefund(b, freeAmount(b.payments), q, await ourCancelFee());
   const preview: CancelPreview = { ...calc, estimate: b.product === "FLIGHT", message: q.message, at: new Date().toISOString() };
   const prev = cancellationOf(b);
   if (!(await step(b, { ...(prev?.state === "REJECTED" ? {} : prev ?? {}), state: "QUOTED", quote: preview }))) throw new CancelError(BUSY, "LOCKED");
@@ -250,7 +250,7 @@ async function finishCancellation(bookingId: string, rec: CancellationRecord, su
   const refunding: CancellationRecord = { ...rec, state: "REFUNDING", submittedAt: new Date().toISOString() };
   // Whoever takes this step sends the refund; anyone else leaves it alone.
   if (b.status !== "CANCELLING" || cancellationOf(b)?.state !== "SUBMITTED" || !(await step(b, refunding))) return b;
-  const held = heldAmount(b.payments);
+  const held = freeAmount(b.payments);
   // Prefer the supplier's settled figures; fall back to the quote.
   const settled = supplier.refund !== undefined || supplier.charges !== undefined;
   const calc = settled ? customerRefund(b, held, supplier, rec.quote?.ourFee ?? (await ourCancelFee())) : null;
