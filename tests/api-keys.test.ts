@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { checkKeys, mask, tripjackUrlOk } from "@/lib/api-keys/defs";
+import { inUseText } from "@/lib/payments/real-money";
 import { applyStoredKeys, keyStatus, openKey, saveKeys, sealKey } from "@/lib/api-keys/runtime";
 
 describe("API keys in admin Settings", () => {
@@ -15,6 +16,13 @@ describe("API keys in admin Settings", () => {
     expect(tripjackUrlOk("http://api.tripjack.com")).toBe(false);
     expect(tripjackUrlOk("https://tripjack.com.evil.io")).toBe(false);
     expect(tripjackUrlOk("https://user:pw@api.tripjack.com")).toBe(false);
+  });
+
+  it("names what customers pay with, not just which keys are saved", () => {
+    const keys = { RAZORPAY_KEY_ID: "rzp_live_abcdef", RAZORPAY_KEY_SECRET: "s", PHONEPE_ENV: "sandbox", PHONEPE_CLIENT_ID: "a", PHONEPE_CLIENT_VERSION: "1", PHONEPE_CLIENT_SECRET: "s" };
+    expect(inUseText({ ...keys, PAYMENT_MODE: "razorpay" })).toBe("Customers now pay with Razorpay (live mode).");
+    expect(inUseText({ ...keys, PAYMENT_MODE: "phonepe" })).toBe("Customers now pay with PhonePe (test mode).");
+    expect(inUseText({ PAYMENT_MODE: "phonepe" })).toBe("Customers can't pay now.");
   });
 
   it("checks the form: blank secret keeps, blank plain field clears, bad values are refused", () => {

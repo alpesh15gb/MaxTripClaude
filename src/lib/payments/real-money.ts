@@ -2,6 +2,8 @@
 // The supplier (SUPPLIER_MODE, TRIPJACK_*) and the gateway (PAYMENT_MODE, RAZORPAY_*, PHONEPE_*, PAYGLOCAL_*) are
 // set separately, so every payment and every supplier booking is checked against both here.
 
+import { gatewayName } from "./names";
+
 type Env = Record<string, string | undefined>;
 export type PaymentMode = "RAZORPAY" | "PHONEPE" | "PAYGLOCAL" | "MOCK" | "UNAVAILABLE";
 
@@ -64,6 +66,14 @@ export function testPayment(provider: string, env: Env = process.env) {
   if (provider === "PHONEPE") return phonepeEnv(env) !== "production";
   if (provider === "PAYGLOCAL") return !env.PAYGLOCAL_BASE_URL?.trim() || isTestHost(env.PAYGLOCAL_BASE_URL.trim());
   return false; // company wallet and credit
+}
+
+/** What customers pay with now, for staff. */
+export function inUseText(env: Env = process.env) {
+  const m = env === process.env ? paymentMode() : paymentModeOf(env);
+  if (m === "UNAVAILABLE") return "Customers can't pay now.";
+  if (m === "MOCK") return "Customers now see the sandbox page (no money moves).";
+  return `Customers now pay with ${gatewayName(m)} (${testPayment(m, env) ? "test" : "live"} mode).`;
 }
 
 /** Why this gateway and the current supplier can't be used together, for staff. Null when they can. */

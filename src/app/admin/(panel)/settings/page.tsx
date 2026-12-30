@@ -2,7 +2,7 @@ import { Car, Check, CircleAlert, CreditCard, Mail, Plane, Webhook, X } from "lu
 import { supplierMode } from "@/lib/providers";
 import { modeProblem, paymentMode } from "@/lib/payments";
 import { gatewayName } from "@/lib/payments/names";
-import { closedNotice, productIsLive, testPayment } from "@/lib/payments/real-money";
+import { closedNotice, productIsLive, testPayment, inUseText } from "@/lib/payments/real-money";
 import { razorpayTestMode } from "@/lib/payments/razorpay";
 import { tripjackPayUserId } from "@/lib/providers/tripjack/account";
 import { getSettings } from "@/lib/pricing";
@@ -261,7 +261,7 @@ export default async function SettingsPage() {
           </Panel>
 
           <Panel title="API keys" sub="Payment and TripJack keys. Saved secrets are encrypted and shown only as their last four characters. An empty field uses extra.env on the server.">
-            <ApiKeysForm keys={keys} canEdit={!keysLocked} lockedReason={keysLocked} notice={modeProblem(payment) ?? closedNotice()} />
+            <ApiKeysForm keys={keys} canEdit={!keysLocked} lockedReason={keysLocked} notice={modeProblem(payment) ?? closedNotice()} inUse={inUseText()} />
             {audit.length > 0 && (
               <div className="mt-5 border-t border-ink-100 pt-4">
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-ink-400">Recent changes</p>

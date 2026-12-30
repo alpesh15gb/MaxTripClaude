@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { adminTwoStepOn } from "@/lib/auth";
 import { checkKeys, KEY_DEFS, type KeyInput } from "@/lib/api-keys/defs";
 import { openKey, saveKeys, settingsWith } from "@/lib/api-keys/runtime";
-import { closedNotice, modeProblem, paymentModeOf } from "@/lib/payments/real-money";
+import { closedNotice, inUseText, modeProblem, paymentMode, paymentModeOf } from "@/lib/payments/real-money";
 import { assertAdmin, errMsg, refreshAdmin } from "../guard";
 import type { FormState } from "./settings";
 
@@ -50,7 +50,7 @@ export async function saveApiKeysAction(_p: FormState, fd: FormData): Promise<Fo
     await saveKeys(changes, { actorId: actor.id, actorEmail: actor.email, action: "api-keys", detail });
     refreshAdmin("/admin/settings");
     const note = problem ?? closedNotice(after);
-    return { ok: true, message: note ? `Saved. ${note}` : "API keys saved and in use now. Use Test connection to check them." };
+    return { ok: true, message: note ? `Saved. ${note}` : `API keys saved and in use now. ${inUseText()} Use Test connection to check the keys.` };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }
@@ -87,6 +87,7 @@ export async function testPhonepeAction(_p: FormState, _fd: FormData): Promise<F
     await db.adminAudit.create({ data: { actorId: actor.id, actorEmail: actor.email, action: "test-phonepe", detail: failed ? "failed" : "connected" } });
     if (failed) return { ok: false, message: `${failed}. Check that the keys belong to ${c.env === "production" ? "live, not Test Mode" : "Test Mode"} and save again.` };
     const hook = c.webhookUser && c.webhookPassword ? "" : " The webhook username and password aren't saved yet.";
+    if (paymentMode() !== "PHONEPE") return { ok: false, message: `PhonePe accepted the keys (${c.env === "production" ? "live" : "test"} mode), but it isn't in use. ${inUseText()} Choose PhonePe under "Take payments with" and press Save API keys.${hook}` };
     return { ok: true, message: `PhonePe accepted the keys (${c.env === "production" ? "live" : "test"} mode).${hook}` };
   } catch (e) {
     return { ok: false, message: errMsg(e) };

@@ -1,6 +1,6 @@
 "use client";
-import { useActionState, useEffect } from "react";
-import { Alert, Badge, Checkbox, Field, Input } from "@/components/ui";
+import { startTransition, useActionState, useEffect } from "react";
+import { Alert, Badge, Button, Checkbox, Field, Input } from "@/components/ui";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { saveApiKeysAction, testPhonepeAction, testRazorpayAction, testTripjackAction } from "@/lib/admin/actions/api-keys";
 import type { FormState } from "@/lib/admin/actions/settings";
@@ -27,8 +27,8 @@ function TestButton({ action, label }: { action: (p: FormState, fd: FormData) =>
   );
 }
 
-export function ApiKeysForm({ keys, canEdit, lockedReason, notice }: { keys: KeyView[]; canEdit: boolean; lockedReason?: string; /** What the keys in use now keep closed. */ notice?: string | null }) {
-  const [state, action] = useActionState<FormState, FormData>(saveApiKeysAction, null);
+export function ApiKeysForm({ keys, canEdit, lockedReason, notice, inUse }: { keys: KeyView[]; canEdit: boolean; lockedReason?: string; /** What the keys in use now keep closed. */ notice?: string | null; /** What customers pay with now. */ inUse: string }) {
+  const [state, action, saving] = useActionState<FormState, FormData>(saveApiKeysAction, null);
   useEffect(() => {
     if (state?.ok) toast(state.message ?? "Saved");
   }, [state]);
@@ -69,14 +69,29 @@ export function ApiKeysForm({ keys, canEdit, lockedReason, notice }: { keys: Key
     </div>
   );
 
+  // The fields start again from what is stored once that changes, and only then.
+  const stored = keys.map((k) => `${k.name}:${k.source}:${k.display}`).join("|");
+
   return (
     <div className="space-y-5">
       {!canEdit && lockedReason && <Alert tone="warning">{lockedReason}</Alert>}
       {notice && <Alert tone="warning">{notice}</Alert>}
-      <form action={action} className="space-y-6" noValidate>
+      <form
+        key={stored}
+        // Not `action`: React resets such a form after every save, and a list then shows its first choice instead
+        // of the saved one, so the next save would quietly switch the payment provider back.
+        onSubmit={(e) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          startTransition(() => action(fd));
+        }}
+        className="space-y-6"
+        noValidate
+      >
         {state?.message && !state.ok && <Alert tone="error">{state.message}</Alert>}
         <section className="space-y-3">
           <p className="text-sm font-bold text-ink-800">Payments</p>
+          <p className="text-sm text-ink-600">{inUse}</p>
           {group("payments")}
         </section>
         <section className="space-y-3">
@@ -91,9 +106,9 @@ export function ApiKeysForm({ keys, canEdit, lockedReason, notice }: { keys: Key
           <p className="text-sm font-bold text-ink-800">TripJack</p>
           {group("tripjack")}
         </section>
-        <SubmitButton size="sm" pendingText="Saving…" disabled={!canEdit}>
-          Save API keys
-        </SubmitButton>
+        <Button type="submit" size="sm" disabled={!canEdit || saving} aria-busy={saving}>
+          {saving ? "Saving…" : "Save API keys"}
+        </Button>
       </form>
       {canEdit && (
         <div className="grid gap-4 border-t border-ink-100 pt-4 sm:grid-cols-3">
