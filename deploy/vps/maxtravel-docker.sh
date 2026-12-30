@@ -813,7 +813,10 @@ verify_others() {
     ok "nothing else changed: $nc other containers (CRM included) and $nf other nginx files checked"
   else
     warn "something outside this script changed while it ran (another app restarting, for example):"
-    diff "$before.f" "$after.f" | grep -E '^[<>]' | awk '{print "        " $1, $3, $4}' | head -20
+    # diff exits 1 when it finds differences, which would stop the script here (set -e with pipefail).
+    { diff "$before.f" "$after.f" || true; } | awk '
+      /^[<>] nginx / {print "        " ($1 == "<" ? "before" : "after ") "  " $4; next}
+      /^[<>]/ {print "        " ($1 == "<" ? "before" : "after ") "  " substr($3, 2) " " $4 ", started " substr($5, 1, 19) ", " $6 " restarts"}' | sed -n 1,20p
   fi
 }
 
