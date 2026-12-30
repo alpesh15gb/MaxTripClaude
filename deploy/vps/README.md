@@ -58,13 +58,28 @@ sudo bash maxtravel-docker.sh clear-demo --delete   # lists it again, asks you t
   markup rules made for one company, and saved search prices. This is everything, not only the sample data, so
   read the list for real people first.
 - **Stays:** Settings and saved keys, your admin login, promo codes (use counts go back to 0), general markup
-  rules, tour and visa enquiries, website chats, the record of admin changes, and the invoice counter (numbers
-  carry on from the last one used, so none is ever used twice).
+  rules, the record of admin changes, and the invoice counter (numbers carry on from the last one used, so none
+  is ever used twice).
+- **Your choice:** website chats and tour and visa enquiries are listed, and stay unless you add `--with-chats` or
+  `--with-enquiries`, because they may be from real visitors.
 - With several admin logins, name the one to keep with `--admin-email you@example.com`; the others are deleted.
 - It stops without deleting anything when a real payment is recorded, when the backup fails, or when something
   new was added after the list was shown. Everything is deleted in one step or not at all.
 - The backup is `/var/backups/maxtravel-v2/before-clear-demo-<time>.dump`. It is kept until you delete it, and the
   command prints the three lines that put it back. The old app's database is never touched.
+
+## Handing the admin login to someone else
+
+Do this last, when the new admin is ready to sign in:
+
+```bash
+sudo bash maxtravel-docker.sh admin-handover --new-email them@example.com --new-name "Their Name"
+```
+
+It puts their address on the admin login (it can also be the address it already has) and shows a temporary password
+once, good for 48 hours. The old password, phone code, signed-in devices and chat notifications stop working at once.
+They sign in, choose their own password, sign in again, add the login to their authenticator app and enter the setup
+code that is emailed to that address. Run it again for a new temporary password.
 
 ## The key for passport details
 

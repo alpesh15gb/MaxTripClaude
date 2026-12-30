@@ -15,6 +15,7 @@
 #   sudo bash maxtravel-docker.sh admin-password    set a new admin password (shown once on this screen)
 #   sudo bash maxtravel-docker.sh admin-check       why an admin sign-in fails (read-only; can test a password)
 #   sudo bash maxtravel-docker.sh clear-demo        list the demo data to clear before launch (read-only; --delete clears it)
+#   sudo bash maxtravel-docker.sh admin-handover    give the admin login to someone else (--new-email EMAIL)
 #
 # Rules this script keeps:
 #   * The old app (its Docker project, containers, database and volumes) is never stopped, rebuilt or changed.
@@ -47,6 +48,10 @@ YES=0
 RESET_PHONE_CODE=0
 CHOOSE_PASSWORD=0
 DELETE=0
+WITH_CHATS=0
+WITH_ENQUIRIES=0
+NEW_EMAIL=""
+NEW_NAME=""
 SKIP_DB_BACKUP=0
 BUILD_MEM="2g"
 MIN_FREE_GB=6
@@ -56,7 +61,7 @@ MODE="check"
 if [[ $# -gt 0 && "$1" != -* ]]; then MODE="$1"; shift; fi
 
 usage() {
-  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 Options:
@@ -75,6 +80,10 @@ Options:
   --reset-phone-code     with admin-password: also clear the admin's phone code, so it is set up again at sign-in
   --choose-password      with admin-password: type your own password (hidden) instead of getting a random one
   --delete               with clear-demo: back up, then really clear the demo data (you type DELETE; --yes doesn't skip that)
+  --with-chats           with clear-demo: the website chats go too
+  --with-enquiries       with clear-demo: the tour and visa enquiries go too
+  --new-email EMAIL      with admin-handover: the new admin's own email address
+  --new-name NAME        with admin-handover: the new admin's name
   --yes                  answer yes to every question (for unattended runs)
 EOF
 }
@@ -87,6 +96,10 @@ while [[ $# -gt 0 ]]; do
     --reset-phone-code) RESET_PHONE_CODE=1 ;;
     --choose-password) CHOOSE_PASSWORD=1 ;;
     --delete) DELETE=1 ;;
+    --with-chats) WITH_CHATS=1 ;;
+    --with-enquiries) WITH_ENQUIRIES=1 ;;
+    --new-email) NEW_EMAIL="$2"; shift ;;
+    --new-name) NEW_NAME="$2"; shift ;;
     --stage-host) STAGE_HOST="$2"; CLI_STAGE_HOST="$2"; shift ;;
     --tripjack-url) TRIPJACK_URL="$2"; CLI_TRIPJACK_URL="$2"; shift ;;
     --payglocal-url) PAYGLOCAL_URL="$2"; CLI_PAYGLOCAL_URL="$2"; shift ;;
@@ -1662,11 +1675,14 @@ const {PrismaClient,Prisma}=require("@prisma/client");const crypto=require("cryp
 const base=new PrismaClient();
 const DO=process.env.MT_DO==="1",WANT=(process.env.MT_EMAIL||"").toLowerCase().split(",").map(s=>s.trim()).filter(Boolean);
 // Every table is in one of these lists; a table in neither is reported, never deleted.
-const CLEAR=["ChangeRequest","GatewayRefund","Payment","PromoRedemption","WalletTxn","Booking","FunnelEvent","FunnelSession","SavedTraveller","PasswordReset","OtpCode","AlertLog","SearchSnapshot","FareDay","TravelPolicy","User","Company"];
-const KEEP=["Setting","PromoCode","MarkupRule","Counter","Enquiry","AdminAudit","AuthThrottle","SearchRoute","ChatConversation","ChatMessage","PushDevice"];
+const CLEAR=["ChangeRequest","GatewayRefund","Payment","PromoRedemption","WalletTxn","Booking","FunnelEvent","FunnelSession","SavedTraveller","PasswordReset","OtpCode","AlertLog","SearchSnapshot","FareDay","TravelPolicy","PushDevice","User","Company"];
+const KEEP=["Setting","PromoCode","MarkupRule","Counter","Enquiry","AdminAudit","AuthThrottle","SearchRoute","ChatConversation","ChatMessage"];
+// Chats and enquiries may be from real visitors, so they only go when asked for by name.
+const CHATS=process.env.MT_CHATS==="1",ENQ=process.env.MT_ENQ==="1";
+const GO=[...(CHATS?["ChatMessage","ChatConversation"]:[]),...(ENQ?["Enquiry"]:[]),...CLEAR];
 const NAMES={Booking:"bookings",Payment:"payments",GatewayRefund:"refunds sent to PhonePe",User:"logins (customers, company staff and other admins)",Company:"companies",TravelPolicy:"company travel policies",WalletTxn:"company wallet entries",
   ChangeRequest:"booking change requests",PromoRedemption:"promo code uses",FunnelSession:"visitor journeys (abandoned bookings report)",FunnelEvent:"steps in those journeys",SavedTraveller:"saved travellers",
-  PasswordReset:"password links",OtpCode:"SMS codes",AlertLog:"past desk alerts",SearchSnapshot:"saved search results (new searches make them again)",FareDay:"saved calendar fares (new searches make them again)"};
+  PasswordReset:"password links",PushDevice:"phones set up for chat notifications by a deleted admin",ChatConversation:"website chats",ChatMessage:"messages in those chats",Enquiry:"tour and visa enquiries",OtpCode:"SMS codes",AlertLog:"past desk alerts",SearchSnapshot:"saved search results (new searches make them again)",FareDay:"saved calendar fares (new searches make them again)"};
 const has=n=>Prisma.dmmf.datamodel.models.some(m=>m.name===n);
 const t=(d,n)=>d[n[0].toLowerCase()+n.slice(1)];
 // Names and emails were typed by visitors: no control characters reach the terminal.
@@ -1689,14 +1705,14 @@ async function look(d){
   if(real.length)problem="real (not test) payments are recorded here, on "+real.map(p=>p.booking.ref).join(", ")+". Those are financial records, so this command will not clear this database.";
   // A fingerprint of everything a person could have added, to notice anything new since the list was shown.
   const h=crypto.createHash("sha256");
-  for(const n of ["User","Company","Booking","Payment","WalletTxn","ChangeRequest","SavedTraveller"]){
+  for(const n of ["User","Company","Booking","Payment","WalletTxn","ChangeRequest","SavedTraveller",...GO.filter(n=>!CLEAR.includes(n))].filter(has)){
     h.update(n);for(const r of await t(d,n).findMany({select:{id:true},orderBy:{id:"asc"}}))h.update(r.id+";");}
   h.update("keep:"+keep.map(a=>a.id).join(";"));
   return {admins,keep,problem,print:h.digest("hex")};
 }
 
 // Which rows of a table go: all of them, except what belongs to the admin login that is kept.
-const goes=(n,keepIds)=>n==="User"?{id:{notIn:keepIds}}:n==="PasswordReset"?{userId:{notIn:keepIds}}:{};
+const goes=(n,keepIds)=>n==="User"?{id:{notIn:keepIds}}:["PasswordReset","PushDevice"].includes(n)?{userId:{notIn:keepIds}}:{};
 
 async function show(d,s){
   const keepIds=s.keep.map(a=>a.id);
@@ -1704,7 +1720,7 @@ async function show(d,s){
   for(const a of s.admins)say("    "+(keepIds.includes(a.id)?"KEEP    ":s.keep.length?"DELETE  ":"?       ")+clean(a.email,60)+" ("+clean(a.name)+", "+(a.active?"active":"switched off")+")");
   for(const a of s.keep)for(const p of ["Admin@123","Demo@123","Corp@123"])if(a.passwordHash&&await bcrypt.compare(p,a.passwordHash))say("    WARNING: "+clean(a.email,60)+" still has a demo password that is public on GitHub. Change it: admin-password");
   say("");say("  Would be deleted:");
-  for(const n of CLEAR){if(!has(n))continue;const c=await t(d,n).count({where:goes(n,keepIds)});if(c)say("    "+String(c).padStart(6)+"  "+NAMES[n]);}
+  for(const n of GO){if(!has(n))continue;const c=await t(d,n).count({where:goes(n,keepIds)});if(c)say("    "+String(c).padStart(6)+"  "+NAMES[n]);}
   const users=await d.user.findMany({where:{id:{notIn:keepIds}},orderBy:{createdAt:"desc"},select:{email:true,name:true,role:true,createdAt:true}});
   const mine=users.filter(u=>!seeded(u.email));
   say("");say("  CHECK THESE FOR REAL PEOPLE. Sample accounts: "+(users.length-mine.length)+". Other logins: "+mine.length+(mine.length?"":" (none)"));
@@ -1720,8 +1736,19 @@ async function show(d,s){
   if(own.length>200)say("    ... and "+(own.length-200)+" more");
   const unsure=own.flatMap(b=>b.payments).filter(p=>!GATEWAY.notIn.includes(p.provider)&&p.test===null&&["SUCCESS","REFUNDED","CAPTURED_MISMATCH"].includes(p.status)).length;
   if(unsure)say("    WARNING: for "+unsure+" gateway payment(s) it was not recorded whether they were test or real. Look them up in the gateway dashboard first.");
+  // Shown in full, because only a person can tell a test message from a real one.
+  if(has("ChatConversation")){
+    const c=await d.chatConversation.findMany({orderBy:{lastMessageAt:"desc"},take:200});
+    say("  Website chats: "+await d.chatConversation.count()+(c.length?CHATS?", DELETED too":", kept (add --with-chats to delete them)":" (none)"));
+    for(const x of c)say("    "+day(x.lastMessageAt)+"  "+clean(x.name||"no name")+"  "+clean(x.email||x.phone||"no contact",60)+"  "+clean(x.lastText,70));
+  }
+  if(has("Enquiry")){
+    const q=await d.enquiry.findMany({orderBy:{createdAt:"desc"},take:200});
+    say("  Tour and visa enquiries: "+await d.enquiry.count()+(q.length?ENQ?", DELETED too":", kept (add --with-enquiries to delete them)":" (none)"));
+    for(const x of q)say("    "+day(x.createdAt)+"  "+clean(x.ref,12)+"  "+clean(x.name)+"  "+clean(x.email,60)+"  "+clean(x.phone,16)+"  "+clean(x.summary,70));
+  }
   say("");say("  Stays: all Settings and saved keys, the admin login marked KEEP, "+await d.promoCode.count()+" promo codes (their use counts go back to 0), "+await d.markupRule.count({where:{companyId:null}})+" general markup rules,");
-  say("  the record of admin changes, the invoice number counter, and "+(has("Enquiry")?await d.enquiry.count():0)+" tour and visa enquiries and "+(has("ChatConversation")?await d.chatConversation.count():0)+" website chats (they may be from real visitors).");
+  say("  the record of admin changes and the invoice number counter.");
   const cr=await d.markupRule.count({where:{companyId:{not:null}}});if(cr)say("  Also deleted: "+cr+" markup rule(s) made for one of the companies above.");
   const odd=Prisma.dmmf.datamodel.models.map(m=>m.name).filter(n=>!CLEAR.includes(n)&&!KEEP.includes(n));
   if(odd.length)say("  WARNING: this script does not know these tables, so they are left alone: "+odd.join(", "));
@@ -1731,7 +1758,7 @@ async function wipe(){
   await base.$transaction(async d=>{
     // Nobody can add or change anything here until this is finished; it gives up if it has to wait too long.
     await d.$executeRawUnsafe("SET LOCAL lock_timeout = \u002715s\u0027");
-    await d.$executeRawUnsafe("LOCK TABLE "+[...CLEAR,"Setting","PromoCode","MarkupRule","Enquiry"].filter(has).map(n=>"\""+n+"\"").join(", ")+" IN SHARE ROW EXCLUSIVE MODE");
+    await d.$executeRawUnsafe("LOCK TABLE "+[...new Set([...GO,"Setting","PromoCode","MarkupRule","Enquiry","ChatConversation"])].filter(has).map(n=>"\""+n+"\"").join(", ")+" IN SHARE ROW EXCLUSIVE MODE");
     const s=await look(d);
     if(s.problem)stop(s.problem);
     if(s.print!==process.env.MT_PRINT)stop("something was added or removed on the site after the list above was made. Run it again and check the new list.");
@@ -1740,15 +1767,16 @@ async function wipe(){
     const gone={};
     await d.user.updateMany({data:{approverId:null,companyId:null}});
     if(has("Enquiry"))await d.enquiry.updateMany({where:{userId:{notIn:keepIds}},data:{userId:null}});
+    if(has("ChatConversation"))await d.chatConversation.updateMany({where:{userId:{notIn:keepIds}},data:{userId:null}});
     await d.markupRule.deleteMany({where:{companyId:{not:null}}});
-    for(const n of CLEAR)if(has(n))gone[n]=(await t(d,n).deleteMany({where:goes(n,keepIds)})).count;
+    for(const n of GO)if(has(n))gone[n]=(await t(d,n).deleteMany({where:goes(n,keepIds)})).count;
     await d.setting.deleteMany({where:{key:{startsWith:"corp.signup."}}});
     await d.promoCode.updateMany({data:{usedCount:0}});
-    if(has("AdminAudit"))await d.adminAudit.create({data:{actorId:"server",actorEmail:"server script",action:"clear-demo",detail:"Cleared "+gone.Booking+" bookings, "+gone.User+" logins, "+gone.Company+" companies. Kept "+s.keep.map(a=>a.email).join(", ")}});
+    if(has("AdminAudit"))await d.adminAudit.create({data:{actorId:"server",actorEmail:"server script",action:"clear-demo",detail:"Cleared "+gone.Booking+" bookings, "+gone.User+" logins, "+gone.Company+" companies"+(gone.ChatConversation?", "+gone.ChatConversation+" chats":"")+(gone.Enquiry?", "+gone.Enquiry+" enquiries":"")+". Kept "+s.keep.map(a=>a.email).join(", ")}});
     // Read back before anything is final: a surprise here undoes all of it.
     const left=await d.user.findMany({select:{id:true}});
     if(left.length!==keepIds.length||!left.every(u=>keepIds.includes(u.id))||await d.booking.count()||await d.payment.count()||await d.company.count()||await d.setting.count()!==settings)stop("the result did not look right.");
-    say("  Deleted: "+gone.Booking+" bookings, "+gone.Payment+" payments, "+gone.User+" logins, "+gone.Company+" companies, "+gone.FunnelSession+" visitor journeys.");
+    say("  Deleted: "+gone.Booking+" bookings, "+gone.Payment+" payments, "+gone.User+" logins, "+gone.Company+" companies, "+gone.FunnelSession+" visitor journeys"+(CHATS?", "+(gone.ChatConversation||0)+" chats":"")+(ENQ?", "+(gone.Enquiry||0)+" enquiries":"")+".");
   },{maxWait:20000,timeout:120000});
 }
 
@@ -1762,11 +1790,14 @@ async function wipe(){
 
 cmd_clear_demo() {
   need_root; load_state
-  local cid="${PROJECT}-app-1" email="${CLI_ADMIN_EMAIL:-}" out print a saved
+  local cid="${PROJECT}-app-1" email="${CLI_ADMIN_EMAIL:-}" out print a saved also=""
+  local what=(-e "MT_EMAIL=$email" -e "MT_CHATS=$WITH_CHATS" -e "MT_ENQ=$WITH_ENQUIRIES")
+  [[ $WITH_CHATS -eq 0 ]] || also+=" --with-chats"
+  [[ $WITH_ENQUIRIES -eq 0 ]] || also+=" --with-enquiries"
   docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null | grep -q true || die "the new app ($cid) isn't running. Nothing was changed."
   head1 "Demo data in the new app's database"
   # The list holds names and emails, so it goes to this screen only, never to a log file.
-  out="$(printf '%s' "$CLEAR_JS" | docker exec -i -e "MT_EMAIL=$email" "$cid" node -)" || die "couldn't read the new app's database. Nothing was changed."
+  out="$(printf '%s' "$CLEAR_JS" | docker exec -i "${what[@]}" "$cid" node -)" || die "couldn't read the new app's database. Nothing was changed."
   printf '%s\n' "$out" | grep -v '^MT_' || true
   say ""
   if [[ "$out" == *$'\n'"MT_PROBLEM "* ]]; then
@@ -1779,7 +1810,7 @@ cmd_clear_demo() {
   [[ "$print" =~ ^[0-9a-f]{64}$ ]] || die "the list came back incomplete. Nothing was changed."
   if [[ $DELETE -eq 0 ]]; then
     ok "this was only a look; nothing was changed"
-    say "  If every login and booking above is a test, clear them with: sudo bash $0 clear-demo --delete${email:+ --admin-email $email}"
+    say "  If every login and booking above is a test, clear them with: sudo bash $0 clear-demo --delete$also${email:+ --admin-email $email}"
     return 0
   fi
   [[ -r /dev/tty && -w /dev/tty ]] || die "run this in a terminal: it asks you to type DELETE. Nothing was changed."
@@ -1797,7 +1828,7 @@ cmd_clear_demo() {
   ok "kept until you delete it: $saved"
 
   head1 "Clearing"
-  printf '%s' "$CLEAR_JS" | docker exec -i -e MT_DO=1 -e "MT_PRINT=$print" -e "MT_EMAIL=$email" "$cid" node - \
+  printf '%s' "$CLEAR_JS" | docker exec -i -e MT_DO=1 -e "MT_PRINT=$print" "${what[@]}" "$cid" node - \
     || die "nothing was deleted: the whole change was undone."
   ok "demo data cleared; settings and your admin login are still there"
   local url; url="$(admin_login_url)"; say "  Check that you can still sign in to admin${url:+: $url}"
@@ -1892,7 +1923,7 @@ cmd_admin_password() {
     const {PrismaClient}=require("@prisma/client");const b=require("bcryptjs");const d=new PrismaClient();
     let pw="";process.stdin.on("data",c=>pw+=c).on("end",async()=>{
       if(pw.length<12){console.error("no password");process.exit(1)}
-      const e=process.env.MT_EMAIL;const data={passwordHash:await b.hash(pw,12),active:true};
+      const e=process.env.MT_EMAIL;const data={passwordHash:await b.hash(pw,12),active:true,mustChangePassword:false,tempPasswordExpiresAt:null};
       if(process.env.MT_RESET_2FA==="1"){data.totpSecret=null;data.totpEnabledAt=null;data.totpLastStep=0}
       // Signs out every device that used the old password (older versions of the app have no such counter).
       const u=await d.user.update({where:{email:e},data:{...data,credentialsVersion:{increment:1}}}).catch(()=>d.user.update({where:{email:e},data}));
@@ -1910,6 +1941,62 @@ cmd_admin_password() {
   pw=""
   ok "password changed for $email and checked against the new app's database; sign-in lockouts cleared"
   admin_where
+}
+
+# Gives the admin login to another person: their email, a password that only opens "choose your own", and no
+# phone code, so they set up their own. Everything the previous person had stops working: password, phone code,
+# signed-in devices, password links and chat notifications. Settings and bookings are not touched.
+cmd_admin_handover() {
+  need_root; load_state
+  local cid="${PROJECT}-app-1" email="${CLI_ADMIN_EMAIL:-}" out pw new="${NEW_EMAIL,,}"
+  [[ "$new" =~ ^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$ ]] || die "say who gets the login: sudo bash $0 admin-handover --new-email THEIR-EMAIL --new-name \"Their Name\""
+  docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null | grep -q true || die "the new app ($cid) isn't running. Nothing was changed."
+  [[ -w /dev/tty ]] || die "run this in a terminal: the temporary password is shown only on screen."
+  out="$(admin_pick "$cid" "$email")" || die "couldn't read the admin logins from the new app."
+  case "$out" in
+    ONE\ *) email="${out#ONE }" ;;
+    NONE\ *) die "there is no admin login ${out#NONE }. Leave out --admin-email to see the ones that exist." ;;
+    MANY\ *) die "there are several admin logins (${out#MANY }). Pick the one to hand over with --admin-email EMAIL." ;;
+    *) die "couldn't read the admin logins from the new app." ;;
+  esac
+  say "  Admin login now:  $email"
+  say "  Handed over to:   $new${NEW_NAME:+ ($NEW_NAME)}"
+  say "  The old password, phone code and signed-in devices stop working at once, yours too."
+  say "  Check the address letter by letter: the setup code is emailed there."
+  confirm "Hand the admin login over to $new?" || die "nothing was changed."
+  pw="$(openssl rand -base64 33 | tr -d '\n/+=' | cut -c1-20)"
+  out="$(printf '%s' "$pw" | docker exec -i -e "MT_EMAIL=$email" -e "MT_NEW=$new" -e "MT_NAME=$NEW_NAME" "$cid" node -e '
+    const {PrismaClient}=require("@prisma/client");const b=require("bcryptjs");const base=new PrismaClient();
+    let pw="";process.stdin.on("data",c=>pw+=c).on("end",async()=>{
+      if(pw.length<16){console.error("no password");process.exit(1)}
+      const from=process.env.MT_EMAIL,to=process.env.MT_NEW,name=(process.env.MT_NAME||"").trim().slice(0,80);
+      const passwordHash=await b.hash(pw,12);
+      const r=await base.$transaction(async d=>{
+        const u=await d.user.findFirstOrThrow({where:{email:from,role:"ADMIN"}});
+        if(await d.user.findFirst({where:{email:to,NOT:{id:u.id}}}))return "TAKEN";
+        await d.user.update({where:{id:u.id},data:{email:to,...(name?{name}:{}),phone:null,phoneVerifiedAt:null,emailPending:false,active:true,passwordHash,
+          mustChangePassword:true,tempPasswordExpiresAt:new Date(Date.now()+48*3600e3),totpSecret:null,totpEnabledAt:null,totpLastStep:0,credentialsVersion:{increment:1}}});
+        await d.passwordReset.deleteMany({where:{userId:u.id}});
+        if(d.pushDevice)await d.pushDevice.deleteMany({where:{userId:u.id}});
+        await d.authThrottle.deleteMany({where:{OR:[from,to].flatMap(e=>[{key:"email:"+e},{key:{startsWith:"pair:"+e+"|"}}])}});
+        await d.adminAudit.create({data:{actorId:"server",actorEmail:"server script",action:"admin-handover",detail:"Admin login "+from+" handed over to "+to}});
+        const back=await d.user.findUnique({where:{email:to}});
+        if(!back||back.role!=="ADMIN"||!await b.compare(pw,back.passwordHash||""))throw new Error("read back wrong");
+        return "DONE";
+      },{timeout:30000});
+      console.log(r);await base.$disconnect();})' 2>/dev/null)" || { pw=""; die "the handover failed and was undone; the old login still works."; }
+  if [[ "$out" == *TAKEN* ]]; then
+    pw=""; die "$new already has another login on the site (perhaps from testing), so nothing was changed. Clear the demo data first, or use another address."
+  fi
+  [[ "$out" == *DONE* ]] || { pw=""; die "the handover gave no clear answer. Look with: sudo bash $0 admin-check"; }
+  printf '\n  %sTemporary password for %s: %s%s\n  It works for 48 hours, is shown only now and is not saved anywhere.\n' "$B" "$new" "$pw" "$N" >/dev/tty
+  pw=""
+  ok "the admin login now belongs to $new; the old sign-in no longer works"
+  admin_where
+  say "  What they do: sign in with the temporary password, choose their own, sign in again, add the login to their"
+  say "  authenticator app and enter the setup code emailed to $new. If the email doesn't come, this shows the code:"
+  say "    sudo docker logs $cid 2>&1 | grep admin-setup | tail -1"
+  say "  If the 48 hours run out, run this again with the same address for a new temporary password."
 }
 
 # Read-only look at why an admin sign-in fails. Optionally tests a password you type (not shown,
@@ -1985,6 +2072,7 @@ main() {
     admin-password) cmd_admin_password ;;
     admin-check) cmd_admin_check ;;
     clear-demo) cmd_clear_demo ;;
+    admin-handover) cmd_admin_handover ;;
     -h|--help|help) usage ;;
     *) usage; exit 2 ;;
   esac
