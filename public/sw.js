@@ -16,6 +16,7 @@ self.addEventListener("push", (e) => {
       tag: n.tag || "chat",
       renotify: true,
       icon: "/brand/app/admin-192.png",
+      badge: "/brand/app/badge-96.png", // the small sign in Android's status bar: only its shape shows
       data: { url: n.url || self.registration.scope },
     }),
   );
