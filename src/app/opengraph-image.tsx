@@ -27,7 +27,7 @@ export default async function OpenGraphImage() {
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt="" width={480} height={88} style={{ width: 480, height: 88, objectFit: "contain", alignSelf: "flex-start" }} />
+        <img src={src} alt="" width={480} height={86} style={{ width: 480, height: 86, objectFit: "contain", alignSelf: "flex-start" }} />
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div style={{ fontSize: 68, fontWeight: 800, lineHeight: 1.08, letterSpacing: -1.5 }}>Flights, hotels, cabs and holidays</div>
           <div style={{ fontSize: 68, fontWeight: 800, lineHeight: 1.08, color: "#ffa371" }}>at clear prices</div>

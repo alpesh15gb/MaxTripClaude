@@ -1,6 +1,6 @@
 import { OFFER } from "@/lib/site/offer";
 import { BadgeCheck, ClipboardCheck, FileText, Landmark, Scale } from "lucide-react";
-import { BizLogoLight } from "@/components/corporate/biz-logo";
+import { Logo } from "@/components/logo";
 
 const POINTS = [
   { icon: Scale, title: "Policy control", body: "Set cabin, fare and hotel limits once. Every booking is checked automatically." },
@@ -14,7 +14,7 @@ export function MarketingPanel() {
     <div className="hero-mesh relative hidden overflow-hidden lg:flex lg:flex-col lg:justify-between lg:p-12 xl:p-16">
       <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-brand-500/30 blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute -bottom-32 left-10 h-80 w-80 rounded-full bg-accent-500/20 blur-3xl" />
-      <BizLogoLight />
+      <Logo light suffix="Business" href="/corporate/login" />
       <div className="relative max-w-lg">
         <p className="text-sm font-bold uppercase tracking-[0.16em] text-accent-300">MaxTravel for Business</p>
         <h1 className="mt-3 text-4xl font-extrabold leading-[1.1] tracking-tight text-white xl:text-5xl">Business travel, sorted.</h1>

@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { cn } from "@/lib/format";
 
-// MaxTravel's own logo (public/brand). Black on light backgrounds, white on dark ones.
+// MaxTravel's own logo (public/brand), from the artwork the owner sent on 31 Dec 2026.
+// Black letters on light backgrounds, white on dark ones; the paper plane is orange on both.
 // "compact" leaves out the tagline, for small places such as the header.
 const LOGO = {
-  full: { w: 1600, h: 294, dark: "/brand/maxtravel-logo.png", light: "/brand/maxtravel-logo-white.png" },
-  compact: { w: 1600, h: 284, dark: "/brand/maxtravel-logo-compact.png", light: "/brand/maxtravel-logo-compact-white.png" },
+  full: { w: 1585, h: 285, dark: "/brand/maxtravel-logo.png", light: "/brand/maxtravel-logo-white.png" },
+  compact: { w: 1583, h: 282, dark: "/brand/maxtravel-logo-compact.png", light: "/brand/maxtravel-logo-compact-white.png" },
 };
 
 export function LogoImage({ light, tagline, className }: { light?: boolean; tagline?: boolean; className?: string }) {
@@ -22,13 +23,13 @@ export function LogoImage({ light, tagline, className }: { light?: boolean; tagl
   );
 }
 
-/** The plane from the logo, for square spots. */
-export function LogoMark({ className, light }: { className?: string; light?: boolean }) {
+/** The paper plane from the logo, for square spots. */
+export function LogoMark({ className }: { className?: string }) {
   return (
     <img
-      src={light ? "/brand/maxtravel-mark-white.png" : "/brand/maxtravel-mark.png"}
-      width={233}
-      height={233}
+      src="/brand/maxtravel-mark.png"
+      width={512}
+      height={512}
       alt="MaxTravel"
       className={cn("object-contain", className ?? "h-9 w-9")}
       draggable={false}
