@@ -357,7 +357,8 @@ export const tripjackFlights: FlightProvider = {
         bookingId: r.supplierRef,
         paymentInfos: [{ amount: r.amount }],
         travellerInfo: r.travellers.map((t) => ({
-          ti: t.title,
+          // The checkout calls a girl "Miss"; TripJack's flights only take "Ms" or "Master" for a child or infant.
+          ti: t.title === "Miss" ? "Ms" : t.title,
           fN: t.firstName,
           lN: t.lastName,
           pt: t.type,

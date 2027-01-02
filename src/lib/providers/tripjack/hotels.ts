@@ -11,7 +11,7 @@ import { CITIES, CITY_BY_CODE } from "../mock/data";
 import type { BookRequest, BookResult, HotelDetail, HotelPenalty, HotelProvider, HotelSearch, HotelSummary, RoomOption, HotelAbout } from "../types";
 import { aboutSummary, contentRooms, hotelAbout, hotelPhotos, photoKey, plainText, roomPhotos } from "./hotel-content";
 import { hotelPenaltyAt } from "../penalties";
-import { SupplierError } from "../types";
+import { isUncertain, SupplierError } from "../types";
 import { nightsBetween } from "@/lib/format";
 import { namesOfCity } from "@/lib/city-names";
 
@@ -625,7 +625,16 @@ export const tripjackHotels: HotelProvider = {
   },
 
   async cancel(supplierRef) {
-    await tjh("booker", `/oms/v3/hotel/cancel-booking/${encodeURIComponent(supplierRef)}`, undefined, { method: "POST" });
+    try {
+      // A cancellation can take TripJack longer than other calls; the web server gives up after 120 s.
+      await tjh("booker", `/oms/v3/hotel/cancel-booking/${encodeURIComponent(supplierRef)}`, undefined, { method: "POST", timeoutMs: 75000 });
+    } catch (e) {
+      // No clear answer: the booking itself says whether it was cancelled. The cancel isn't sent twice.
+      if (!isUncertain(e)) throw e;
+      const s = await this.cancelStatus!(supplierRef).catch(() => null);
+      if (s?.state !== "DONE") throw e;
+      return { ok: true, message: CANCEL_UNANSWERED };
+    }
     for (let i = 0; i < 3; i++) {
       await new Promise((ok) => setTimeout(ok, 2000));
       const s = await this.cancelStatus!(supplierRef).catch(() => null);
@@ -642,6 +651,8 @@ export const tripjackHotels: HotelProvider = {
     return { state: "PENDING" as const, message: `Hotel status: ${st.toLowerCase()}` };
   },
 };
+
+export const CANCEL_UNANSWERED = "TripJack's answer to the cancellation didn't arrive, but the booking reads as cancelled";
 
 /** One entry per room in search order, naming every guest in it. */
 function bookBody(r: BookRequest, paymentInfos?: { amount: number }[]) {

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { assertTestServers, cancelAll, certifyPace, checkConfig, checkHold, FLIGHT_CASES, HOTEL_CASES, results, runFlights, runHotels, type CertifyConfig } from "@/lib/providers/tripjack/certify";
+import { assertTestServers, cancelAll, certifyPace, checkConfig, checkHold, FLIGHT_CASES, HOTEL_CASES, rerun, results, runFlights, runHotels, type CertifyConfig } from "@/lib/providers/tripjack/certify";
 import { pace } from "@/lib/providers/tripjack/hotels";
 import { tj } from "@/lib/providers/tripjack/client";
 import { recordTripjack, type WireCall } from "@/lib/providers/tripjack/record";
@@ -14,6 +14,9 @@ const KEY = "certify-secret-key-123";
 type Body = Record<string, unknown> & { [k: string]: unknown };
 const reply = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
 const ok = { status: { success: true, httpStatus: 200 } };
+
+/** What the made-up TripJack does wrong, for the tests that ask for it. */
+const trouble = { reviewsToRefuse: 0, slowBookings: 0, cancelTimesOut: false, noOrder: false };
 
 /* ---- flights ---- */
 const INDIAN = new Set(["DEL", "BOM", "BLR", "MAA"]);
@@ -71,10 +74,14 @@ function fakeTripJack(url: string, init: RequestInit): Response {
   const path = new URL(url).pathname;
   const body = (init.body ? JSON.parse(String(init.body)) : {}) as Body;
   const id = String(body.bookingId ?? "");
+  if (trouble.noOrder && path.startsWith("/oms/v1/air/amendment/")) return reply({ status: { success: false, httpStatus: 400 }, errors: [{ errCode: "1", message: "No order found with given orderId" }] });
   switch (path) {
+    case "/hms/v3/nationality-info":
+      return reply({ ...ok, nationalityInfos: [{ countryName: "United Kingdom", code: "GB", countryId: "232" }] });
     case "/fms/v1/air-search-all":
       return reply({ ...ok, searchResult: { tripInfos: search((body.searchQuery as { routeInfos: Leg[] }).routeInfos) } });
     case "/fms/v1/review": {
+      if (trouble.reviewsToRefuse-- > 0) return reply({ status: { success: false, httpStatus: 400 }, errors: [{ errCode: "1000", message: "Requested flight is no longer available" }] });
       const ids = body.priceIds as string[];
       return reply({ ...ok, bookingId: `TJS10${++seq}`, tripInfos: ids.map((p) => trip(trips.get(p)!.sI as unknown[])), totalPriceInfo: { totalFareDetail: { fC: { TF: 12000, BF: 10000, TAF: 2000 } } }, conditions: { st: 900, isa: true } });
     }
@@ -108,10 +115,11 @@ function fakeTripJack(url: string, init: RequestInit): Response {
       bookings.set(id, "SUCCESS");
       return reply({ ...ok, bookingId: id });
     case "/oms/v3/hotel/booking-details":
-      return reply({ ...ok, order: { bookingId: id, status: bookings.get(id) } });
+      return reply({ ...ok, order: { bookingId: id, status: trouble.slowBookings-- > 0 ? "IN_PROGRESS" : bookings.get(id) } });
     default:
       if (path.startsWith("/oms/v3/hotel/cancel-booking/")) {
         bookings.set(path.split("/").pop()!, "CANCELLED");
+        if (trouble.cancelTimesOut) throw Object.assign(new Error("aborted"), { name: "AbortError" });
         return reply(ok);
       }
       throw new Error(`unexpected call ${path}`);
@@ -137,6 +145,7 @@ beforeAll(() => {
   vi.stubEnv("TRIPJACK_HOTEL_REGION_IDS", JSON.stringify({ DEL: ["1"], BOM: ["2"], GOA: ["3"], DXB: ["4"], SIN: ["5"], BKK: ["6"] }));
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => fakeTripJack(url, init));
   certifyPace.gap = 0;
+  certifyPace.poll = 0;
   pace.gap = 0;
   pace.holdGap = 0;
 });
@@ -235,6 +244,56 @@ describe("TripJack certification run", () => {
     for (const f of allFiles(out)) expect(readFileSync(f, "utf8")).not.toContain(KEY);
     // The summary is what gets read out: no guest details in it.
     expect(readFileSync(join(out, "README.md"), "utf8")).not.toMatch(/ABCDE1234F|Z0000000|desk@/);
+  });
+
+  it("calls a girl Ms on flights, which is the only title TripJack takes", () => {
+    const sent = read("flights", "roundtrip", "case-8-DEL-BOM-3A-2C-DIRECT", "BookingRequest.json").travellerInfo as { ti: string; pt: string }[];
+    const children = sent.filter((t) => t.pt === "CHILD").map((t) => t.ti);
+    expect(children).toEqual(expect.arrayContaining(["Ms", "Master"]));
+    expect(sent.map((t) => t.ti)).not.toContain("Miss");
+  });
+
+  it("gets past what went wrong on TripJack's test server", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "certify-trouble-"));
+    const opts = { out: dir, config: { ...config, foreign: { ...config.foreign!, countryId: "gb" } } };
+    // Every fare on the first dates has gone.
+    trouble.reviewsToRefuse = 2;
+    await runFlights(opts, "1");
+    expect(results(dir).flights["1"].outcome).toBe("DONE");
+    // A booking that is still in progress at first is read again until it settles.
+    trouble.slowBookings = 3;
+    await runHotels(opts, "2");
+    expect(results(dir).hotels["2"]).toMatchObject({ outcome: "DONE" });
+    expect(results(dir).hotels["2"].note).toBeUndefined();
+    // The cancellation goes through but its answer is lost: the log is incomplete, so the case is to be run again.
+    trouble.cancelTimesOut = true;
+    await runHotels(opts, "4");
+    trouble.cancelTimesOut = false;
+    expect(results(dir).hotels["4"]).toMatchObject({ outcome: "FAILED" });
+    expect(results(dir).hotels["4"].note).toMatch(/cancelled, but/);
+    await runHotels(opts, "12");
+    expect(JSON.parse(readFileSync(join(dir, "hotels", "Test Case 12", "TJ test Hotel Search Request.json"), "utf8")).nationality).toBe("232");
+    // A booking TripJack never made has nothing to cancel.
+    trouble.noOrder = true;
+    const said: string[] = [];
+    await cancelAll({ ...opts, log: (l) => said.push(l) });
+    trouble.noOrder = false;
+    expect(said.find((l) => l.startsWith("Flight case 1 "))).toContain("nothing to cancel");
+    expect(results(dir).bookings.filter((b) => !b.cancelled)).toEqual([]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("reruns only what didn't go through", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "certify-rerun-"));
+    await runHotels({ out: dir, config: { contact: config.contact } }, "13");
+    await runHotels({ out: dir, config }, "2");
+    const first = results(dir).hotels["2"].bookingId;
+    await rerun({ out: dir, config });
+    const r = results(dir);
+    expect(r.hotels["2"].bookingId).toBe(first);
+    expect(r.hotels["13"].outcome).toBe("DONE");
+    expect(Object.keys(r.flights)).toHaveLength(FLIGHT_CASES.length);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it("skips the cases whose details weren't filled in", async () => {

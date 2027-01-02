@@ -255,10 +255,13 @@ that has `scripts/tripjack-certify.ts`, run on the server (TripJack's test serve
 
 ```
 sudo bash tripjack-certify.sh all     # first run only writes the settings file: fill it in, run again
+sudo bash tripjack-certify.sh rerun   # only the cases that failed, were skipped or were left in progress
 sudo bash tripjack-certify.sh check   # after hotel case 1's hold deadline has passed
 ```
 
-The settings file is `/opt/maxtravel-v2/secrets/tripjack-certify.json` (root only). The logs land in
+The settings file is `/opt/maxtravel-v2/secrets/tripjack-certify.json` (root only). Cases that need a passport,
+GST details, a company PAN or a guest who isn't Indian are skipped until those are filled in
+(`foreign.countryId` takes the country's two letter code, like `GB`). The logs land in
 `/root/tripjack-logs` and `/root/tripjack-logs.zip`. They hold the PAN and passport numbers from the settings
 file, so send the zip only to TripJack, and never commit it. Hotel case 9 also needs a screenshot of the
 cancellation policy on the site. `failed/` holds the calls of any case that didn't go through; leave it out of what you send.

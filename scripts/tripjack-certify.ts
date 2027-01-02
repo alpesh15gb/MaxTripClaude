@@ -7,6 +7,7 @@
 //   flights | hotels  one set
 //   flight <n>        one flight case (1 to 12)
 //   hotel <n>         one hotel case (1 to 13)
+//   rerun             only what didn't go through or was left in progress, then cancels
 //   check             after hotel case 1's deadline: records that TripJack cancelled the hold
 //   cancel            cancels every test booking made so far (hotel case 14)
 //
@@ -17,13 +18,13 @@ import { readFileSync } from "node:fs";
 import { applyStoredKeys } from "@/lib/api-keys/runtime";
 import { db } from "@/lib/db";
 import { tripjackKey } from "@/lib/providers/tripjack/account";
-import { assertTestServers, cancelAll, checkConfig, checkHold, results, runFlights, runHotels, summary, type CertifyConfig } from "@/lib/providers/tripjack/certify";
+import { assertTestServers, cancelAll, checkConfig, checkHold, rerun, results, runFlights, runHotels, summary, type CertifyConfig } from "@/lib/providers/tripjack/certify";
 
-const USAGE = "Use: all | flights | hotels | flight <n> | hotel <n> | check | cancel";
+const USAGE = "Use: all | rerun | flights | hotels | flight <n> | hotel <n> | check | cancel";
 
 async function main() {
   const [command = "", which] = process.argv.slice(2);
-  if (!["all", "flights", "hotels", "flight", "hotel", "check", "cancel"].includes(command) || ((command === "flight" || command === "hotel") && !which)) throw new Error(USAGE);
+  if (!["all", "rerun", "flights", "hotels", "flight", "hotel", "check", "cancel"].includes(command) || ((command === "flight" || command === "hotel") && !which)) throw new Error(USAGE);
 
   const file = process.env.TRIPJACK_CERTIFY_CONFIG || "tripjack-certify.json";
   let config: CertifyConfig;
@@ -45,8 +46,9 @@ async function main() {
   if (command === "hotels" || command === "all") await runHotels(opts);
   if (command === "flight") await runFlights(opts, which);
   if (command === "hotel") await runHotels(opts, which);
+  if (command === "rerun") await rerun(opts);
   if (command === "check") await checkHold(opts);
-  if (command === "cancel" || command === "all") await cancelAll(opts);
+  if (command === "cancel" || command === "all" || command === "rerun") await cancelAll(opts);
   console.log(`\n${summary(results(opts.out))}`);
 }
 

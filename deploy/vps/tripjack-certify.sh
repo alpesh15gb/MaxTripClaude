@@ -3,6 +3,7 @@
 # servers, and copies the logs out for sending.
 #
 #   sudo bash tripjack-certify.sh all        every case, then cancel the test bookings
+#   sudo bash tripjack-certify.sh rerun      only what failed, was skipped or was left in progress
 #   sudo bash tripjack-certify.sh check      a day or more later: record that the left hold was cancelled
 #   sudo bash tripjack-certify.sh hotel 3    one case again (also: flight 8, flights, hotels, cancel)
 #
@@ -17,7 +18,7 @@ ZIP="${ZIP:-/root/tripjack-logs.zip}"
 
 die() { echo "$*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "Run this with sudo."
-[[ $# -ge 1 ]] || die "Say what to run: all | flights | hotels | flight <n> | hotel <n> | check | cancel"
+[[ $# -ge 1 ]] || die "Say what to run: all | rerun | flights | hotels | flight <n> | hotel <n> | check | cancel"
 docker exec "$APP" test -f scripts/tripjack-certify.ts || die "$APP doesn't have the certification script. Build and cut over to the new release first."
 
 umask 077

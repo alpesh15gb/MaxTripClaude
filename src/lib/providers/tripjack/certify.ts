@@ -9,6 +9,7 @@ import {
   returnPairOk,
   tripWays,
   type BookRequest,
+  type BookResult,
   type BookTraveller,
   type FareOption,
   type FlightOption,
@@ -19,10 +20,10 @@ import {
   type HotelReview,
   type HotelSearch,
 } from "../types";
-import { tripjackBase } from "./account";
+import { tripjackBase, tripjackKey } from "./account";
 import { tripjackFlights } from "./flights";
 import { hotelHost } from "./hotel-client";
-import { tripjackHotels, warmHotelStatic } from "./hotels";
+import { CANCEL_UNANSWERED, tripjackHotels, warmHotelStatic } from "./hotels";
 import { recordTripjack, type WireCall } from "./record";
 
 /* ---------------- what the person running it fills in ---------------- */
@@ -36,7 +37,7 @@ export interface CertifyConfig {
   corporatePan?: string;
   /** For international flights and hotels that ask for a passport. */
   passport?: { number: string; expiry: string; issued?: string; nationality?: string };
-  /** For hotel case 12: a guest who isn't Indian. countryId is TripJack's id for the country. */
+  /** For hotel case 12: a guest who isn't Indian. countryId is the country's two letter code, like GB, or TripJack's id for it. */
   foreign?: { countryId: string; passportNumber: string; passportExpiry: string };
   /** For the flight cases booked with GST. */
   gst?: { number: string; name: string; email: string; phone: string; address: string };
@@ -67,7 +68,7 @@ export function assertTestServers() {
 }
 
 /** Between two tries, so TripJack doesn't see a burst. Tests set it to 0. */
-export const certifyPace = { gap: 700, tries: 6, hotelsPerCity: 10, reviewsPerCase: 25 };
+export const certifyPace = { gap: 700, tries: 6, hotelsPerCity: 10, reviewsPerCase: 25, poll: 5000, polls: 36 };
 const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
 /* ---------------- the cases ---------------- */
@@ -327,8 +328,8 @@ export function flightPicks(c: FlightCase, res: FlightSearchResult): { priceIds:
   return picks.filter((p) => !seen.has(p.priceIds.join()) && !!seen.add(p.priceIds.join()));
 }
 
-function flightSearch(c: FlightCase, cfg: CertifyConfig): FlightSearch {
-  const ahead = cfg.daysAhead ?? 45;
+function flightSearch(c: FlightCase, cfg: CertifyConfig, later = 0): FlightSearch {
+  const ahead = (cfg.daysAhead ?? 45) + later;
   const day = (i: number) => toDay(addDays(new Date(), ahead + i * 4));
   const [adults, children, infants] = c.pax;
   const [from, to] = c.legs[0];
@@ -383,32 +384,47 @@ function flightRequest(c: FlightCase, cfg: CertifyConfig, q: FlightSearch, revie
   };
 }
 
-async function runFlightCase(c: FlightCase, cfg: CertifyConfig, made: (b: MadeBooking) => void): Promise<CaseResult> {
-  const q = flightSearch(c, cfg);
-  const res = await tripjackFlights.search(q);
-  const picks = flightPicks(c, res);
-  if (!picks.length) throw new Error(`TripJack listed no ${c.stops.join(" + ")} flights for these dates`);
+/** TripJack often answers that a fare has just gone, so later dates are searched afresh. */
+const LATER_DAYS = [0, 9, 23];
+
+/** The first fare TripJack still has when asked to review it. */
+async function reviewedFare(c: FlightCase, cfg: CertifyConfig): Promise<{ q: FlightSearch; special: boolean; review: FlightReview }> {
   let lastError: unknown;
-  for (const [i, pick] of picks.entries()) {
-    await sleep(certifyPace.gap);
-    let review: FlightReview;
+  for (const later of LATER_DAYS) {
+    const q = flightSearch(c, cfg, later);
+    let picks: ReturnType<typeof flightPicks>;
     try {
-      review = await tripjackFlights.review(pick.priceIds, q);
+      picks = flightPicks(c, await tripjackFlights.search(q));
     } catch (e) {
       lastError = e;
       continue;
     }
-    // Try another fare for one that sells the extras.
-    if (c.ssr && !review.addons.baggage.length && !review.addons.meals.length && i < Math.min(picks.length, certifyPace.tries) - 1) continue;
-    const { request, note } = flightRequest(c, cfg, q, review);
-    if (review.seatSelection) await tripjackFlights.seatMap!(review.supplierRef, review.option).catch(() => note.push("seat map not given"));
-    made({ product: "FLIGHT", case: c.no, bookingId: review.supplierRef, amount: request.amount, pax: q.pax });
-    const booked = await tripjackFlights.book(request);
-    if (c.special && !pick.special) note.push("no Special Return pair offered, booked an ordinary fare");
-    if (booked.status !== "CONFIRMED") note.push(booked.message ?? booked.status);
-    return { outcome: booked.status === "FAILED" ? "FAILED" : "DONE", bookingId: review.supplierRef, note: note.join("; ") || undefined };
+    for (const [i, pick] of picks.entries()) {
+      await sleep(certifyPace.gap);
+      let review: FlightReview;
+      try {
+        review = await tripjackFlights.review(pick.priceIds, q);
+      } catch (e) {
+        lastError = e;
+        continue;
+      }
+      // Try another fare for one that sells the extras.
+      if (c.ssr && !review.addons.baggage.length && !review.addons.meals.length && i < Math.min(picks.length, certifyPace.tries) - 1) continue;
+      return { q, special: pick.special, review };
+    }
   }
-  throw lastError ?? new Error("No fare passed review");
+  throw lastError ?? new Error(`TripJack listed no ${c.stops.join(" + ")} flights for these dates`);
+}
+
+async function runFlightCase(c: FlightCase, cfg: CertifyConfig, made: (b: MadeBooking) => void): Promise<CaseResult> {
+  const { q, special, review } = await reviewedFare(c, cfg);
+  const { request, note } = flightRequest(c, cfg, q, review);
+  if (review.seatSelection) await tripjackFlights.seatMap!(review.supplierRef, review.option).catch(() => note.push("seat map not given"));
+  made({ product: "FLIGHT", case: c.no, bookingId: review.supplierRef, amount: request.amount, pax: q.pax });
+  const booked = await tripjackFlights.book(request);
+  if (c.special && !special) note.push("no Special Return pair offered, booked an ordinary fare");
+  if (booked.status !== "CONFIRMED") note.push(booked.message ?? booked.status);
+  return { outcome: booked.status === "FAILED" ? "FAILED" : "DONE", bookingId: review.supplierRef, note: note.join("; ") || undefined };
 }
 
 /* ---------------- hotels ---------------- */
@@ -484,10 +500,30 @@ function hotelRequest(c: HotelCase, cfg: CertifyConfig, q: HotelSearch, review: 
   };
 }
 
+/** TripJack's own id for a country, from its nationality list, when the settings give a code like GB. */
+async function countryId(value: string): Promise<string> {
+  if (!/^[a-z]{2}$/i.test(value)) return value;
+  const res = await fetch(`${tripjackBase()}/hms/v3/nationality-info`, { headers: { apikey: tripjackKey() }, signal: AbortSignal.timeout(45000), cache: "no-store", redirect: "error" });
+  const list = ((await res.json().catch(() => ({}))) as { nationalityInfos?: { code?: string; countryId?: string }[] }).nationalityInfos ?? [];
+  const id = list.find((n) => n.code?.toUpperCase() === value.toUpperCase())?.countryId;
+  if (!id) throw new Error(`TripJack's nationality list gave no id for ${value.toUpperCase()} (HTTP ${res.status})`);
+  return String(id);
+}
+
+/** TripJack says to read a booking every 5 s, for up to 180 s, until it settles. */
+async function settled(ref: string, res: BookResult): Promise<BookResult> {
+  for (let i = 0; i < certifyPace.polls && res.status === "PENDING"; i++) {
+    await sleep(certifyPace.poll);
+    res = await tripjackHotels.status!(ref).catch(() => res);
+  }
+  return res;
+}
+
 async function runHotelCase(c: HotelCase, cfg: CertifyConfig, made: (b: MadeBooking) => void): Promise<CaseResult> {
   if (c.pan === "same" && !cfg.pan) throw new Skip("needs a PAN in the settings file");
   if (c.pan === "corporate" && !cfg.corporatePan) throw new Skip("needs a company PAN in the settings file");
   if (c.foreign && !(cfg.foreign?.countryId && cfg.foreign.passportNumber)) throw new Skip("needs the non-Indian guest's country id and passport in the settings file");
+  if (c.foreign) cfg = { ...cfg, foreign: { ...cfg.foreign!, countryId: await countryId(cfg.foreign!.countryId) } };
   const { q, review } = await findRoom(c, cfg);
   const ref = review.supplierRef;
   if (c.step === "policy") return { outcome: "DONE", note: "also send a screenshot of this policy on the site's checkout page" };
@@ -501,15 +537,17 @@ async function runHotelCase(c: HotelCase, cfg: CertifyConfig, made: (b: MadeBook
     if (!held.ok) return failed(held.message);
     if (c.step === "autoHold") return done(`held until ${review.holdUntil}; run "check" after that`);
     if (c.step === "holdConfirm") {
-      const booked = await tripjackHotels.book({ ...request, extra: { ...request.extra, held: true } });
+      const booked = await settled(ref, await tripjackHotels.book({ ...request, extra: { ...request.extra, held: true } }));
       return booked.status === "CONFIRMED" ? done() : failed(booked.staffNote ?? booked.message ?? booked.status);
     }
   } else {
-    const booked = await tripjackHotels.book(request);
+    const booked = await settled(ref, await tripjackHotels.book(request));
     if (booked.status === "FAILED") return failed(booked.message);
     if (c.step === "instant") return done(booked.status === "CONFIRMED" ? undefined : "still in progress at TripJack");
   }
   const cancelled = await tripjackHotels.cancel!(ref);
+  // TripJack wants its own answer to the cancellation in the logs.
+  if (cancelled.message === CANCEL_UNANSWERED) return failed("cancelled, but TripJack's answer to the cancellation didn't arrive, so the log is incomplete");
   return done(cancelled.pending ? "cancellation still in progress at TripJack" : undefined);
 }
 
@@ -549,12 +587,26 @@ async function runCase(opts: RunOptions, product: "flights" | "hotels", no: stri
 }
 
 export async function runFlights(opts: RunOptions, only?: string) {
-  for (const c of FLIGHT_CASES.filter((x) => !only || x.no === only || x.no.replace(/[ab]$/, "") === only))
-    await runCase(opts, "flights", c.no, flightFolder(c), (made) => runFlightCase(c, opts.config, made));
+  await runFlightCases(opts, FLIGHT_CASES.filter((x) => !only || x.no === only || x.no.replace(/[ab]$/, "") === only));
 }
 
 export async function runHotels(opts: RunOptions, only?: string) {
-  const cases = HOTEL_CASES.filter((x) => !only || String(x.no) === only);
+  await runHotelCases(opts, HOTEL_CASES.filter((x) => !only || String(x.no) === only));
+}
+
+/** Only the cases that didn't go through last time (failed, skipped, never run) or were left in progress. */
+export async function rerun(opts: RunOptions) {
+  const last = readResults(opts.out);
+  const again = (x?: CaseResult) => x?.outcome !== "DONE" || /still in progress/.test(x.note ?? "");
+  await runFlightCases(opts, FLIGHT_CASES.filter((c) => again(last.flights[c.no])));
+  await runHotelCases(opts, HOTEL_CASES.filter((c) => again(last.hotels[String(c.no)])));
+}
+
+async function runFlightCases(opts: RunOptions, cases: FlightCase[]) {
+  for (const c of cases) await runCase(opts, "flights", c.no, flightFolder(c), (made) => runFlightCase(c, opts.config, made));
+}
+
+async function runHotelCases(opts: RunOptions, cases: HotelCase[]) {
   if (!cases.length) return;
   // TripJack's city list is read in full first, so no case gives up while it is still loading.
   await warmHotelStatic([...(opts.config.domesticCities ?? ["DEL", "BOM", "GOA"]), ...(opts.config.intlCities ?? ["DXB", "SIN", "BKK"])]);
@@ -599,7 +651,16 @@ export async function cancelAll(opts: RunOptions) {
       );
       b.cancelled = true;
     } catch (e) {
-      note = `couldn't cancel: ${(e as Error).message.slice(0, 200)}`;
+      const why = (e as Error).message.slice(0, 200);
+      // A booking TripJack turned down was never made.
+      if (/no order found/i.test(why)) {
+        b.cancelled = true;
+        save(opts.out, results);
+        opts.log?.(`${b.product === "HOTEL" ? "Hotel" : "Flight"} case ${b.case} ${b.bookingId}: nothing to cancel, TripJack never made this booking`);
+        continue;
+      }
+      note = `couldn't cancel: ${why}`;
+      if (/unable to raise amendment/i.test(why)) note += ' (run "cancel" again 15 minutes or more after booking)';
     }
     const folder = b.product === "HOTEL" ? join(hotelFolder(14), `case ${b.case} ${b.bookingId}`) : join("flights", "cancellation", `case-${b.case} ${b.bookingId}`);
     const dir = join(opts.out, note === "cancelled" ? folder : join("failed", folder));
