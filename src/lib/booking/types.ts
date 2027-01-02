@@ -22,7 +22,7 @@ export type Itinerary =
       fare: FareOption;
       priceIds: string[];
       addons: { baggage: AddonItem[]; meals: AddonItem[] };
-      requires: { passport: boolean; dob: boolean; gst: boolean };
+      requires: { passport: boolean; dob: boolean; gst: boolean; emergencyContact?: boolean };
       /** The airline lets travellers pick seats on this fare. */
       seatSelection?: boolean;
       priceChanged?: { from: number; to: number };
@@ -31,7 +31,7 @@ export type Itinerary =
       /** When the supplier's hold on this fare (TripJack review session) runs out. */
       sessionExpiresAt?: string;
     }
-  | { kind: "HOTEL"; search: HotelSearch; hotel: HotelSummary; room: RoomOption; cancellation: string; penalties?: HotelPenalty[]; nights: number; priceChanged?: { from: number; to: number } }
+  | { kind: "HOTEL"; search: HotelSearch; hotel: HotelSummary; room: RoomOption; cancellation: string; penalties?: HotelPenalty[]; nights: number; priceChanged?: { from: number; to: number }; panRequired?: boolean; passportRequired?: boolean; /** The room can be held unpaid until this time. */ holdAllowed?: boolean; holdUntil?: string; held?: HotelHold }
   | { kind: "CAB"; search: CabSearch; cab: CabOption; notes?: CabNotes }
   | { kind: "INSURANCE"; search: InsuranceSearch; plan: InsurancePlan };
 
@@ -39,8 +39,15 @@ export type Itinerary =
 export type CheckoutItinerary =
   | { kind: "FLIGHT"; refundable: boolean; addons: { baggage: AddonItem[]; meals: AddonItem[] }; /** Segment id to "HYD–DEL", for extras sold per flight. */ legs: Record<string, string>; requires: { passport: boolean; dob: boolean; gst: boolean }; seatSelection?: boolean }
   | { kind: "CAB"; tripType: CabSearch["tripType"]; notes?: CabNotes }
-  | { kind: "HOTEL" }
+  | { kind: "HOTEL"; requires: { pan: boolean; passport: boolean } }
   | { kind: "INSURANCE" };
+
+/** A room the supplier is keeping unpaid. Once released or past `until`, that reservation can't be used again. */
+export interface HotelHold {
+  at: string;
+  until: string;
+  released?: string;
+}
 
 /** Extra details a cab operator needs: flight number for airport pickups, and a special request. */
 export interface CabNotes {

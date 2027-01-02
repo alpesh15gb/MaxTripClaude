@@ -4,6 +4,7 @@
 // (see docs/tripjack-api.md). Production also needs your server's outbound IP whitelisted.
 import { SupplierError } from "../types";
 import { tripjackKey } from "./account";
+import { record } from "./record";
 
 const BASE = () => process.env.TRIPJACK_BASE_URL || "https://apitest.tripjack.com";
 
@@ -25,14 +26,17 @@ export async function tj<T = unknown>(path: string, body: unknown, timeoutMs = 4
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
+    const request = JSON.stringify(body);
     const res = await fetch(`${BASE()}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: key },
-      body: JSON.stringify(body),
+      body: request,
       signal: ctrl.signal,
       cache: "no-store",
     });
-    const json = parseAnswer(await res.text(), res) as {
+    const text = await res.text();
+    record({ method: "POST", path, request, status: res.status, response: text });
+    const json = parseAnswer(text, res) as {
       status?: { success?: boolean; httpStatus?: number };
       errors?: { errCode?: string; message?: string; details?: string }[];
     } & T;

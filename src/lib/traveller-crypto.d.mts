@@ -1,5 +1,6 @@
 type Env = Record<string, string | undefined>;
 export const SECRET_FIELDS: readonly ["passportNo", "passportExpiry", "dob"];
+export const BOOKING_SECRET_FIELDS: readonly string[];
 export function keyring(env?: Env): { id: string; key: Buffer }[];
 export function currentMark(): string;
 export function isSealed(v: unknown): boolean;

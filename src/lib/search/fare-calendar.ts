@@ -33,7 +33,7 @@ export function calendarMaxAgeMs(date: string, now = new Date()) {
 
 /** Saves the cheapest one-way fare of a search answer. Never throws; round trips and direct-only searches are skipped. */
 export async function recordFareDay(q: FlightSearch, res: FlightSearchResult) {
-  if (q.returnDate || q.directOnly || !res.onward.length) return;
+  if (q.returnDate || q.legs || q.directOnly || !res.onward.length) return;
   try {
     let best: { perAdult: number; airline: string } | null = null;
     for (const o of res.onward) {

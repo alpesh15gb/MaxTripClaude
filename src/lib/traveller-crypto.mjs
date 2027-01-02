@@ -7,6 +7,8 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
 export const SECRET_FIELDS = ["passportNo", "passportExpiry", "dob"];
+/** A booking's travellers also carry a PAN when the hotel asks for it. Saved travellers have no such column. */
+export const BOOKING_SECRET_FIELDS = [...SECRET_FIELDS, "pan"];
 const MARK = "enc1.";
 const MIN_LENGTH = 32;
 
@@ -61,7 +63,7 @@ function eachTraveller(json, change) {
     return json;
   }
   if (!Array.isArray(list)) return json;
-  for (const t of list) if (t && typeof t === "object") for (const f of SECRET_FIELDS) if (typeof t[f] === "string") t[f] = change(f, t[f]);
+  for (const t of list) if (t && typeof t === "object") for (const f of BOOKING_SECRET_FIELDS) if (typeof t[f] === "string") t[f] = change(f, t[f]);
   return JSON.stringify(list);
 }
 

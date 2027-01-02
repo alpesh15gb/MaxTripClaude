@@ -21,11 +21,13 @@ export const futureDay = (s: string | undefined, fallbackOffset: number) => {
   return isDay(s) && s! >= today ? s! : toDay(addDays(new Date(), fallbackOffset));
 };
 
-/* Flights are read back by parseFlightSearch in ./flight-search-params, which needs the full airport list. */
+/* Multi-city adds multi=DEL-BOM-YYYY-MM-DD_BOM-GOI-YYYY-MM-DD, with from, to and date repeating the first flight.
+   Flights are read back by parseFlightSearch in ./flight-search-params, which needs the full airport list. */
 export function flightSearchUrl(q: FlightSearch) {
   const p = new URLSearchParams({ from: q.from, to: q.to, date: q.date, ad: String(q.pax.adults), ch: String(q.pax.children), in: String(q.pax.infants), cabin: q.cabin });
   if (q.returnDate) p.set("ret", q.returnDate);
   if (q.directOnly) p.set("direct", "1");
+  if (q.legs) p.set("multi", q.legs.map((l) => `${l.from}-${l.to}-${l.date}`).join("_"));
   return `/flights?${p}`;
 }
 

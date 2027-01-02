@@ -1,7 +1,7 @@
 // The search a booking is started from comes back from the browser, so nothing in it is trusted: every
 // field is checked against the same limits the search forms use before anything is priced.
 import { z } from "zod";
-import type { CabSearch, FlightSearch, HotelSearch, InsuranceSearch, Product } from "@/lib/providers/types";
+import { MAX_FLIGHT_LEGS, type CabSearch, type FlightSearch, type HotelSearch, type InsuranceSearch, type Product } from "@/lib/providers/types";
 import { sellsCity, sellsRoute } from "@/lib/providers/mock/data";
 import { OFFER } from "@/lib/site/offer";
 import { addDays, nightsBetween, parseDay, toDay } from "@/lib/format";
@@ -26,7 +26,10 @@ const flight = z
     pax: z.object({ adults: int(1, 9), children: int(0, 8), infants: int(0, 4) }),
     cabin: z.enum(["ECONOMY", "PREMIUM_ECONOMY", "BUSINESS", "FIRST"]),
     directOnly: z.boolean().optional(),
+    legs: z.array(z.object({ from: iata, to: iata, date: day }).refine((l) => l.from !== l.to)).min(2).max(MAX_FLIGHT_LEGS).optional(),
   })
+  // Multi-city: the top fields are the first flight's, and the flights run in date order.
+  .refine((q) => !q.legs || (!q.returnDate && q.legs[0].from === q.from && q.legs[0].to === q.to && q.legs[0].date === q.date && q.legs.every((l, i) => !i || l.date >= q.legs![i - 1].date)))
   .refine((q) => q.from !== q.to)
   .refine((q) => q.pax.adults + q.pax.children <= 9 && q.pax.infants <= q.pax.adults)
   .refine((q) => !q.returnDate || q.returnDate >= q.date);
@@ -85,7 +88,10 @@ const SCHEMA = { FLIGHT: flight, HOTEL: hotel, CAB: cab, INSURANCE: insurance };
 export function sold(product: string, search: { from?: string; to?: string; city?: string } | object): boolean {
   const q = search as { from?: string; to?: string; city?: string };
   if (product === "INSURANCE") return OFFER.insurance;
-  if (product === "FLIGHT") return sellsRoute(q.from ?? "", q.to ?? "");
+  if (product === "FLIGHT") {
+    const legs = (search as { legs?: { from: string; to: string }[] }).legs;
+    return legs ? legs.every((l) => sellsRoute(l.from, l.to)) : sellsRoute(q.from ?? "", q.to ?? "");
+  }
   // The sandbox and TripJack both list hotels under our own city codes.
   if (product === "HOTEL") return OFFER.international || sellsCity(q.city ?? "");
   return true;

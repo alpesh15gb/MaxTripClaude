@@ -3,6 +3,7 @@ import { AIRLINES, isDomestic, type Airline } from "./data";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { deriveKey } from "@/lib/secret";
 import { between, decodeRef, encodeRef, pick, rng } from "./rng";
+import { searchLegs } from "../types";
 import type {
   FareRuleItem,
   BookRequest,
@@ -108,7 +109,8 @@ function buildFares(r: () => number, base: number, q: FlightSearch, airline: Air
   });
 }
 
-function generate(q: FlightSearch, from: string, to: string, date: string, dir: "O" | "R"): FlightOption[] {
+/** "O" out, "R" back, "L0-", "L1-"… the flights of a multi-city trip. */
+function generate(q: FlightSearch, from: string, to: string, date: string, dir: string): FlightOption[] {
   const seed = `${from}-${to}-${date}-${q.cabin}`;
   const r = rng(seed);
   const km = distanceKm(from, to);
@@ -183,7 +185,7 @@ export function findFare(priceId: string) {
   const { k, f } = openRef<{ k: string; f: number }>(priceId);
   const [qRef, key] = k.split("|");
   const q = decodeRef<FlightSearch & { from: string; to: string; date: string }>(qRef);
-  const dir = key.startsWith("R") ? "R" : "O";
+  const dir = /^L\d-/.exec(key)?.[0] ?? (key.startsWith("R") ? "R" : "O");
   const list = generate(q, q.from, q.to, q.date, dir);
   const option = list.find((o) => o.id === key);
   const fare = option?.fares[f];
@@ -193,7 +195,7 @@ export function findFare(priceId: string) {
 
 /** The picked fares must be exactly what was searched: same route, dates, cabin and travellers. */
 function checkPicks(picks: ReturnType<typeof findFare>[], s: FlightSearch) {
-  const legs = [{ dir: "O", from: s.from, to: s.to, date: s.date }, ...(s.returnDate ? [{ dir: "R", from: s.to, to: s.from, date: s.returnDate }] : [])];
+  const legs = searchLegs(s).map((l, i) => ({ ...l, dir: s.legs ? `L${i}-` : i ? "R" : "O" }));
   const ok =
     picks.length === legs.length &&
     picks.every(({ q, dir }, i) => {
@@ -250,6 +252,10 @@ export const mockFlights: FlightProvider = {
   async search(q) {
     if (!airportOf(q.from) || !airportOf(q.to)) throw new SupplierError("Unknown airport code", "BAD_REQUEST");
     if (q.from === q.to) throw new SupplierError("Origin and destination must differ", "BAD_REQUEST");
+    // Multi-city: a list for each flight of the trip, as TripJack answers a domestic one.
+    if (q.legs) {
+      return { onward: [], return: [], legs: q.legs.map((l, i) => generate(q, l.from, l.to, l.date, `L${i}-`)), searchedAt: new Date().toISOString() };
+    }
     const res: FlightSearchResult = {
       onward: generate(q, q.from, q.to, q.date, "O"),
       return: q.returnDate ? generate(q, q.to, q.from, q.returnDate, "R") : [],
@@ -263,7 +269,8 @@ export const mockFlights: FlightProvider = {
     if (!picks.length) throw new SupplierError("Please pick a flight first.", "BAD_REQUEST");
     const first = picks[0];
     // Combine onward + return into one review (TripJack does the same with multiple priceIds).
-    const option = { ...first.option, segments: picks.flatMap((p) => p.option.segments) };
+    const multi = first.dir.startsWith("L");
+    const option = { ...first.option, segments: picks.flatMap((p, i) => (multi ? p.option.segments.map((s) => ({ ...s, leg: i })) : p.option.segments)) };
     const fare: typeof first.fare = {
       ...first.fare,
       total: picks.reduce((a, p) => a + p.fare.total, 0),
@@ -274,7 +281,7 @@ export const mockFlights: FlightProvider = {
     // ~1 in 12 reviews re-prices slightly, like real inventory does
     const changed = r() > 0.92;
     const total = changed ? Math.round(fare.total * 1.035) : fare.total;
-    const intl = !isDomestic(first.q.from, first.q.to);
+    const intl = picks.some((p) => !isDomestic(p.q.from, p.q.to));
     const review: FlightReview = {
       supplierRef: `TJS${Math.floor(r() * 9e11 + 1e11)}`,
       priceId: priceIds.join(","),

@@ -1,9 +1,9 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { ArrowLeftRight, CalendarDays, History, PlaneLanding, PlaneTakeoff, Users } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, History, PlaneLanding, PlaneTakeoff, Plus, Users, X } from "lucide-react";
 import { sellsRoute, type Airport } from "@/lib/providers/mock/data";
-import { CABIN_LABEL, type Cabin, type FlightSearch } from "@/lib/providers/types";
+import { CABIN_LABEL, MAX_FLIGHT_LEGS, tripRoute, type Cabin, type FlightLegQuery, type FlightSearch } from "@/lib/providers/types";
 import { flightSearchUrl } from "@/lib/search-params";
 import { prefetchSearch } from "@/lib/prefetch-client";
 import { addDays, cn, fmtDate, parseDay, toDay } from "@/lib/format";
@@ -19,14 +19,14 @@ const airportItem = (a: Airport): PlaceItem => ({ key: a.code, title: `${a.city}
 function readRecent(): FlightSearch[] {
   try {
     const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x) => x && sellsRoute(x.from, x.to)).slice(0, 5) : [];
+    return Array.isArray(v) ? v.filter((x) => x && sellsRoute(x.from, x.to) && (!x.legs || x.legs.every((l: FlightLegQuery) => sellsRoute(l.from, l.to)))).slice(0, 5) : [];
   } catch {
     return [];
   }
 }
 function saveRecent(q: FlightSearch) {
   try {
-    const key = (s: FlightSearch) => `${s.from}-${s.to}-${s.date}-${s.returnDate ?? ""}-${s.directOnly ? 1 : 0}`;
+    const key = (s: FlightSearch) => `${s.from}-${s.to}-${s.date}-${s.returnDate ?? ""}-${s.directOnly ? 1 : 0}-${s.legs ? JSON.stringify(s.legs) : ""}`;
     const list = [q, ...readRecent().filter((s) => key(s) !== key(q))].slice(0, 5);
     localStorage.setItem(RECENT_KEY, JSON.stringify(list));
   } catch {
@@ -44,11 +44,12 @@ function Resp({ short, long }: { short: string; long: string }) {
   );
 }
 
-export function flightSummary(q: Pick<FlightSearch, "from" | "to" | "date" | "returnDate" | "pax" | "cabin">) {
+export function flightSummary(q: Pick<FlightSearch, "from" | "to" | "date" | "returnDate" | "pax" | "cabin" | "legs">) {
   const pax = q.pax.adults + q.pax.children + q.pax.infants;
+  const last = q.returnDate ?? q.legs?.at(-1)?.date;
   return {
-    route: `${q.from} ${q.returnDate ? "⇄" : "→"} ${q.to}`,
-    dates: q.returnDate ? `${fmtDate(q.date, { day: "numeric", month: "short" })} – ${fmtDate(q.returnDate, { day: "numeric", month: "short" })}` : fmtDate(q.date),
+    route: q.legs ? tripRoute(q.legs) : `${q.from} ${q.returnDate ? "⇄" : "→"} ${q.to}`,
+    dates: last ? `${fmtDate(q.date, { day: "numeric", month: "short" })} – ${fmtDate(last, { day: "numeric", month: "short" })}` : fmtDate(q.date),
     pax: `${plural(pax, "traveller")} · ${CABIN_LABEL[q.cabin]}`,
   };
 }
@@ -69,6 +70,8 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
   const [error, setError] = useState<string | null>(null);
   const [spin, setSpin] = useState(false);
   const [recent, setRecent] = useState<FlightSearch[]>([]);
+  /** Multi-city: the flights of the trip. Null for one way and round trip. */
+  const [legs, setLegs] = useState<FlightLegQuery[] | null>(initial?.legs ?? null);
 
   useEffect(() => {
     if (!compact) setRecent(readRecent());
@@ -78,8 +81,12 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
   // and the form has been still for a moment, or the moment they reach for the Search button. The
   // results page then joins that call (or finds it cached) instead of starting from zero.
   const touched = useRef(false);
-  const current = (): FlightSearch | null =>
-    from && to && from !== to && (!round || ret) ? { from, to, date, returnDate: round && ret ? (ret < date ? date : ret) : undefined, pax, cabin, directOnly: direct || undefined } : null;
+  const legReady = (l: FlightLegQuery) => !!l.from && !!l.to && l.from !== l.to;
+  const multiQuery = (list: FlightLegQuery[]): FlightSearch => ({ from: list[0].from, to: list[0].to, date: list[0].date, legs: list, pax, cabin, directOnly: direct || undefined });
+  const current = (): FlightSearch | null => {
+    if (legs) return legs.every(legReady) ? multiQuery(legs) : null;
+    return from && to && from !== to && (!round || ret) ? { from, to, date, returnDate: round && ret ? (ret < date ? date : ret) : undefined, pax, cabin, directOnly: direct || undefined } : null;
+  };
   const prefetch = (q: FlightSearch | null = current()) => {
     if (q) prefetchSearch("flight", flightSearchUrl(q).split("?")[1]);
   };
@@ -91,9 +98,9 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
     const t = setTimeout(() => prefetch(), 1200);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, date, ret, round, pax, cabin, direct]);
+  }, [from, to, date, ret, round, legs, pax, cabin, direct]);
 
-  const airports = useAirports([from, to], places);
+  const airports = useAirports([from, to, ...(legs?.flatMap((l) => [l.from, l.to]) ?? [])].filter(Boolean), places);
   const A = airports.find(from);
   const B = airports.find(to);
   const airportItems = (q: string) => airports.search(q, 10).map(airportItem);
@@ -119,8 +126,49 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
     startTransition(() => router.push(flightSearchUrl(q)));
   };
 
+  /** Keeps the dates in order, and starts the next flight where this one now ends. */
+  const setLeg = (i: number, patch: Partial<FlightLegQuery>) => {
+    setLegs((list) => {
+      if (!list) return list;
+      const next = list.map((l, at) => (at === i ? { ...l, ...patch } : l));
+      if (patch.to && next[i + 1] && (!next[i + 1].from || next[i + 1].from === list[i].to)) next[i + 1] = { ...next[i + 1], from: patch.to };
+      for (let at = 1; at < next.length; at++) if (next[at].date < next[at - 1].date) next[at] = { ...next[at], date: next[at - 1].date };
+      return next;
+    });
+    setError(null);
+  };
+  const addLeg = () =>
+    setLegs((list) => {
+      if (!list || list.length >= MAX_FLIGHT_LEGS) return list;
+      const last = list[list.length - 1];
+      return [...list, { from: last.to, to: "", date: toDay(addDays(parseDay(last.date), 3)) }];
+    });
+  const setTrip = (v: string) => {
+    setError(null);
+    if (v === "MULTI") {
+      setRound(false);
+      setRet(undefined);
+      setLegs((list) => list ?? [{ from, to, date }, { from: to, to: "", date: toDay(addDays(parseDay(date), 3)) }]);
+      return;
+    }
+    if (legs) {
+      setFrom(legs[0].from);
+      setTo(legs[0].to);
+      setDate(legs[0].date);
+      setLegs(null);
+    }
+    setRound(v === "ROUND");
+    if (v === "ROUND" && !ret) setRet(toDay(addDays(parseDay(legs?.[0].date ?? date), 3)));
+  };
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (legs) {
+      const bad = legs.findIndex((l) => !legReady(l));
+      if (bad >= 0) return setError(`Choose two different places for flight ${bad + 1}.`);
+      setError(null);
+      return go(multiQuery(legs));
+    }
     if (!from || !to) return setError("Choose where you're flying from and to.");
     if (from === to) return setError("Origin and destination can't be the same.");
     if (round && !ret) return setError("Pick a return date, or switch to one way.");
@@ -148,9 +196,109 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
     </label>
   );
 
-  const s = flightSummary({ from, to, date, returnDate: round ? ret : undefined, pax, cabin });
+  const s = flightSummary({ from: legs?.[0].from ?? from, to: legs?.[0].to ?? to, date: legs?.[0].date ?? date, returnDate: round ? ret : undefined, legs: legs ?? undefined, pax, cabin });
 
-  const tiles = (
+  const travellers = (className: string) => (
+    <PopoverTile
+      label={compact ? "Travellers" : "Travellers & class"}
+      icon={<Users className="h-3.5 w-3.5" aria-hidden />}
+      value={compact ? <Resp short={plural(totalPax, "traveller")} long={`${plural(totalPax, "traveller")}, ${CABIN_LABEL[cabin]}`} /> : plural(totalPax, "traveller")}
+      sub={CABIN_LABEL[cabin]}
+      compact={compact}
+      title="Travellers & cabin class"
+      className={className}
+    >
+      <div className="px-4 pt-1 pb-2">
+        <div className="divide-y divide-ink-100">
+          <Counter label="Adults" sub="12 years and above" value={pax.adults} min={1} max={9 - pax.children} onChange={(n) => setCount("adults", n)} />
+          <Counter label="Children" sub="2 – 11 years" value={pax.children} min={0} max={9 - pax.adults} onChange={(n) => setCount("children", n)} />
+          <Counter label="Infants" sub="Under 2 years, on lap" value={pax.infants} min={0} max={Math.min(4, pax.adults)} onChange={(n) => setCount("infants", n)} />
+        </div>
+        <p className="mt-1 text-xs text-ink-500">Up to 9 travellers per booking. One infant per adult.</p>
+        <p className="mt-4 text-[11px] font-bold uppercase tracking-wider text-ink-500">Cabin class</p>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          {CABINS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setCabin(c)}
+              aria-pressed={cabin === c}
+              className={cn(
+                "h-11 rounded-xl border text-sm font-semibold transition",
+                cabin === c ? "border-brand-500 bg-brand-50 text-brand-700" : "border-ink-200 text-ink-700 hover:border-ink-300",
+              )}
+            >
+              {CABIN_LABEL[c]}
+            </button>
+          ))}
+        </div>
+      </div>
+    </PopoverTile>
+  );
+
+  const place = (code: string, label: "From" | "To", onSelect: (k: string) => void) => {
+    const a = airports.find(code);
+    return (
+      <PlacePicker
+        label={label}
+        icon={label === "From" ? <PlaneTakeoff className="h-3.5 w-3.5" aria-hidden /> : <PlaneLanding className="h-3.5 w-3.5" aria-hidden />}
+        value={a ? a.city : undefined}
+        sub={a ? `${a.code} · ${a.name}` : undefined}
+        placeholder="City or airport"
+        items={airportItems}
+        onOpen={airports.load}
+        emptyHint={airportHint}
+        onSelect={onSelect}
+        compact={compact}
+      />
+    );
+  };
+
+  const multiTiles = legs && (
+    <div className="grid gap-2.5">
+      {legs.map((l, i) => (
+        <div key={i} className="grid grid-cols-2 items-stretch gap-2.5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)_2.5rem]">
+          {place(l.from, "From", (k) => setLeg(i, { from: k }))}
+          {place(l.to, "To", (k) => setLeg(i, { to: k }))}
+          <FareDateTile
+            label={`Flight ${i + 1}`}
+            icon={<CalendarDays className="h-3.5 w-3.5" aria-hidden />}
+            value={l.date}
+            min={i ? legs[i - 1].date : today}
+            route={legReady(l) ? { from: l.from, to: l.to, cabin } : null}
+            onChange={(d) => setLeg(i, { date: d })}
+            compact={compact}
+          />
+          {legs.length > 2 ? (
+            <button
+              type="button"
+              onClick={() => setLegs(legs.filter((_, at) => at !== i))}
+              aria-label={`Remove flight ${i + 1}`}
+              className="grid h-10 w-10 place-items-center self-center justify-self-end rounded-full border border-ink-200 text-ink-500 transition hover:border-rose-300 hover:text-rose-600"
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          ) : (
+            <span aria-hidden />
+          )}
+        </div>
+      ))}
+      <div className="grid grid-cols-2 items-center gap-2.5">
+        {legs.length < MAX_FLIGHT_LEGS ? (
+          <button type="button" onClick={addLeg} className="inline-flex h-11 w-fit items-center gap-1.5 rounded-xl border border-ink-200 px-4 text-sm font-bold text-brand-700 transition hover:border-brand-300 hover:bg-brand-50">
+            <Plus className="h-4 w-4" aria-hidden />
+            Add flight
+          </button>
+        ) : (
+          <p className="text-xs text-ink-500">Up to {MAX_FLIGHT_LEGS} flights per trip.</p>
+        )}
+        {travellers("")}
+      </div>
+      {compact && <SearchButton pending={pending} compact onIntent={() => prefetch()}>Update</SearchButton>}
+    </div>
+  );
+
+  const tiles = multiTiles || (
     <div
       className={cn(
         "grid gap-2.5",
@@ -238,41 +386,7 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
         }}
         compact={compact}
       />
-      <PopoverTile
-        label={compact ? "Travellers" : "Travellers & class"}
-        icon={<Users className="h-3.5 w-3.5" aria-hidden />}
-        value={compact ? <Resp short={plural(totalPax, "traveller")} long={`${plural(totalPax, "traveller")}, ${CABIN_LABEL[cabin]}`} /> : plural(totalPax, "traveller")}
-        sub={CABIN_LABEL[cabin]}
-        compact={compact}
-        title="Travellers & cabin class"
-        className={cn("col-span-2", compact ? "md:col-span-1" : "lg:col-span-1")}
-      >
-        <div className="px-4 pt-1 pb-2">
-          <div className="divide-y divide-ink-100">
-            <Counter label="Adults" sub="12 years and above" value={pax.adults} min={1} max={9 - pax.children} onChange={(n) => setCount("adults", n)} />
-            <Counter label="Children" sub="2 – 11 years" value={pax.children} min={0} max={9 - pax.adults} onChange={(n) => setCount("children", n)} />
-            <Counter label="Infants" sub="Under 2 years, on lap" value={pax.infants} min={0} max={Math.min(4, pax.adults)} onChange={(n) => setCount("infants", n)} />
-          </div>
-          <p className="mt-1 text-xs text-ink-500">Up to 9 travellers per booking. One infant per adult.</p>
-          <p className="mt-4 text-[11px] font-bold uppercase tracking-wider text-ink-500">Cabin class</p>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            {CABINS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setCabin(c)}
-                aria-pressed={cabin === c}
-                className={cn(
-                  "h-11 rounded-xl border text-sm font-semibold transition",
-                  cabin === c ? "border-brand-500 bg-brand-50 text-brand-700" : "border-ink-200 text-ink-700 hover:border-ink-300",
-                )}
-              >
-                {CABIN_LABEL[c]}
-              </button>
-            ))}
-          </div>
-        </div>
-      </PopoverTile>
+      {travellers(cn("col-span-2", compact ? "md:col-span-1" : "lg:col-span-1"))}
       {compact && <SearchButton pending={pending} compact className="col-span-2 md:col-span-4 lg:col-span-1" onIntent={() => prefetch()}>Update</SearchButton>}
     </div>
   );
@@ -304,14 +418,12 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Segmented
           label="Trip type"
-          value={round ? "ROUND" : "ONEWAY"}
-          onChange={(v) => {
-            setRound(v === "ROUND");
-            if (v === "ROUND" && !ret) setRet(toDay(addDays(parseDay(date), 3)));
-          }}
+          value={legs ? "MULTI" : round ? "ROUND" : "ONEWAY"}
+          onChange={setTrip}
           options={[
             { value: "ONEWAY", label: "One way" },
             { value: "ROUND", label: "Round trip" },
+            { value: "MULTI", label: "Multi-city" },
           ]}
         />
         {nonstop()}
@@ -333,16 +445,20 @@ export function FlightSearchForm({ initial, places, compact }: { initial?: Parti
               {recent.slice(0, 4).map((r) => {
                 const d = r.date >= today ? r.date : toDay(addDays(new Date(), 7));
                 const rr = r.returnDate && r.returnDate >= d ? r.returnDate : undefined;
+                // A multi-city trip from last time: dates gone by move forward, still in order.
+                let after = d;
+                const rl = r.legs?.map((l) => ({ ...l, date: (after = l.date >= after ? l.date : after) }));
+                const q: FlightSearch = { ...r, date: rl?.[0].date ?? d, returnDate: rr, legs: rl };
                 return (
                   <button
-                    key={`${r.from}${r.to}${r.date}${r.returnDate ?? ""}${r.directOnly ? 1 : 0}`}
+                    key={`${r.from}${r.to}${r.date}${r.returnDate ?? ""}${r.directOnly ? 1 : 0}${r.legs ? JSON.stringify(r.legs) : ""}`}
                     type="button"
-                    onClick={() => go({ ...r, date: d, returnDate: rr })}
-                    onPointerEnter={() => prefetch({ ...r, date: d, returnDate: rr })}
+                    onClick={() => go(q)}
+                    onPointerEnter={() => prefetch(q)}
                     className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 text-xs font-semibold text-ink-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
                   >
-                    {r.from} {rr ? "⇄" : "→"} {r.to}
-                    <span className="font-medium text-ink-400">· {fmtDate(d, { day: "numeric", month: "short" })}{r.directOnly ? " · Non-stop" : ""}</span>
+                    {rl ? tripRoute(rl) : `${r.from} ${rr ? "⇄" : "→"} ${r.to}`}
+                    <span className="font-medium text-ink-400">· {fmtDate(q.date, { day: "numeric", month: "short" })}{r.directOnly ? " · Non-stop" : ""}</span>
                   </button>
                 );
               })}

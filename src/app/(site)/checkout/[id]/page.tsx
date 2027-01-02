@@ -38,7 +38,11 @@ function slotsFor(it: Itinerary): TravellerSlot[] {
     ];
   }
   if (it.kind === "HOTEL") {
-    return it.search.rooms.map((r, i) => ({ type: "ADULT" as const, label: `Room ${i + 1} · lead guest (${r.adults} adult${r.adults > 1 ? "s" : ""}${r.children ? `, ${r.children} child${r.children > 1 ? "ren" : ""}${r.childAges?.length ? ` aged ${r.childAges.join(", ")}` : ""}` : ""})` }));
+    // Every guest, room by room with adults first: the supplier is told who sleeps where.
+    return it.search.rooms.flatMap((r, i) => [
+      ...Array.from({ length: r.adults }, (_, a) => ({ type: "ADULT" as const, label: `Room ${i + 1} · Adult ${a + 1}${a === 0 ? " (lead guest)" : ""}` })),
+      ...Array.from({ length: r.children }, (_, c) => ({ type: "CHILD" as const, label: `Room ${i + 1} · Child ${c + 1}${r.childAges?.[c] !== undefined ? ` · age ${r.childAges[c]}` : ""}` })),
+    ]);
   }
   if (it.kind === "INSURANCE") {
     return it.search.ages.map((age, i) => ({ type: age < 12 ? ("CHILD" as const) : ("ADULT" as const), label: `Traveller ${i + 1} · age ${age}`, age }));
@@ -164,7 +168,7 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   // Someone who found this booking by its reference types passport and birth details again.
   const full = await maySeePassports(b);
   const saved = safeJson<Traveller[]>(b.travellers, []);
-  const travellersShown = full ? saved : saved.map((t) => ({ ...t, dob: undefined, passportNo: undefined, passportExpiry: undefined }));
+  const travellersShown = full ? saved : saved.map((t) => ({ ...t, dob: undefined, passportNo: undefined, passportExpiry: undefined, pan: undefined }));
 
   const returned = returnedPayment(b.payments);
 

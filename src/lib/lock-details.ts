@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { alertDesk } from "@/lib/alerts";
 import { db } from "@/lib/db";
-import { SECRET_FIELDS, currentMark } from "@/lib/traveller-crypto.mjs";
+import { BOOKING_SECRET_FIELDS, SECRET_FIELDS, currentMark } from "@/lib/traveller-crypto.mjs";
 
 const BATCH = 200;
 
@@ -17,7 +17,7 @@ export async function lockOldDetails() {
   let unreadable = 0;
 
   const bookings: Prisma.BookingWhereInput = {
-    OR: SECRET_FIELDS.map((f) => ({ AND: [{ travellers: { contains: `"${f}":"` } }, { NOT: { travellers: { contains: `"${f}":"${mark}` } } }] })),
+    OR: BOOKING_SECRET_FIELDS.map((f) => ({ AND: [{ travellers: { contains: `"${f}":"` } }, { NOT: { travellers: { contains: `"${f}":"${mark}` } } }] })),
   };
   for (let after = ""; ; ) {
     const rows = await db.booking.findMany({ where: { AND: [bookings, { id: { gt: after } }] }, select: { id: true }, orderBy: { id: "asc" }, take: BATCH });

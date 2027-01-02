@@ -2,7 +2,7 @@
 import { BadgeCheck, BedDouble, CalendarDays, Car, Check, CircleX, Clock, Coffee, Luggage, MapPin, Plane, ShieldCheck, Users, Route, RefreshCw } from "lucide-react";
 import type { Itinerary } from "@/lib/booking/types";
 import type { FlightSegment } from "@/lib/providers/types";
-import { CABIN_LABEL, isReturnSeg } from "@/lib/providers/types";
+import { CABIN_LABEL, searchLegs, tripWays } from "@/lib/providers/types";
 import { AirlineLogo, Stars } from "@/components/ui";
 import { Picture } from "@/components/art";
 import { CabArt, CAB_LABEL, TRIP_LABEL } from "@/components/cabs/cab-art";
@@ -23,16 +23,17 @@ export function ItinerarySummary({ it, className }: { it: Itinerary; className?:
 
 type FlightIt = Extract<Itinerary, { kind: "FLIGHT" }>;
 function FlightSummary({ it }: { it: FlightIt }) {
-  const onward = it.option.segments.filter((s) => !isReturnSeg(s));
-  const ret = it.option.segments.filter(isReturnSeg);
+  const ways = tripWays(it.option.segments);
+  const asked = searchLegs(it.search);
   const pax = it.search.pax;
   const total = pax.adults + pax.children + pax.infants;
   const f = it.fare;
   return (
     <>
-      <Journey label="Departure" segs={onward} />
-      {ret.length > 0 && <Journey label="Return" segs={ret} border />}
-      {[otherAirports(onward, it.search.from, it.search.to), otherAirports(ret, it.search.to, it.search.from)].filter(Boolean).map((t) => (
+      {ways.map((w, i) => (
+        <Journey key={i} label={it.search.legs ? `Flight ${i + 1}` : i ? "Return" : "Departure"} segs={w} border={i > 0} />
+      ))}
+      {ways.map((w, i) => asked[i] && otherAirports(w, asked[i].from, asked[i].to)).filter(Boolean).map((t) => (
         <p key={t} className="border-t border-amber-100 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 sm:px-5">{t}</p>
       ))}
       <div className="grid gap-px border-t border-ink-100 bg-ink-100 sm:grid-cols-3">

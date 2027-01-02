@@ -7,7 +7,7 @@ import { CABIN_LABEL, type Cabin } from "@/lib/providers/types";
 import { useAirports } from "@/components/search/use-airports";
 import { cn, fmtDate, fmtTime, minutesToDuration, terminalLabel } from "@/lib/format";
 import { FareFacts } from "./flight-card";
-import { stopsLabel, type VFlight, type VLeg } from "./model";
+import { stopsLabel, type VFlight, type VLeg, laterWays } from "./model";
 
 export function Sheet({ open, onClose, title, children, side = "right", footer }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode; side?: "right" | "left"; footer?: React.ReactNode }) {
   useEffect(() => {
@@ -52,13 +52,13 @@ export function FlightDetails({ f, cabin, onClose }: { f: VFlight | null; cabin:
       {f && (
         <div className="p-5">
           <LegDetails f={f} cabin={cabin} />
-          {f.back && (
-            <div className="mt-6 border-t border-ink-100 pt-6">
-              <LegDetails f={f.back} cabin={cabin} />
+          {laterWays(f).map((w, i) => (
+            <div key={i} className="mt-6 border-t border-ink-100 pt-6">
+              <LegDetails f={w} cabin={cabin} />
             </div>
-          )}
+          ))}
 
-          <h3 className="mt-6 text-sm font-bold text-ink-900">{f.back ? "Fares for both ways" : "Fares on this flight"}</h3>
+          <h3 className="mt-6 text-sm font-bold text-ink-900">{f.back ? "Fares for both ways" : f.more ? "Fares for the whole trip" : "Fares on this flight"}</h3>
           <ul className="mt-3 space-y-3">
             {f.fares.map((fare) => (
               <li key={fare.id} className="rounded-2xl border border-ink-100 p-4">

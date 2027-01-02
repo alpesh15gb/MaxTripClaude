@@ -1,7 +1,7 @@
 // What the flight e-ticket shows, worked out from a saved booking. Page: components/booking/flight-ticket.tsx.
 import { airportOf } from "@/lib/airports";
 import { terminalLabel, fmtDate } from "@/lib/format";
-import { isReturnSeg, type Cabin, type FlightSegment } from "@/lib/providers/types";
+import { isReturnSeg, tripWays, type Cabin, type FlightSegment } from "@/lib/providers/types";
 import type { Itinerary, SelectedAddon, Traveller } from "./types";
 
 type FlightItinerary = Extract<Itinerary, { kind: "FLIGHT" }>;
@@ -16,6 +16,13 @@ export function journeys(it: FlightItinerary): { out: FlightSegment[]; back: Fli
   // Not marked: the way back starts where the trip leaves the destination again.
   if (at < 0 && it.search.returnDate) at = segs.findIndex((s, i) => i > 0 && s.from === it.search.to);
   return at > 0 ? { out: segs.slice(0, at), back: segs.slice(at) } : { out: segs, back: [] };
+}
+
+/** Every flight of the trip in order: out and back, or each city pair of a multi-city trip. */
+export function flightWays(it: FlightItinerary): FlightSegment[][] {
+  if (it.search.legs) return tripWays(it.option.segments);
+  const { out, back } = journeys(it);
+  return back.length ? [out, back] : [out];
 }
 
 /** "Rajiv Gandhi Intl Airport", or "…Intl, Terminal 2" when the terminal is known. */

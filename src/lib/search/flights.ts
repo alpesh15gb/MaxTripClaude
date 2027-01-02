@@ -4,7 +4,7 @@ import { canSearchLive, takeLiveSearch, type Visitor } from "./limit";
 import { answeredAt, cached, peek, warm, type CachePolicy, type Cached } from "@/lib/search-cache";
 import { db } from "@/lib/db";
 import { addDays, parseDay, toDay } from "@/lib/format";
-import { flights, supplierMode, type FlightOption, type FlightSearch, type FlightSearchResult } from "@/lib/providers";
+import { flights, searchLegs, supplierMode, type FlightOption, type FlightSearch, type FlightSearchResult } from "@/lib/providers";
 import { enqueue } from "./background";
 import { useSearchStore } from "./store";
 import { recordFareDay } from "./fare-calendar";
@@ -14,7 +14,12 @@ useSearchStore();
 
 // "F3": answers saved under "F" were asked for without non-stop flights, and under "F2" listed some flights twice.
 export const flightKey = (q: FlightSearch) =>
-  ["F3", supplierMode(), q.from, q.to, q.date, q.returnDate ?? "", q.cabin, q.pax.adults, q.pax.children, q.pax.infants, q.directOnly ? 1 : 0].join("|");
+  ["F3", supplierMode(), q.from, q.to, q.date, q.returnDate ?? "", q.cabin, q.pax.adults, q.pax.children, q.pax.infants, q.directOnly ? 1 : 0, ...(q.legs ? [legsKey(q)] : [])].join("|");
+
+const legsKey = (q: FlightSearch) => searchLegs(q).map((l) => `${l.from}-${l.to}-${l.date}`).join(",");
+
+/** Every choice in an answer, whichever way it is listed. */
+const allOptions = (res: FlightSearchResult) => [...res.onward, ...res.return, ...(res.legs?.flat() ?? [])];
 
 /**
  * How long a search stays good, by how far away the flight is (the way Skyscanner and the big
@@ -55,11 +60,11 @@ export const fareKeyOf = (o: FlightOption, fareType: string, cabin: string) =>
   `${o.segments.map((s) => `${s.flightNo}@${s.depart}`).join(">")}#${fareType}#${cabin}`;
 
 /** Everything about a search that decides the price. */
-const priceQuery = (q: FlightSearch) => [q.from, q.to, q.date, q.returnDate ?? "", q.cabin, q.pax.adults, q.pax.children, q.pax.infants].join("|");
+const priceQuery = (q: FlightSearch) => [q.from, q.to, q.date, q.returnDate ?? "", q.cabin, q.pax.adults, q.pax.children, q.pax.infants, ...(q.legs ? [legsKey(q)] : [])].join("|");
 
 function remember(res: FlightSearchResult, q?: FlightSearch) {
   const query = q && priceQuery(q);
-  for (const o of [...res.onward, ...res.return]) {
+  for (const o of allOptions(res)) {
     for (const f of o.fares) {
       META.delete(f.id);
       META.set(f.id, { fareKey: fareKeyOf(o, f.fareType, f.cabin), net: f.total, query });
@@ -74,7 +79,7 @@ async function supplierSearch(q: FlightSearch) {
   remember(res, q);
   void recordFareDay(q, res);
   const ms = Date.now() - t0;
-  if (supplierMode() === "TRIPJACK") console.info(`[search] flights ${q.from}-${q.to} ${q.date}${q.returnDate ? "/" + q.returnDate : ""} ${ms}ms ${res.onward.length + res.return.length} options`);
+  if (supplierMode() === "TRIPJACK") console.info(`[search] flights ${q.from}-${q.to} ${q.date}${q.returnDate ? "/" + q.returnDate : ""} ${ms}ms ${allOptions(res).length} options`);
   return res;
 }
 
@@ -102,8 +107,8 @@ export const routeId = (q: Pick<FlightSearch, "from" | "to" | "cabin">) => `${q.
 
 /** Counts a shopper's search (one-way legs of it) for the popular-routes warm-up: once per visitor, route and day. Never throws. */
 export async function recordRouteDemand(q: FlightSearch, visitor: Visitor | null = null) {
-  const legs = [q, ...(q.returnDate ? [{ ...q, from: q.to, to: q.from }] : [])];
-  for (const l of legs) {
+  for (const leg of searchLegs(q)) {
+    const l = { from: leg.from, to: leg.to, cabin: q.cabin };
     const id = routeId(l);
     if (visitor && !visitor.keys.every(([k]) => allow(`demand:${k}:${id}`, k.startsWith("ip:") ? 20 : 1, 24 * 3600_000))) continue;
     await db.searchRoute
@@ -124,7 +129,7 @@ export async function popularRoutes(limit: number, sinceDays = 7) {
  */
 export function warmNeighbourDates(q: FlightSearch, visitor: Visitor | null = null) {
   const n = Math.min(3, Math.max(0, Number(process.env.SEARCH_NEIGHBOUR_DAYS ?? 2) || 0));
-  if (!n) return;
+  if (!n || q.legs) return;
   const today = toDay(new Date());
   for (let i = 1; i <= n; i++) {
     for (const d of [i, -i]) {
@@ -167,7 +172,7 @@ export async function rematchPriceIds(q: FlightSearch, priceIds: string[], visit
   if (wanted.some((k) => !k)) return null;
   const { value } = await searchFlights(q, { fresh: true, visitor });
   const byKey = new Map<string, string>();
-  for (const o of [...value.onward, ...value.return]) for (const f of o.fares) byKey.set(fareKeyOf(o, f.fareType, f.cabin), f.id);
+  for (const o of allOptions(value)) for (const f of o.fares) byKey.set(fareKeyOf(o, f.fareType, f.cabin), f.id);
   const ids = wanted.map((k) => byKey.get(k!));
   return ids.every(Boolean) && ids.join(",") !== priceIds.join(",") ? (ids as string[]) : null;
 }

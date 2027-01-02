@@ -1,0 +1,12 @@
+{
+  "contact": { "email": "", "phone": "" },
+  "pan": "",
+  "corporatePan": "",
+  "passport": { "number": "", "expiry": "", "issued": "", "nationality": "IN" },
+  "foreign": { "countryId": "", "passportNumber": "", "passportExpiry": "" },
+  "gst": { "number": "", "name": "", "email": "", "phone": "", "address": "" },
+  "daysAhead": 45,
+  "holdDaysAhead": 4,
+  "domesticCities": ["DEL", "BOM", "GOA"],
+  "intlCities": ["DXB", "SIN", "BKK"]
+}

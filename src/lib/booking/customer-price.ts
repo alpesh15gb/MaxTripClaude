@@ -31,6 +31,7 @@ export function customerPrice(b: Priced): CustomerPrice {
 export function checkoutItinerary(it: Itinerary): CheckoutItinerary {
   if (it.kind === "FLIGHT") return { kind: it.kind, refundable: it.fare.refundable, addons: it.addons, legs: Object.fromEntries(it.option.segments.map((s) => [s.id, `${s.from}–${s.to}`])), requires: it.requires, seatSelection: it.seatSelection };
   if (it.kind === "CAB") return { kind: it.kind, tripType: it.search.tripType, notes: it.notes };
+  if (it.kind === "HOTEL") return { kind: it.kind, requires: { pan: !!it.panRequired, passport: !!it.passportRequired } };
   return { kind: it.kind };
 }
 

@@ -5,9 +5,9 @@ import { LogoImage } from "@/components/logo";
 import { BRAND, altEmailFor } from "@/lib/brand";
 import { checkinUrl } from "@/lib/booking/checkin";
 import type { Itinerary, SelectedAddon, Traveller } from "@/lib/booking/types";
-import { airportLine, barcodeText, flightLabel, isInternational, journeys, legsByPnr, paxCount, reachBy, readPnrs, seatOn, shortBaggage, ticketDay, ticketFor, tidyBaggage } from "@/lib/booking/ticket";
+import { airportLine, barcodeText, flightLabel, flightWays, isInternational, legsByPnr, paxCount, reachBy, readPnrs, seatOn, shortBaggage, ticketDay, ticketFor, tidyBaggage } from "@/lib/booking/ticket";
 import { cn, fmtTime, minutesToDuration, terminalLabel } from "@/lib/format";
-import { CABIN_LABEL, type FlightSegment } from "@/lib/providers/types";
+import { CABIN_LABEL, tripRoute, type FlightSegment } from "@/lib/providers/types";
 
 const NAVY = "text-[#1c2942]";
 const ORANGE = "text-[#e8702a]";
@@ -75,11 +75,12 @@ export function FlightTicket({ bookingRef, pnr, ticketNumbers, it, travellers, a
   phone: string;
   email: string;
 }) {
-  const { out, back } = journeys(it);
-  const segs = [...out, ...back];
-  const start = out[0];
-  const end = out[out.length - 1];
-  const ways = [out, back].filter((w) => w.length);
+  const ways = flightWays(it);
+  const segs = ways.flat();
+  const multi = !!it.search.legs;
+  const round = !multi && ways.length > 1;
+  const start = ways[0][0];
+  const end = ways[0][ways[0].length - 1];
   const airlines = [...new Set(segs.map((s) => s.airlineName))];
   const tickets = (ticketNumbers ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const pnrs = readPnrs(pnr);
@@ -90,7 +91,7 @@ export function FlightTicket({ bookingRef, pnr, ticketNumbers, it, travellers, a
   const phones = phone === BRAND.phone ? [phone, BRAND.altPhone] : [phone];
   const altEmail = altEmailFor(email);
   const web = [...new Set(segs.map((s) => checkinUrl(s.airline)).filter((u) => u !== null))];
-  const Arrow = back.length ? ArrowLeftRight : ArrowRight;
+  const Arrow = round ? ArrowLeftRight : ArrowRight;
 
   const rows = travellers.map((t, i) => {
     const seats = segs.map((s) => seatOn(addons, i, s.id));
@@ -144,10 +145,16 @@ export function FlightTicket({ bookingRef, pnr, ticketNumbers, it, travellers, a
           <Check className="h-3 w-3" strokeWidth={4} /> E-ticket · Confirmed
         </p>
         <h1 className="mt-3.5 flex flex-wrap items-center gap-x-2 text-[24px] font-extrabold leading-tight tracking-tight sm:text-[28px]">
-          {start.fromCity} <Arrow className="h-6 w-6" strokeWidth={3} aria-label={back.length ? "and back" : "to"} /> {end.toCity}
+          {multi ? (
+            tripRoute(ways.map((w) => ({ from: w[0].fromCity, to: w[w.length - 1].toCity })))
+          ) : (
+            <>
+              {start.fromCity} <Arrow className="h-6 w-6" strokeWidth={3} aria-label={round ? "and back" : "to"} /> {end.toCity}
+            </>
+          )}
         </h1>
         <p className="mt-1 text-[12.5px] text-white/80">
-          {back.length ? "Round trip" : "One way"} · {airlines.join(", ")} · {ways.map((w) => ticketDay(w[0].depart)).join(" – ")}
+          {multi ? "Multi-city" : round ? "Round trip" : "One way"} · {airlines.join(", ")} · {ways.map((w) => ticketDay(w[0].depart)).join(" – ")}
         </p>
       </header>
 
@@ -155,7 +162,7 @@ export function FlightTicket({ bookingRef, pnr, ticketNumbers, it, travellers, a
         <section className="relative -mt-12 rounded-2xl border border-[#e6eaf1] bg-white" style={{ boxShadow: "0 10px 28px rgb(28 41 66 / 0.13)" }}>
           {ways.map((w, wi) => (
             <div key={wi} className={cn(wi > 0 && "border-t border-dashed border-[#d5dbe6]")}>
-              {back.length > 0 && <p className={cn("px-5 pt-5 sm:px-7", LABEL)}>{wi ? "Return" : "Onward"}</p>}
+              {ways.length > 1 && <p className={cn("px-5 pt-5 sm:px-7", LABEL)}>{multi ? `Flight ${wi + 1}` : wi ? "Return" : "Onward"}</p>}
               {w.map((seg, i) => (
                 <div key={seg.id}>
                   {i > 0 && (
@@ -224,7 +231,7 @@ export function FlightTicket({ bookingRef, pnr, ticketNumbers, it, travellers, a
               const by = reachBy(w);
               return (
                 <li key={i} className="font-bold">
-                  Your {back.length ? (i ? "return flight" : "onward flight") : "flight"} is on {ticketDay(w[0].depart, false)} at {fmtTime(w[0].depart)}.
+                  Your {multi ? `flight ${i + 1}` : round ? (i ? "return flight" : "onward flight") : "flight"} is on {ticketDay(w[0].depart, false)} at {fmtTime(w[0].depart)}.
                   {by && <> Please reach {w[0].fromCity} airport by {fmtTime(by)}{by.slice(0, 10) !== w[0].depart.slice(0, 10) ? ` on ${ticketDay(by, false)}` : ""}.</>}
                 </li>
               );

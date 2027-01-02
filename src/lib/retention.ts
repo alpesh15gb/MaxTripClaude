@@ -10,14 +10,14 @@ const DAY = 86400_000;
 const UNPAID = ["DRAFT", "PAYMENT_FAILED", "PENDING_PAYMENT", "FAILED", "REJECTED"];
 const BATCH = 200;
 
-/** Removes passport details and birth dates from bookings whose trip ended (or that were never paid for) this many days ago. */
+/** Removes passport details, PANs and birth dates from bookings whose trip ended (or that were never paid for) this many days ago. */
 export async function clearTravellerIds(days: number, now = Date.now()) {
   const old = new Date(now - days * DAY);
   const rows = await db.booking.findMany({
     where: {
       status: { not: "CANCELLING" },
       AND: [
-        { OR: [{ travellers: { contains: '"passportNo"' } }, { travellers: { contains: '"passportExpiry"' } }, { travellers: { contains: '"dob"' } }] },
+        { OR: [{ travellers: { contains: '"passportNo"' } }, { travellers: { contains: '"passportExpiry"' } }, { travellers: { contains: '"dob"' } }, { travellers: { contains: '"pan"' } }] },
         { OR: [{ endDate: { lt: old } }, { endDate: null, travelDate: { lt: old } }, { status: { in: UNPAID }, updatedAt: { lt: old } }] },
       ],
     },
@@ -35,7 +35,7 @@ export async function clearTravellerIds(days: number, now = Date.now()) {
       continue; // not a list, or encrypted with a key this server doesn't have
     }
     if (!Array.isArray(list)) continue;
-    const travellers = JSON.stringify(list.map((t) => ({ ...t, passportNo: undefined, passportExpiry: undefined, dob: undefined })));
+    const travellers = JSON.stringify(list.map((t) => ({ ...t, passportNo: undefined, passportExpiry: undefined, dob: undefined, pan: undefined })));
     // Only if nobody changed the booking meanwhile, and without making it look recently changed.
     cleared += (await db.booking.updateMany({ where: { id: b.id, updatedAt: b.updatedAt }, data: { travellers, updatedAt: b.updatedAt } })).count;
   }

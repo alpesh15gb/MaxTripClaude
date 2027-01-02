@@ -6,7 +6,7 @@ import { amountOnly, tidyCoverText, withoutCruise } from "@/lib/insurance-text";
 // insurance page, using the flight's dates and destination. It is never preselected.
 import { cached } from "@/lib/search-cache";
 import { activeRules, markupFor, pickRule } from "@/lib/pricing";
-import { insurance, isReturnSeg, SupplierError } from "@/lib/providers";
+import { insurance, isReturnSeg, searchLegs, SupplierError } from "@/lib/providers";
 import { OFFER } from "@/lib/site/offer";
 import { airportOf } from "@/lib/airports";
 import type { InsurancePlan, InsuranceSearch } from "@/lib/providers/types";
@@ -67,7 +67,7 @@ const COUNTRY_NAME = (code: string) => {
 export function coverSearchFor(it: FlightIt, ages: number[]): InsuranceSearch | null {
   const segs = it.option.segments;
   const countryOf = (code: string) => segs.find((s) => s.to === code)?.toCountry ?? segs.find((s) => s.from === code)?.fromCountry;
-  const ends = [it.search.to, it.search.from].map((code) => ({ code, country: countryOf(code) }));
+  const ends = searchLegs(it.search).flatMap((l) => [l.to, l.from]).map((code) => ({ code, country: countryOf(code) }));
   const stops = segs.flatMap((s) => [
     { code: s.to, country: s.toCountry },
     { code: s.from, country: s.fromCountry },

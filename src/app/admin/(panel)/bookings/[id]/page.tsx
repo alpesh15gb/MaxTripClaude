@@ -1,4 +1,4 @@
-import { duplicateOf } from "@/lib/providers/types";
+import { duplicateOf, tripRoute } from "@/lib/providers/types";
 import { dueRefunds, unclearRefunds } from "@/lib/booking/refunds";
 import { requireAdmin } from "@/lib/auth";
 import { coverStatus } from "@/components/booking/price-breakdown";
@@ -35,9 +35,9 @@ import { marginOf, PRODUCT_SINGULAR, REFUND_MARK, signed, STAGE_LABEL } from "@/
 import { Badge, buttonClass } from "@/components/ui";
 import { ConfirmAction } from "@/components/admin/client";
 import { Dl, PageHeader, Panel, ProductIcon, StageDots, StatusBadge } from "@/components/admin/ui";
-import { cancelBookingAction, closeChangeRequestAction, markIssuedAction, markRefundDoneAction, quoteCancellationAction, recheckSupplierAction, refundAndCloseAction, resendConfirmationAction, sendRefundAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
+import { cancelBookingAction, closeChangeRequestAction, holdHotelAction, markIssuedAction, markRefundDoneAction, quoteCancellationAction, recheckSupplierAction, refundAndCloseAction, releaseHotelHoldAction, resendConfirmationAction, sendRefundAction, retrySupplierAction } from "@/lib/admin/actions/bookings";
 import { cancellationOf } from "@/lib/booking/cancellation";
-import { paidPending } from "@/lib/booking/service";
+import { holdProblem, paidPending } from "@/lib/booking/service";
 import { adminHref } from "@/lib/admin/path";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -90,6 +90,8 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
   const refundOpen = b.payments.some((p) => p.refundError && p.status === "SUCCESS") || !!cancellationOf(b)?.refundFailed;
   const refundVerified = !!b.refundVerifiedAt || (!refundOpen && cancellationOf(b)?.by !== "CUSTOMER" && (b.failureReason ?? "").includes(REFUND_MARK));
   const awaitingSupplier = paidPending(b);
+  const canHold = it?.kind === "HOTEL" && !holdProblem(b, it);
+  const held = it?.kind === "HOTEL" && it.held && !it.held.released ? it.held : null;
   // Money that arrived but didn't fit the booking and hasn't gone back yet.
   const heldMismatch = b.payments.some((p) => p.status === "CAPTURED_MISMATCH");
   const canCancel = !["CANCELLED", "REJECTED", "FAILED", "CANCELLING"].includes(b.status) && !awaitingSupplier;
@@ -157,6 +159,28 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 confirmLabel="Send email"
               >
                 <Mail className="h-4 w-4" /> Resend confirmation
+              </ConfirmAction>
+            )}
+            {canHold && (
+              <ConfirmAction
+                action={holdHotelAction}
+                fields={{ id: b.id }}
+                title="Hold this room with the supplier?"
+                body="TripJack keeps the room in these guests' names without payment until its deadline, then cancels it. The guest names can't be changed afterwards. Take payment before the deadline."
+                confirmLabel="Hold room"
+              >
+                <Clock className="h-4 w-4" /> Hold room
+              </ConfirmAction>
+            )}
+            {held && !heldPayment && (
+              <ConfirmAction
+                action={releaseHotelHoldAction}
+                fields={{ id: b.id }}
+                title="Release the held room?"
+                body={`TripJack is holding this room until ${fmtDateTime(new Date(held.until))}. Releasing it cancels the reservation, and the customer has to search again.`}
+                confirmLabel="Release room"
+              >
+                <Ban className="h-4 w-4" /> Release hold
               </ConfirmAction>
             )}
             {awaitingSupplier && b.product !== "INSURANCE" && (
@@ -355,6 +379,11 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
               : `supplier kept ${money(cancelRec.quote.supplierCharges)}, customer refunded ${money(cancelRec.refunded ?? 0)}${cancelRec.refundFailed ? `, ${money(cancelRec.refundFailed)} still to refund` : ""}.`}
         </div>
       )}
+      {held && (
+        <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          {heldPayment ? "This room was held before payment." : Date.parse(held.until) > Date.now() ? `Room held by the supplier until ${fmtDateTime(new Date(held.until))}. Take payment before then.` : "The hold on this room has run out. The customer has to search again."}
+        </div>
+      )}
       {b.failureReason && b.status !== "CONFIRMED" && (
         <div className={cn("mb-5 rounded-2xl border px-4 py-3 text-sm", b.status === "CANCELLED" ? "border-ink-200 bg-white text-ink-700" : "border-rose-200 bg-rose-50 text-rose-900")}>
           <span className="font-semibold">{b.status === "CANCELLED" ? "Cancellation note: " : "What went wrong: "}</span>
@@ -416,7 +445,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                         </td>
                         <td className="py-2.5 pr-4 text-ink-600">{String(t.type ?? "").charAt(0) + String(t.type ?? "").slice(1).toLowerCase()}</td>
                         <td className="py-2.5 pr-4 text-ink-600">{t.dob ? fmtDate(t.dob, { day: "numeric", month: "short", year: "numeric" }) : "—"}</td>
-                        <td className="py-2.5 pr-4 font-mono text-xs text-ink-600">{t.passportNo ? `••••${String(t.passportNo).slice(-4)}` : "—"}</td>
+                        <td className="py-2.5 pr-4 font-mono text-xs text-ink-600">{t.passportNo ? `••••${String(t.passportNo).slice(-4)}` : t.pan ? `PAN ••••${String(t.pan).slice(-4)}` : "—"}</td>
                         <td className="py-2.5 text-xs text-ink-600">{mine.length ? mine.map((a) => a.label).join(", ") : "—"}</td>
                       </tr>
                     );
@@ -718,7 +747,7 @@ function ItineraryView({ it }: { it: Itinerary }) {
               ["Passengers", `${pax.adults} adult${pax.adults > 1 ? "s" : ""}${pax.children ? `, ${pax.children} child` : ""}${pax.infants ? `, ${pax.infants} infant` : ""}`],
               ["Baggage", `${it.fare.cabinBaggage} cabin · ${it.fare.checkinBaggage} check-in`],
               ["Refundable", it.fare.refundable ? `Yes${it.fare.cancelFee ? ` · fee ${money(it.fare.cancelFee)}` : ""}` : "No"],
-              ["Trip", it.search.returnDate ? `Round trip · returns ${fmtDate(it.search.returnDate)}` : "One way"],
+              ["Trip", it.search.legs ? `Multi-city · ${tripRoute(it.search.legs)}` : it.search.returnDate ? `Round trip · returns ${fmtDate(it.search.returnDate)}` : "One way"],
               ["Price change", it.priceChanged ? `${money(it.priceChanged.from)} → ${money(it.priceChanged.to)}` : "None"],
             ]}
           />

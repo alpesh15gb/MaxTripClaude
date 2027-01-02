@@ -2,7 +2,7 @@
 import { BadgeCheck, Briefcase, ChevronDown, Clock3, Luggage, Plane, RefreshCw, Utensils, XCircle } from "lucide-react";
 import { AirlineLogo, Spinner } from "@/components/ui";
 import { cn, fmtDate, fmtTime, minutesToDuration, money } from "@/lib/format";
-import { stopsLabel, type VFare, type VFlight, type VLeg } from "./model";
+import { stopsLabel, type VFare, type VFlight, type VLeg, laterWays } from "./model";
 
 export function paxNote(pax: number) {
   return pax > 1 ? `for ${pax} travellers` : "per traveller";
@@ -74,7 +74,7 @@ function airportTag(f: VLeg, expect: { from: string; to: string }) {
 }
 
 function flightNos(f: VFlight) {
-  return [...f.segments, ...(f.back?.segments ?? [])].map((s) => s.flightNo).join(" · ");
+  return [f, ...laterWays(f)].flatMap((w) => w.segments).map((s) => s.flightNo).join(" · ");
 }
 
 export function FlightCard({
@@ -86,6 +86,7 @@ export function FlightCard({
   renderFares,
   badge,
   expect,
+  expectLater,
 }: {
   f: VFlight;
   pax: number;
@@ -96,9 +97,12 @@ export function FlightCard({
   badge?: string | null;
   /** The airports the traveller searched, to flag a flight from or to a nearby airport. */
   expect?: { from: string; to: string };
+  /** Multi-city: the airports of the flights after the first. */
+  expectLater?: { from: string; to: string }[];
 }) {
-  const airportNote = otherAirportNote(f, expect) ?? (f.back && expect ? otherAirportNote(f.back, { from: expect.to, to: expect.from }) : null);
-  const note = f.back ? `round trip ${paxNote(pax)}` : paxNote(pax);
+  const wanted = expectLater ?? (expect ? [{ from: expect.to, to: expect.from }] : []);
+  const airportNote = otherAirportNote(f, expect) ?? laterWays(f).map((w, i) => otherAirportNote(w, wanted[i])).find(Boolean) ?? null;
+  const note = f.back ? `round trip ${paxNote(pax)}` : f.more ? `${f.more.length + 1} flights ${paxNote(pax)}` : paxNote(pax);
   const refundable = f.fares.some((x) => x.refundable);
   const seats = f.fares[0]?.seatsLeft;
   const meal = f.fares[0]?.mealIncluded;
@@ -120,10 +124,11 @@ export function FlightCard({
             <p className="text-[11px] text-ink-500">{note}</p>
           </div>
         </div>
-        {f.back ? (
+        {f.back || f.more ? (
           <div className="min-w-0 space-y-4">
-            <Way label="Departure" leg={f} />
-            <Way label="Return" leg={f.back} />
+            {[f, ...laterWays(f)].map((w, i) => (
+              <Way key={i} label={f.more ? `Flight ${i + 1}` : i ? "Return" : "Departure"} leg={w} />
+            ))}
           </div>
         ) : (
           <Times f={f} />

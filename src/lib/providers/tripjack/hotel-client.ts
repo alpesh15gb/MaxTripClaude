@@ -6,6 +6,7 @@
 // TRIPJACK_HOTEL_BOOKER_URL for production.
 import { SupplierError } from "../types";
 import { tripjackKey } from "./account";
+import { record } from "./record";
 
 export type HotelHost = "hms" | "booker";
 
@@ -35,10 +36,11 @@ export async function tjh<T = Record<string, unknown>>(host: HotelHost, path: st
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 45000);
   let status = 0;
   try {
+    const request = body === undefined ? undefined : JSON.stringify(body);
     const res = await fetch(hotelHost(host) + path, {
       method,
       headers: { apikey: key, "Content-Type": "application/json", Accept: "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: request,
       signal: ctrl.signal,
       cache: "no-store",
       redirect: "error",
@@ -46,6 +48,7 @@ export async function tjh<T = Record<string, unknown>>(host: HotelHost, path: st
     status = res.status;
     const max = opts.maxBytes ?? 16 * 1024 * 1024;
     const text = await res.text();
+    record({ method, path, request, status: res.status, response: text });
     if (text.length > max) throw new SupplierError("The hotel service sent more data than expected", "TOO_LARGE");
     let json: Record<string, unknown> & {
       status?: { success?: boolean; httpStatus?: number };

@@ -1,7 +1,7 @@
 "use server";
 import type { Booking, Payment } from "@prisma/client";
 import { db } from "@/lib/db";
-import { fulfill, fullyPaid, markIssued, recheckSupplier, refundAndClose, renewForRetry } from "@/lib/booking/service";
+import { fulfill, fullyPaid, holdHotel, markIssued, recheckSupplier, refundAndClose, releaseHotelHold, renewForRetry } from "@/lib/booking/service";
 import { cancelBooking, cancellationOf, quoteCancellation } from "@/lib/booking/cancellation";
 import { takePromo } from "@/lib/booking/promos";
 import { dueRefunds, refundMoney, sendDueRefund, unclearRefunds } from "@/lib/booking/refunds";
@@ -273,6 +273,30 @@ export async function closeChangeRequestAction(_p: R, fd: FormData): Promise<R> 
     ]);
     refreshAdmin(`/admin/bookings/${cr.bookingId}`, "/admin");
     return { ok: true, message: `${status === "DONE" ? "Marked as done" : "Declined"}${told ? " and the customer was emailed." : ". We couldn't email the customer, so please let them know."}` };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}
+
+export async function holdHotelAction(_p: R, fd: FormData): Promise<R> {
+  try {
+    await assertAdmin();
+    const id = String(fd.get("id"));
+    const held = await holdHotel(id);
+    refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings");
+    return { ok: true, message: `The room is held until ${fmtDateTime(new Date(held.until))}. Take payment before then.` };
+  } catch (e) {
+    return { ok: false, message: errMsg(e) };
+  }
+}
+
+export async function releaseHotelHoldAction(_p: R, fd: FormData): Promise<R> {
+  try {
+    await assertAdmin();
+    const id = String(fd.get("id"));
+    await releaseHotelHold(id);
+    refreshAdmin(`/admin/bookings/${id}`, "/admin/bookings");
+    return { ok: true, message: "The held room has been released." };
   } catch (e) {
     return { ok: false, message: errMsg(e) };
   }

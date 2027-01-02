@@ -160,7 +160,11 @@ export const mockHotels: HotelProvider = {
         ? `Free cancellation until 24 hours before check-in. After that, the first night is charged.`
         : "Non-refundable. No refund on cancellation or no-show.",
       penalties: mockPenalties(room.refundable, q.checkIn, room.perNight, room.total),
+      ...(room.refundable && freeUntil(q.checkIn) > Date.now() ? { holdAllowed: true, holdUntil: new Date(freeUntil(q.checkIn)).toISOString() } : {}),
     };
+  },
+  async hold(req): Promise<BookResult> {
+    return { ok: true, supplierRef: req.supplierRef, status: "PENDING", confirmationNo: req.supplierRef, message: "Room on hold" };
   },
   async book(req): Promise<BookResult> {
     const r = rng(req.supplierRef);
@@ -179,10 +183,12 @@ export const mockHotels: HotelProvider = {
   },
 };
 
+const freeUntil = (checkIn: string) => Date.parse(`${checkIn}T14:00:00+05:30`) - 24 * 3600_000;
+
 /** Sandbox rules: free until 24 hours before check-in (14:00 IST), then the first night; non-refundable keeps all. */
 function mockPenalties(refundable: boolean, checkIn: string, perNight: number, total: number): HotelPenalty[] {
   if (!refundable) return [{ amount: total }];
-  const cutoff = Date.parse(`${checkIn}T14:00:00+05:30`) - 24 * 3600_000;
+  const cutoff = freeUntil(checkIn);
   return [
     { to: cutoff, amount: 0 },
     { from: cutoff, amount: perNight },

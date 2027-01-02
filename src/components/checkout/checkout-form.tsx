@@ -105,9 +105,12 @@ export function CheckoutForm(props: {
   const [coverId, setCoverId] = useState<string | null | undefined>(cover?.selected ?? undefined);
   const coverPick = cover?.offers.find((o) => o.id === coverId) ?? null;
   // International insurance policies are issued against each traveller's passport and date of birth.
-  const needDob = (t: { type: Traveller["type"] }) => isInsurance || !!coverPick || (isFlight && (t.type !== "ADULT" || it.requires.dob));
+  // Some hotels ask for every guest's passport, or each adult's PAN.
+  const hotelPassport = it.kind === "HOTEL" && it.requires.passport;
+  const needDob = (t: { type: Traveller["type"] }) => isInsurance || !!coverPick || hotelPassport || (isFlight && (t.type !== "ADULT" || it.requires.dob));
   const needPassport = (t: { type: Traveller["type"] }) =>
-    isInsurance || (isFlight && t.type !== "INFANT" && (it.requires.passport || (!!coverPick && !!cover?.international)));
+    isInsurance || hotelPassport || (isFlight && t.type !== "INFANT" && (it.requires.passport || (!!coverPick && !!cover?.international)));
+  const needPan = (t: { type: Traveller["type"] }) => it.kind === "HOTEL" && it.requires.pan && t.type === "ADULT";
   const [cabNotes, setCabNotes] = useState(() => (it.kind === "CAB" ? { flightNo: it.notes?.flightNo ?? "", request: it.notes?.request ?? "" } : { flightNo: "", request: "" }));
 
   const [travellers, setTravellers] = useState<Traveller[]>(() =>
@@ -122,6 +125,7 @@ export function CheckoutForm(props: {
         passportNo: prev?.passportNo ?? "",
         passportExpiry: prev?.passportExpiry ?? "",
         nationality: prev?.nationality ?? "IN",
+        pan: prev?.pan ?? "",
       };
     }),
   );
@@ -186,6 +190,7 @@ export function CheckoutForm(props: {
       passportNo: needPassport(t) ? t.passportNo?.trim().toUpperCase() || undefined : undefined,
       passportExpiry: needPassport(t) ? t.passportExpiry || undefined : undefined,
       nationality: needPassport(t) ? t.nationality : undefined,
+      pan: needPan(t) ? t.pan?.trim().toUpperCase() || undefined : undefined,
     })),
     contact: { name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone.replace(/\D/g, "") },
     addons: selectedAddons,
@@ -209,6 +214,9 @@ export function CheckoutForm(props: {
           const age = yearsBetween(t.dob, travelDate);
           if (new Date(t.dob) > new Date()) e[`t${i}.dob`] = "Date of birth can't be in the future";
           else if (isInsurance) return; // priced again for the real ages when the details are saved
+          else if (it.kind === "HOTEL") {
+            // a hotel's children can be any age under 18
+          }
           else if (s.type === "INFANT" && age >= 2) e[`t${i}.dob`] = "Infants must be under 2 on the travel date";
           else if (s.type === "CHILD" && (age < 2 || age > 11)) e[`t${i}.dob`] = "Children must be 2–11 years on the travel date";
           else if (s.type === "ADULT" && age < 12) e[`t${i}.dob`] = "Adults must be 12 or older";
@@ -221,6 +229,11 @@ export function CheckoutForm(props: {
         else if (t.passportExpiry <= travelDate) e[`t${i}.passportExpiry`] = "Passport must be valid beyond your travel date";
       }
     });
+    if (it.kind === "HOTEL") {
+      travellers.forEach((t, i) => {
+        if (needPan(slots[i]) && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(t.pan?.trim().toUpperCase() ?? "")) e[`t${i}.pan`] = "Enter the PAN, such as ABCDE1234F";
+      });
+    }
     if (cabNotes.flightNo.trim() && !/^[A-Za-z0-9]{2}\s?-?\d{1,5}[A-Za-z]?$/.test(cabNotes.flightNo.trim())) e["cab.flightNo"] = "Enter a flight number like 6E 2134";
     if (!contact.name.trim()) e["contact.name"] = "Enter a contact name";
     if (!isEmailAddress(contact.email.trim())) e["contact.email"] = "Enter a valid email address";
@@ -450,6 +463,13 @@ export function CheckoutForm(props: {
                           </Field>
                         </>
                       )}
+                    </div>
+                  )}
+                  {needPan(s) && (
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <Field label="PAN" error={errors[`t${i}.pan`]}>
+                        <Input data-err={`t${i}.pan`} value={t.pan ?? ""} onChange={(e) => setT(i, { pan: e.target.value.toUpperCase() })} maxLength={10} autoComplete="off" aria-invalid={!!errors[`t${i}.pan`]} placeholder="e.g. ABCDE1234F" />
+                      </Field>
                     </div>
                   )}
                   {it.kind === "FLIGHT" && s.type !== "INFANT" && (it.addons.baggage.length > 0 || it.addons.meals.length > 0) && (

@@ -80,7 +80,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
   const checkin = b.status === "CONFIRMED" && firstSeg && checkinOpen(firstSeg.depart) ? checkinUrl(firstSeg.airline) : null;
   const selfServe = b.status === "CONFIRMED" && b.product !== "INSURANCE";
   const openChange = selfServe ? await db.changeRequest.findFirst({ where: { bookingId: b.id, status: "OPEN" }, orderBy: { createdAt: "desc" } }) : null;
-  const twoDates = it.kind === "HOTEL" || (it.kind === "FLIGHT" && !!it.search.returnDate);
+  const twoDates = it.kind === "HOTEL" || (it.kind === "FLIGHT" && !!(it.search.returnDate || it.search.legs));
 
   return (
     <div className="min-h-dvh bg-ink-50 pb-16">

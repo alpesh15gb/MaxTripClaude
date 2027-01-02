@@ -25,11 +25,13 @@ const traveller = z.object({
   passportNo: opt(20).transform((s) => s?.toUpperCase()),
   passportExpiry: day,
   nationality: opt(40),
+  pan: opt(10).transform((s) => s?.toUpperCase()),
   employeeId: opt(40),
 });
 
 const schema = z.object({
-  travellers: z.array(traveller).min(1).max(18),
+  // A hotel booking names every guest: up to 5 rooms of 4 adults and 3 children.
+  travellers: z.array(traveller).min(1).max(45),
   contact: z.object({ name: text(100), email: text(120), phone: text(25) }),
   addons: z
     .array(z.object({ traveller: z.number().int().min(0).max(17), type: z.enum(["baggage", "meal", "seat"]), code: text(60), label: text(200).catch(""), amount: amount.catch(0), segmentId: opt(60) }))

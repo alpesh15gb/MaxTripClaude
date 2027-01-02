@@ -8,6 +8,7 @@ import type {
   BookResult,
   Cabin,
   FareOption,
+  FlightLegQuery,
   FlightOption,
   FlightProvider,
   FlightReview,
@@ -16,7 +17,7 @@ import type {
   Seat,
   SegmentSeatMap,
 } from "../types";
-import { duplicateOf, isUncertain, SupplierError } from "../types";
+import { duplicateOf, isUncertain, MAX_FLIGHT_LEGS, searchLegs, SupplierError, tripWays } from "../types";
 import { parseFareRules } from "./fare-rules";
 
 const CABIN_RANK: Record<Cabin, number> = { ECONOMY: 0, PREMIUM_ECONOMY: 1, BUSINESS: 2, FIRST: 3 };
@@ -46,6 +47,9 @@ interface TjFareDetail {
 interface TjPrice {
   id: string;
   fareIdentifier: string;
+  /** Special Return: this fare's code and the codes it pairs with. */
+  sri?: string;
+  msri?: string[];
   fd: { ADULT?: TjFareDetail; CHILD?: TjFareDetail; INFANT?: TjFareDetail };
 }
 interface TjTrip {
@@ -153,6 +157,7 @@ function mapFare(p: TjPrice, q: FlightSearch): FareOption {
   const { total, base } = paxTotal(p, q);
   return {
     id: p.id,
+    ...(p.fareIdentifier === "SPECIAL_RETURN" && p.sri ? { returnPair: { sri: p.sri, msri: p.msri ?? [] } } : {}),
     fareType: FARE_LABEL[p.fareIdentifier] || p.fareIdentifier?.replace(/_/g, " ") || "Fare",
     cabin: (a?.cc as Cabin) || q.cabin,
     total,
@@ -174,24 +179,48 @@ function returnStart(sI: TjSeg[], q: FlightSearch) {
   return sI.findIndex((s, i) => i > 0 && s.da.code === q.to && sI[i - 1].aa.code === q.to && s.dt.slice(0, 10) === q.returnDate);
 }
 
-function mapTrip(t: TjTrip, q: FlightSearch, idx: number, dir: string): FlightOption {
-  const back = returnStart(t.sI, q);
+/**
+ * Which flight of a multi-city trip each segment belongs to: the next one starts where the one before
+ * reaches its city and this leaves the next city pair's airport on its date.
+ */
+function legNumbers(sI: TjSeg[], legs: FlightLegQuery[]) {
+  let at = 0;
+  return sI.map((s, i) => {
+    const next = legs[at + 1];
+    if (i > 0 && next && sI[i - 1].aa.code === legs[at].to && s.da.code === next.from && s.dt.slice(0, 10) === next.date) at++;
+    return at;
+  });
+}
+
+function mapTrip(t: TjTrip, q: FlightSearch, idx: number, dir: string, leg?: number): FlightOption {
+  const back = q.legs ? -1 : returnStart(t.sI, q);
+  // `leg` is set for one flight of a multi-city trip listed on its own; a fare for the whole trip is split here.
+  const legOf = leg !== undefined ? t.sI.map(() => leg) : q.legs ? legNumbers(t.sI, q.legs) : null;
   const segments = t.sI.map((s, i): FlightSegment => {
     const seg = mapSeg(s);
+    // The stay at a destination is not a layover.
+    if (legOf) return { ...seg, leg: legOf[i], layoverMin: legOf[i + 1] !== legOf[i] ? undefined : seg.layoverMin };
     if (back < 0) return seg;
-    // The stay at the destination is not a layover.
     return { ...seg, layoverMin: i === back - 1 ? undefined : seg.layoverMin, back: i >= back || undefined };
   });
   const stopsIn = (list: FlightSegment[]) => Math.max(0, list.length - 1) + list.reduce((a, s) => a + (s.techStops ?? 0), 0);
   return {
     id: `${dir}${idx}`,
     segments,
-    stops: back < 0 ? stopsIn(segments) : Math.max(stopsIn(segments.slice(0, back)), stopsIn(segments.slice(back))),
+    stops: Math.max(0, ...tripWays(segments).map(stopsIn)),
     durationMin: segments.reduce((a, s) => a + s.durationMin + (s.layoverMin ?? 0), 0),
     isLcc: !!t.sI[0]?.fD.aI.isLcc,
     fares: (t.totalPriceList ?? []).map((p) => mapFare(p, q)).filter((f) => f.total > 0).sort((x, y) => x.total - y.total),
   };
 }
+
+/** The separately priced flights of a multi-city trip as one itinerary. */
+const joinFlights = (parts: FlightOption[]): FlightOption => ({
+  ...parts[0],
+  segments: parts.flatMap((p) => p.segments),
+  stops: Math.max(...parts.map((p) => p.stops)),
+  durationMin: parts.reduce((a, p) => a + p.durationMin, 0),
+});
 
 /**
  * TripJack lists one flight several times when more than one source sells it. Shoppers see it once, with
@@ -231,9 +260,10 @@ export function tidyBaggage(v: string | undefined) {
 export const tripjackFlights: FlightProvider = {
   name: "TRIPJACK",
   async search(q) {
-    const routeInfos = [{ fromCityOrAirport: { code: q.from }, toCityOrAirport: { code: q.to }, travelDate: q.date }];
-    if (q.returnDate) routeInfos.push({ fromCityOrAirport: { code: q.to }, toCityOrAirport: { code: q.from }, travelDate: q.returnDate });
-    const res = await tj<{ searchResult: { tripInfos: { ONWARD?: TjTrip[]; RETURN?: TjTrip[]; COMBO?: TjTrip[] } } }>("/fms/v1/air-search-all", {
+    const routeInfos = searchLegs(q).map((l) => ({ fromCityOrAirport: { code: l.from }, toCityOrAirport: { code: l.to }, travelDate: l.date }));
+    // Domestic multi-city answers with one list per flight, under "0", "1", and so on.
+    type TripLists = { ONWARD?: TjTrip[]; RETURN?: TjTrip[]; COMBO?: TjTrip[] } & Record<string, TjTrip[] | undefined>;
+    const res = await tj<{ searchResult: { tripInfos: TripLists } }>("/fms/v1/air-search-all", {
       searchQuery: {
         cabinClass: q.cabin,
         paxInfo: { ADULT: String(q.pax.adults), CHILD: String(q.pax.children), INFANT: String(q.pax.infants) },
@@ -248,12 +278,25 @@ export const tripjackFlights: FlightProvider = {
     // TripJack also counts a flight that lands on the way as direct, so those are dropped here.
     // One flight without a usable fare must not break the search for all the others.
     const wanted = (o: FlightOption) => o.fares.length > 0 && (!q.directOnly || o.stops === 0);
+    const cheapestFirst = (list: FlightOption[]) => mergeSameFlights(list).sort((a, b) => a.fares[0].total - b.fares[0].total);
+    if (q.legs) {
+      const legs = q.legs.map((l, i) => {
+        const one: FlightSearch = { ...q, ...l, legs: undefined };
+        return cheapestFirst((ti[String(i)] ?? []).map((t, n) => mapTrip(t, one, n, `L${i}-`, i)).filter(wanted));
+      });
+      // One list per flight, or (international) fares that cover the whole trip.
+      const separate = legs.every((l) => l.length > 0);
+      const combo = separate
+        ? []
+        : (ti.COMBO ?? []).map((t, i) => mapTrip(t, q, i, "O")).filter((o) => wanted(o) && tripWays(o.segments).length === q.legs!.length);
+      return { onward: cheapestFirst(combo), return: [], ...(separate ? { legs } : {}), searchedAt: new Date().toISOString() };
+    }
     const separate = !!ti.ONWARD?.length && (!q.returnDate || !!ti.RETURN?.length);
     const onward = separate
       ? ti.ONWARD!.map((t, i) => mapTrip(t, q, i, "O")).filter(wanted)
       : (ti.COMBO ?? []).map((t, i) => mapTrip(t, q, i, "O")).filter((o) => wanted(o) && (!q.returnDate || o.segments.some((s) => s.back)));
     const ret = separate ? (ti.RETURN ?? []).map((t, i) => mapTrip(t, q, i, "R")).filter(wanted) : [];
-    return { onward: mergeSameFlights(onward).sort((a, b) => a.fares[0].total - b.fares[0].total), return: mergeSameFlights(ret), searchedAt: new Date().toISOString() };
+    return { onward: cheapestFirst(onward), return: mergeSameFlights(ret), searchedAt: new Date().toISOString() };
   },
 
   async review(priceIds, q) {
@@ -263,7 +306,7 @@ export const tripjackFlights: FlightProvider = {
       totalPriceInfo: { totalFareDetail: { fC: { TF: number; BF: number; TAF: number } } };
       alerts?: { type: string; oldFare?: number; newFare?: number }[];
       searchQuery?: { paxInfo?: Record<string, number | string> };
-      conditions?: { st?: number; isa?: boolean; pcs?: { pm?: boolean }; dob?: { adobr?: boolean }; gst?: { gstappl?: boolean; igm?: boolean } };
+      conditions?: { st?: number; isa?: boolean; iecr?: boolean; pcs?: { pm?: boolean }; dob?: { adobr?: boolean }; gst?: { gstappl?: boolean; igm?: boolean } };
     }>("/fms/v1/review", { priceIds });
     // When TripJack says who the fare was priced for, it has to be the party being booked.
     const priced = res.searchQuery?.paxInfo;
@@ -273,7 +316,11 @@ export const tripjackFlights: FlightProvider = {
     }
     const segs = res.tripInfos.flatMap((t) => t.sI);
     const fq: FlightSearch = q ?? { from: segs[0].da.code, to: segs[segs.length - 1].aa.code, date: segs[0].dt.slice(0, 10), pax: { adults: 1, children: 0, infants: 0 }, cabin: "ECONOMY" };
-    const option = mapTrip({ sI: segs, totalPriceList: res.tripInfos[0].totalPriceList }, fq, 0, "O");
+    // A multi-city review lists one trip per flight picked; otherwise one fare covers them all.
+    const option =
+      fq.legs && res.tripInfos.length === fq.legs.length
+        ? joinFlights(res.tripInfos.map((t, i) => mapTrip(t, fq, 0, "O", i)))
+        : mapTrip({ sI: segs, totalPriceList: res.tripInfos[0].totalPriceList }, fq, 0, "O");
     if (!option.fares.length) throw new SupplierError("This fare is no longer available. Please search again.", "FARE_GONE");
     // Every part of the trip counts for the cabin, not only the first: company rules go by the highest.
     const cabins = res.tripInfos.map((t) => mapTrip(t, fq, 0, "O").fares[0]?.cabin).filter(Boolean);
@@ -294,9 +341,10 @@ export const tripjackFlights: FlightProvider = {
       sessionSeconds: res.conditions?.st ?? 900,
       addons: { baggage: ssr("BAGGAGE"), meals: ssr("MEAL") },
       requires: {
-        passport: !!res.conditions?.pcs?.pm || !isDomestic(fq.from, fq.to),
+        passport: !!res.conditions?.pcs?.pm || searchLegs(fq).some((l) => !isDomestic(l.from, l.to)),
         dob: !!res.conditions?.dob?.adobr,
         gst: !!res.conditions?.gst?.igm,
+        ...(res.conditions?.iecr ? { emergencyContact: true } : {}),
       },
       seatSelection: !!res.conditions?.isa,
     };
@@ -316,13 +364,17 @@ export const tripjackFlights: FlightProvider = {
           dob: t.dob,
           pNum: t.passportNo,
           eD: t.passportExpiry,
+          pid: t.passportIssue,
           pNat: t.nationality,
+          pan: t.pan,
           ssrBaggageInfos: extrasOf(t.bags, t.baggage, r),
           ssrMealInfos: extrasOf(t.meals, t.meal, r),
           ssrSeatInfos: t.seats?.length ? t.seats.map((x) => ({ key: x.segmentId, code: x.code })) : undefined,
         })),
         gstInfo: r.gst ? { gstNumber: r.gst.number, registeredName: r.gst.name, email: r.gst.email, mobile: r.gst.phone, address: r.gst.address } : undefined,
         deliveryInfo: { emails: [r.contact.email], contacts: [r.contact.phone] },
+        // Some fares ask for a person to call in an emergency. The booker stands in when none was given.
+        ...(r.extra?.emergencyContact ? { contactInfo: { emails: [r.contact.email], contacts: [r.contact.phone], ecn: r.contact.name } } : {}),
       });
     } catch (e) {
       // A slow or dropped answer doesn't mean the booking failed: TripJack may have taken it. Ask for

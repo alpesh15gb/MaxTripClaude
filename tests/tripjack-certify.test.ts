@@ -1,0 +1,249 @@
+// The TripJack certification run (src/lib/providers/tripjack/certify.ts) against a made-up TripJack:
+// every case books through the same provider code as the website and leaves its logs in a folder.
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assertTestServers, cancelAll, certifyPace, checkConfig, checkHold, FLIGHT_CASES, HOTEL_CASES, results, runFlights, runHotels, type CertifyConfig } from "@/lib/providers/tripjack/certify";
+import { pace } from "@/lib/providers/tripjack/hotels";
+import { tj } from "@/lib/providers/tripjack/client";
+import { recordTripjack, type WireCall } from "@/lib/providers/tripjack/record";
+import { returnPairOk } from "@/lib/providers/types";
+
+const KEY = "certify-secret-key-123";
+type Body = Record<string, unknown> & { [k: string]: unknown };
+const reply = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
+const ok = { status: { success: true, httpStatus: 200 } };
+
+/* ---- flights ---- */
+const INDIAN = new Set(["DEL", "BOM", "BLR", "MAA"]);
+let seq = 0;
+const trips = new Map<string, { sI: unknown[] }>();
+const seg = (from: string, to: string, date: string, time: string, extra: object = {}) => ({
+  id: `${++seq}`,
+  fD: { aI: { code: "AI", name: "Air India" }, fN: String(100 + seq) },
+  da: { code: from },
+  aa: { code: to },
+  dt: `${date}T${time}`,
+  at: `${date}T${String(Number(time.slice(0, 2)) + 2).padStart(2, "0")}:00`,
+  duration: 120,
+  ssrInfo: { BAGGAGE: [{ code: "XB15", amount: 500, desc: "15 kg extra" }], MEAL: [{ code: "VGML", amount: 200, desc: "Veg meal" }] },
+  ...extra,
+});
+type Leg = { fromCityOrAirport: { code: string }; toCityOrAirport: { code: string }; travelDate: string };
+const segsFor = (l: Leg, connecting: boolean, time: string, extra: object = {}) =>
+  connecting
+    ? [seg(l.fromCityOrAirport.code, "HYD", l.travelDate, time, extra), seg("HYD", l.toCityOrAirport.code, l.travelDate, "14:00", extra)]
+    : [seg(l.fromCityOrAirport.code, l.toCityOrAirport.code, l.travelDate, time, extra)];
+function trip(sI: unknown[], special?: { sri: string; msri: string[] }) {
+  const price = (id: string, identifier: string, TF: number, more: object = {}) => {
+    const fd = { fC: { TF, BF: TF - 500, TAF: 500 }, rT: 1, cc: "ECONOMY" };
+    trips.set(id, { sI });
+    return { id, fareIdentifier: identifier, ...more, fd: { ADULT: fd, CHILD: fd, INFANT: fd } };
+  };
+  return { sI, totalPriceList: [price(`p${++seq}`, "PUBLISHED", 5000), ...(special ? [price(`p${++seq}`, "SPECIAL_RETURN", 4000, special)] : [])] };
+}
+function search(routes: Leg[]) {
+  const domestic = routes.every((l) => INDIAN.has(l.fromCityOrAirport.code) && INDIAN.has(l.toCityOrAirport.code));
+  const both = (l: Leg, time: string, special?: { sri: string; msri: string[] }) => [trip(segsFor(l, false, time), special), trip(segsFor(l, true, time))];
+  if (routes.length === 1) return { ONWARD: both(routes[0], "06:00") };
+  const isReturn = routes.length === 2 && routes[0].fromCityOrAirport.code === routes[1].toCityOrAirport.code;
+  if (domestic && isReturn) return { ONWARD: both(routes[0], "06:00", { sri: "OUT1", msri: ["BACK1"] }), RETURN: both(routes[1], "07:00", { sri: "BACK1", msri: ["OUT1"] }) };
+  if (domestic) return Object.fromEntries(routes.map((l, i) => [String(i), both(l, "06:00")]));
+  // International: one fare for the whole trip, every mix of direct and connecting.
+  const mixes = routes.reduce<boolean[][]>((a) => a.flatMap((m) => [[...m, false], [...m, true]]), [[]]);
+  return { COMBO: mixes.map((m) => trip(routes.flatMap((l, i) => segsFor(l, m[i], "06:00", isReturn && i === 1 ? { isRs: true } : {})))) };
+}
+
+/* ---- hotels ---- */
+const bookings = new Map<string, string>();
+const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 19);
+const roomOption = (id: string, refundable: boolean) => ({
+  optionId: id,
+  mealBasis: "ROOM_ONLY",
+  roomInfo: [{ id: "r1", name: "Deluxe Room" }],
+  pricing: { totalPrice: refundable ? 9000 : 7000, currency: "INR" },
+  inventory: { available: true },
+  cancellation: refundable ? { isRefundable: true, deadlineDateTime: future(20), penalties: [{ from: future(-1), to: future(20), amount: 0 }] } : { isRefundable: false, penalties: [] },
+});
+
+function fakeTripJack(url: string, init: RequestInit): Response {
+  const path = new URL(url).pathname;
+  const body = (init.body ? JSON.parse(String(init.body)) : {}) as Body;
+  const id = String(body.bookingId ?? "");
+  switch (path) {
+    case "/fms/v1/air-search-all":
+      return reply({ ...ok, searchResult: { tripInfos: search((body.searchQuery as { routeInfos: Leg[] }).routeInfos) } });
+    case "/fms/v1/review": {
+      const ids = body.priceIds as string[];
+      return reply({ ...ok, bookingId: `TJS10${++seq}`, tripInfos: ids.map((p) => trip(trips.get(p)!.sI as unknown[])), totalPriceInfo: { totalFareDetail: { fC: { TF: 12000, BF: 10000, TAF: 2000 } } }, conditions: { st: 900, isa: true } });
+    }
+    case "/fms/v1/seat":
+      return reply({ ...ok, tripSeatMap: { tripSeat: {} } });
+    case "/oms/v1/air/book":
+      bookings.set(id, "SUCCESS");
+      return reply({ ...ok, bookingId: id });
+    case "/oms/v1/booking-details":
+      return reply({ ...ok, order: { status: bookings.get(id) }, itemInfos: { AIR: { travellerInfos: [{ pnrDetails: { "DEL-BOM": "ABC123" } }] } }, echoed: KEY });
+    case "/oms/v1/air/amendment/amendment-charges":
+      return reply({ ...ok, trips: [] });
+    case "/oms/v1/air/amendment/submit-amendment":
+      return reply({ ...ok, amendmentId: "AMD1" });
+    case "/oms/v1/air/amendment/amendment-details":
+      return reply({ ...ok, amendmentStatus: "SUCCESS" });
+    case "/hms/v3/content/fetch-hotel-mapping":
+      return reply({ ...ok, hotels: [{ tjHotelId: "5001" }] });
+    case "/hms/v3/hotel/listing":
+      return reply({ ...ok, correlationId: "c1", hotels: [{ hotelId: "5001", name: "Sea Breeze", options: [roomOption("o-free", true), roomOption("o-fixed", false)] }] });
+    case "/hms/v3/content/fetch-hotel-content":
+      return reply({ ...ok, hotels: [{ tjHotelId: "5001", name: "Sea Breeze" }] });
+    case "/hms/v3/hotel/pricing":
+      return reply({ ...ok, correlationId: "c1", reviewHash: "hash", options: [roomOption("p-free", true), roomOption("p-fixed", false)] });
+    case "/hms/v3/hotel/review":
+      return reply({ ...ok, bookingId: `TJH20${++seq}`, onholdAllowed: true, option: roomOption(String(body.optionId), body.optionId === "p-free") });
+    case "/oms/v3/hotel/book":
+      bookings.set(id, body.paymentInfos ? "SUCCESS" : "ON_HOLD");
+      return reply({ ...ok, bookingId: id });
+    case "/oms/v3/hotel/confirm-book":
+      bookings.set(id, "SUCCESS");
+      return reply({ ...ok, bookingId: id });
+    case "/oms/v3/hotel/booking-details":
+      return reply({ ...ok, order: { bookingId: id, status: bookings.get(id) } });
+    default:
+      if (path.startsWith("/oms/v3/hotel/cancel-booking/")) {
+        bookings.set(path.split("/").pop()!, "CANCELLED");
+        return reply(ok);
+      }
+      throw new Error(`unexpected call ${path}`);
+  }
+}
+
+const config: CertifyConfig = {
+  contact: { email: "desk@example.com", phone: "9000000000" },
+  pan: "ABCDE1234F",
+  corporatePan: "ABCCE1234F",
+  passport: { number: "Z0000000", expiry: "2035-01-01" },
+  foreign: { countryId: "231", passportNumber: "X0000000", passportExpiry: "2035-01-01" },
+  gst: { number: "29ABCDE1234F1Z5", name: "Example Co", email: "desk@example.com", phone: "9000000000", address: "1 Example Road" },
+};
+
+const out = mkdtempSync(join(tmpdir(), "certify-"));
+const read = (...p: string[]) => JSON.parse(readFileSync(join(out, ...p), "utf8"));
+const folders = (...p: string[]) => readdirSync(join(out, ...p));
+const allFiles = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? allFiles(join(dir, n)) : [join(dir, n)]));
+
+beforeAll(() => {
+  vi.stubEnv("TRIPJACK_API_KEY", KEY);
+  vi.stubEnv("TRIPJACK_HOTEL_REGION_IDS", JSON.stringify({ DEL: ["1"], BOM: ["2"], GOA: ["3"], DXB: ["4"], SIN: ["5"], BKK: ["6"] }));
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => fakeTripJack(url, init));
+  certifyPace.gap = 0;
+  pace.gap = 0;
+  pace.holdGap = 0;
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  rmSync(out, { recursive: true, force: true });
+});
+
+describe("TripJack certification run", () => {
+  it("only runs against TripJack's test servers", () => {
+    expect(() => assertTestServers()).not.toThrow();
+    for (const [name, url] of [["TRIPJACK_BASE_URL", "https://api.tripjack.com"], ["TRIPJACK_HOTEL_BOOKER_URL", "https://hotel-booker.tripjack.com"], ["TRIPJACK_HOTEL_BASE_URL", "https://apitest.tripjack.com.example.com"]]) {
+      vi.stubEnv(name, url);
+      expect(() => assertTestServers()).toThrow(/test server/);
+      vi.stubEnv(name, "");
+    }
+  });
+
+  it("checks the settings file", () => {
+    expect(checkConfig(config)).toEqual([]);
+    expect(checkConfig({ contact: { email: "", phone: "1" }, pan: "nope" })).toHaveLength(3);
+  });
+
+  it("keeps nothing unless asked, and never the API key", async () => {
+    const calls: WireCall[] = [];
+    await tj("/oms/v1/booking-details", { bookingId: "none" });
+    await recordTripjack((c) => calls.push(c), () => tj("/oms/v1/booking-details", { bookingId: "none" }));
+    expect(calls).toHaveLength(1);
+    expect(calls[0].response).toContain("REDACTED");
+    expect(JSON.stringify(calls)).not.toContain(KEY);
+  });
+
+  it("pairs a Special Return only with its partner", () => {
+    const a = { sri: "OUT1", msri: ["BACK1"] };
+    const b = { sri: "BACK1", msri: ["OUT1"] };
+    expect(returnPairOk(a, b)).toBe(true);
+    expect(returnPairOk(undefined, undefined)).toBe(true);
+    expect(returnPairOk(a, undefined)).toBe(false);
+    expect(returnPairOk(a, { sri: "BACK2", msri: ["OUT2"] })).toBe(false);
+  });
+
+  it("books every flight case and writes its logs", async () => {
+    await runFlights({ out, config });
+    const r = results(out);
+    expect(Object.entries(r.flights).filter(([, x]) => x.outcome !== "DONE")).toEqual([]);
+    expect(Object.keys(r.flights)).toHaveLength(FLIGHT_CASES.length);
+    const gst = folders("flights", "oneway").find((f) => f.startsWith("case-2-"))!;
+    expect(gst).toBe("case-2-DEL-BOM-1A-CONNECTING");
+    for (const name of ["Search", "Review", "Seat", "Booking", "BookingDetail"]) {
+      expect(existsSync(join(out, "flights", "oneway", gst, `${name}Request.json`))).toBe(true);
+      expect(existsSync(join(out, "flights", "oneway", gst, `${name}Response.json`))).toBe(true);
+    }
+    expect(read("flights", "oneway", gst, "BookingRequest.json").gstInfo.gstNumber).toBe(config.gst!.number);
+    const intl = read("flights", "roundtrip", "case-10-DEL-DXB-2A-2C-DIRECT", "BookingRequest.json");
+    expect(intl.travellerInfo).toHaveLength(4);
+    expect(intl.travellerInfo[0]).toMatchObject({ pNum: "Z0000000", pNat: "IN" });
+    expect(intl.travellerInfo[0].ssrBaggageInfos).toHaveLength(2);
+    // 12000 for the fare, and a bag and a meal each way for four people.
+    expect(intl.paymentInfos[0].amount).toBe(12000 + 4 * 2 * 700);
+    const special = read("flights", "roundtrip", "case-8-DEL-BOM-3A-2C-DIRECT", "ReviewRequest.json");
+    expect(special.priceIds).toHaveLength(2);
+    expect(r.flights["8"].note).toBeUndefined();
+  });
+
+  it("runs every hotel case and writes its logs", async () => {
+    await runHotels({ out, config });
+    const r = results(out);
+    expect(Object.entries(r.hotels).filter(([, x]) => x.outcome !== "DONE")).toEqual([]);
+    expect(Object.keys(r.hotels)).toHaveLength(HOTEL_CASES.length);
+    const files = (n: number) => folders("hotels", `Test Case ${n}`);
+    expect(files(1)).toContain("TJ test Hotel Hold Request.json");
+    expect(files(1)).not.toContain("TJ test Hotel Book Request.json");
+    expect(files(3)).toEqual(expect.arrayContaining(["TJ test Hotel Hold Request.json", "TJ test Hotel Confirm Hold Booking Request.json", "TJ test hotel booking detail Response.json"]));
+    expect(files(4)).toEqual(expect.arrayContaining(["TJ test Hotel Book Request.json", "TJ Test Hotel Cancel Request.json", "TJ test hotel detail after cancel Response.json"]));
+    expect(files(6)).not.toContain("TJ test Hotel Confirm Hold Booking Request.json");
+    expect(files(9)).toContain("TJ test Hotel cancellation policy Response.json");
+    const five = read("hotels", "Test Case 4", "TJ test Hotel Book Request.json");
+    expect(five.roomTravellerInfo.map((x: { travellerInfo: unknown[] }) => x.travellerInfo.length)).toEqual([3, 3, 2, 1, 1]);
+    const pans = (n: number) => read("hotels", `Test Case ${n}`, "TJ test Hotel Book Request.json").roomTravellerInfo.flatMap((x: { travellerInfo: { pt: string; pan?: string }[] }) => x.travellerInfo.filter((t) => t.pt === "ADULT").map((t) => t.pan));
+    expect(new Set(pans(10))).toEqual(new Set([config.pan]));
+    expect(new Set(pans(13))).toEqual(new Set([config.corporatePan]));
+    expect(new Set(pans(2))).toEqual(new Set([undefined]));
+    expect(read("hotels", "Test Case 12", "TJ test Hotel Search Request.json").nationality).toBe("231");
+  });
+
+  it("shows the held room cancelled, and cancels the rest", async () => {
+    const held = results(out).bookings.find((b) => b.leave)!;
+    bookings.set(held.bookingId, "CANCELLED");
+    await checkHold({ out, config });
+    expect(results(out).hotels["1"].note).toBe("TripJack cancelled the hold");
+    await cancelAll({ out, config });
+    expect(results(out).bookings.filter((b) => !b.cancelled && !b.leave)).toEqual([]);
+    expect(folders("hotels", "Test Case 14").length).toBeGreaterThan(0);
+    expect(folders("flights", "cancellation").length).toBe(FLIGHT_CASES.length);
+    for (const f of allFiles(out)) expect(readFileSync(f, "utf8")).not.toContain(KEY);
+    // The summary is what gets read out: no guest details in it.
+    expect(readFileSync(join(out, "README.md"), "utf8")).not.toMatch(/ABCDE1234F|Z0000000|desk@/);
+  });
+
+  it("skips the cases whose details weren't filled in", async () => {
+    const other = mkdtempSync(join(tmpdir(), "certify-skip-"));
+    await runHotels({ out: other, config: { contact: config.contact } }, "13");
+    await runFlights({ out: other, config: { contact: config.contact } }, "3");
+    expect(results(other).hotels["13"]).toMatchObject({ outcome: "SKIPPED" });
+    expect(results(other).flights["3"]).toMatchObject({ outcome: "SKIPPED" });
+    expect(results(other).bookings).toEqual([]);
+    rmSync(other, { recursive: true, force: true });
+  });
+});

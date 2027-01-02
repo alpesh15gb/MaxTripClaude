@@ -8,7 +8,7 @@ import { TtlMap } from "@/lib/ttl-map";
 import { hotelHost, tjh } from "./hotel-client";
 import { loadRegionProgress, saveRegionProgress, type RegionProgress } from "./region-store";
 import { CITIES, CITY_BY_CODE } from "../mock/data";
-import type { BookResult, HotelDetail, HotelPenalty, HotelProvider, HotelSearch, HotelSummary, RoomOption, HotelAbout } from "../types";
+import type { BookRequest, BookResult, HotelDetail, HotelPenalty, HotelProvider, HotelSearch, HotelSummary, RoomOption, HotelAbout } from "../types";
 import { aboutSummary, contentRooms, hotelAbout, hotelPhotos, photoKey, plainText, roomPhotos } from "./hotel-content";
 import { hotelPenaltyAt } from "../penalties";
 import { SupplierError } from "../types";
@@ -92,6 +92,9 @@ export const pace = {
   gap: 1000,
   /** After each failed try in a row ("too many requests", or TripJack is down). When they run out, the scan stops and a later search goes on from there. */
   retry: [5, 15, 30, 60, 120, 300, 300, 300].map((s) => s * 1000),
+  /** Reading a new hold back until TripJack shows it. */
+  holdChecks: 6,
+  holdGap: 5000,
 };
 const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 /** Too many requests, TripJack's server failing, a timeout or a dropped connection: worth asking again later. */
@@ -428,13 +431,13 @@ const roomsBody = (q: HotelSearch) =>
     adults: r.adults,
     ...(r.children ? { children: r.children, childAge: Array.from({ length: r.children }, (_, i) => r.childAges?.[i] ?? 8) } : {}),
   }));
-const queryKey = (id: string, q: HotelSearch) => `${id}|${q.checkIn}|${q.checkOut}|${JSON.stringify(roomsBody(q))}`;
+const queryKey = (id: string, q: HotelSearch) => `${id}|${q.checkIn}|${q.checkOut}|${JSON.stringify(roomsBody(q))}${q.nationality ? `|${q.nationality}` : ""}`;
 const baseBody = (q: HotelSearch, correlationId: string) => ({
   checkIn: q.checkIn,
   checkOut: q.checkOut,
   rooms: roomsBody(q),
   currency: "INR",
-  nationality: NATIONALITY,
+  nationality: q.nationality ?? NATIONALITY,
   correlationId,
   timeoutMs: 13000,
 });
@@ -537,13 +540,17 @@ export const tripjackHotels: HotelProvider = {
     const ctx = S.options.get(optionId);
     // The price belongs to the dates and guests it was quoted for, not to whatever the browser sends now.
     if (!ctx || ctx.hid !== hotelId || ctx.query !== queryKey(hotelId, q)) throw new SupplierError("Room prices changed. Please reopen the hotel and pick a room again.", "ROOM_EXPIRED");
-    const res = await tjh<{ bookingId?: string; option?: unknown }>("hms", "/hms/v3/hotel/review", { hid: hotelId, optionId, reviewHash: ctx.reviewHash, correlationId: ctx.correlationId }, { timeoutMs: 45000 });
+    const res = await tjh<{ bookingId?: string; option?: unknown; onholdAllowed?: boolean }>("hms", "/hms/v3/hotel/review", { hid: hotelId, optionId, reviewHash: ctx.reviewHash, correlationId: ctx.correlationId }, { timeoutMs: 45000 });
     const o = obj(res.option);
     if (!res.bookingId || !usable({ ...o, optionId: o.optionId ?? optionId })) throw new SupplierError("Room no longer available", "ROOM_UNAVAILABLE");
     const room = mapOption({ ...o, optionId: o.optionId ?? optionId }, nightsBetween(q.checkIn, q.checkOut), q);
     const cancelEnd = freeCancelEnd(o);
     const hotel = await summaryFor(hotelId, q);
     const changed = room.total !== ctx.total;
+    const compliance = obj(o.compliance);
+    // A held room has to be paid for before the deadline, or TripJack lets it go.
+    const deadline = parseTj(obj(o.cancellation).deadlineDateTime ?? o.deadlineDateTime);
+    const holdAllowed = res.onholdAllowed === true && Number.isFinite(deadline) && deadline > Date.now();
     return {
       supplierRef: String(res.bookingId),
       hotel,
@@ -553,26 +560,18 @@ export const tripjackHotels: HotelProvider = {
       oldTotal: changed ? ctx.total : undefined,
       cancellation: cancelEnd !== undefined ? `Free cancellation until ${istTime(cancelEnd)}` : room.refundable ? "Cancellation charges may apply" : "Non-refundable",
       penalties: penaltySlabs(o),
+      ...(compliance.panRequired === true ? { panRequired: true } : {}),
+      ...(compliance.passportRequired === true ? { passportRequired: true } : {}),
+      ...(holdAllowed ? { holdAllowed: true, holdUntil: new Date(deadline).toISOString() } : {}),
     };
   },
 
   async book(r): Promise<BookResult> {
-    const rooms = Math.max(1, (r.extra?.rooms as number) || 1);
-    const per = Math.ceil(r.travellers.length / rooms);
-    const digits = r.contact.phone.replace(/\D/g, "");
-    const national = digits.length > 10 && digits.startsWith("91") ? digits.slice(-10) : digits;
     let said = "";
     try {
-      await tjh("booker", "/oms/v3/hotel/book", {
-        bookingId: r.supplierRef,
-        type: "HOTEL",
-        paymentInfos: [{ amount: r.amount }],
-        deliveryInfo: { emails: [r.contact.email], contacts: [national], code: ["+91"] },
-        roomTravellerInfo: Array.from({ length: rooms }, (_, i) => ({
-          travellerInfo: r.travellers.slice(i * per, (i + 1) * per).map((t) => ({ ti: t.title, pt: t.type, fN: t.firstName, lN: t.lastName })),
-        })),
-        ...(r.gst ? { gstInfo: { gstNumber: r.gst.number, registeredName: r.gst.name, email: r.gst.email, mobile: r.gst.phone, address: r.gst.address } } : {}),
-      });
+      // A held room already has its guests: it only needs paying for.
+      if (r.extra?.held) await tjh("booker", "/oms/v3/hotel/confirm-book", { bookingId: r.supplierRef, paymentInfos: [{ amount: r.amount }] });
+      else await tjh("booker", "/oms/v3/hotel/book", bookBody(r, [{ amount: r.amount }]));
     } catch (e) {
       // Never send Book twice: read the booking back instead, whatever the error was.
       said = (e as Error).message;
@@ -582,6 +581,8 @@ export const tripjackHotels: HotelProvider = {
     // A slow read-back isn't a failure: the stay may be booked, so it waits as pending and is checked again.
     try {
       const res = await hotelStatus(r.supplierRef);
+      // A room still only on hold after paying means the confirmation didn't take.
+      if (r.extra?.held && res.onHold) return { ...res, staffNote: unclear(" but still shows the room on hold") };
       return res.status === "PENDING" && said ? { ...res, staffNote: unclear(" and still shows it as in progress") } : res;
     } catch (e) {
       return {
@@ -593,6 +594,25 @@ export const tripjackHotels: HotelProvider = {
         staffNote: unclear(`, and reading it back failed (${(e as Error).message})`),
       };
     }
+  },
+
+  /** Books without payment. TripJack keeps the room until the deadline it gave at review, then cancels it. */
+  async hold(r): Promise<BookResult> {
+    let said: Error | undefined;
+    try {
+      await tjh("booker", "/oms/v3/hotel/book", bookBody(r));
+    } catch (e) {
+      said = e as Error;
+      console.warn("[tripjack-hotel] hold reply was an error; reading the booking back", said.message);
+    }
+    // TripJack takes a while to show the hold.
+    for (let i = 0; i < pace.holdChecks; i++) {
+      if (i) await sleep(pace.holdGap);
+      const res = await hotelStatus(r.supplierRef).catch(() => null);
+      if (res?.onHold) return { ok: true, supplierRef: r.supplierRef, status: "PENDING", confirmationNo: r.supplierRef, message: "Room on hold" };
+      if (res?.status === "FAILED") break;
+    }
+    return { ok: false, supplierRef: r.supplierRef, status: "FAILED", message: said?.message ?? "TripJack didn't confirm the hold" };
   },
 
   status: (supplierRef) => hotelStatus(supplierRef),
@@ -623,13 +643,49 @@ export const tripjackHotels: HotelProvider = {
   },
 };
 
-async function hotelStatus(supplierRef: string): Promise<BookResult> {
+/** One entry per room in search order, naming every guest in it. */
+function bookBody(r: BookRequest, paymentInfos?: { amount: number }[]) {
+  const digits = r.contact.phone.replace(/\D/g, "");
+  const national = digits.length > 10 && digits.startsWith("91") ? digits.slice(-10) : digits;
+  return {
+    bookingId: r.supplierRef,
+    type: "HOTEL",
+    ...(paymentInfos ? { paymentInfos } : {}),
+    deliveryInfo: { emails: [r.contact.email], contacts: [national], code: ["+91"] },
+    roomTravellerInfo: guestsByRoom(r).map((guests) => ({
+      travellerInfo: guests.map((t) => ({
+        ti: t.title,
+        pt: t.type,
+        fN: t.firstName,
+        lN: t.lastName,
+        ...(t.pan ? { pan: t.pan } : {}),
+        ...(t.passportNo ? { pNum: t.passportNo, pDoE: t.passportExpiry, dob: t.dob } : {}),
+      })),
+    })),
+    ...(r.gst ? { gstInfo: { gstNumber: r.gst.number, registeredName: r.gst.name, email: r.gst.email, mobile: r.gst.phone, address: r.gst.address } } : {}),
+  };
+}
+
+/** The travellers are listed room by room. Bookings made before every guest was asked for have one per room. */
+function guestsByRoom(r: BookRequest) {
+  const rooms = Math.max(1, (r.extra?.rooms as number) || 1);
+  const occupancy = r.extra?.occupancy as HotelSearch["rooms"] | undefined;
+  const sizes = occupancy?.map((x) => x.adults + x.children);
+  if (sizes && sizes.reduce((a, n) => a + n, 0) === r.travellers.length) {
+    let at = 0;
+    return sizes.map((n) => r.travellers.slice(at, (at += n)));
+  }
+  const per = Math.ceil(r.travellers.length / rooms);
+  return Array.from({ length: rooms }, (_, i) => r.travellers.slice(i * per, (i + 1) * per));
+}
+
+async function hotelStatus(supplierRef: string): Promise<BookResult & { onHold?: boolean }> {
   const d = await tjh<{ order?: { status?: string } }>("booker", "/oms/v3/hotel/booking-details", { bookingId: supplierRef });
   const st = String(d.order?.status ?? "");
   const ok = st === "SUCCESS" || st === "CONFIRMED";
   const failed = st === "FAILED" || st === "ABORTED" || st === "CANCELLED";
   // Still in progress isn't a failure: only a definite no may be refunded.
-  return { ok: !failed, supplierRef, status: ok ? "CONFIRMED" : failed ? "FAILED" : "PENDING", confirmationNo: supplierRef };
+  return { ok: !failed, supplierRef, status: ok ? "CONFIRMED" : failed ? "FAILED" : "PENDING", confirmationNo: supplierRef, ...(st === "ON_HOLD" ? { onHold: true } : {}) };
 }
 
 /**

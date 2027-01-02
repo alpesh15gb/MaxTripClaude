@@ -27,7 +27,25 @@ export interface FlightSearch {
   pax: Pax;
   cabin: Cabin;
   directOnly?: boolean;
+  /** Multi-city: 2 to 6 flights in order. `from`, `to` and `date` are the first one's, and there is no `returnDate`. */
+  legs?: FlightLegQuery[];
 }
+
+export interface FlightLegQuery {
+  from: string;
+  to: string;
+  date: string;
+}
+
+export const MAX_FLIGHT_LEGS = 6;
+
+/** Every flight a search asks for, in order: one way, there and back, or each city pair of a multi-city trip. */
+export const searchLegs = (q: Pick<FlightSearch, "from" | "to" | "date" | "returnDate" | "legs">): FlightLegQuery[] =>
+  q.legs ?? [{ from: q.from, to: q.to, date: q.date }, ...(q.returnDate ? [{ from: q.to, to: q.from, date: q.returnDate }] : [])];
+
+/** "DEL → BOM → GOI", naming a stop again only where the trip jumps to another airport or city. */
+export const tripRoute = (legs: Pick<FlightLegQuery, "from" | "to">[], name: (code: string) => string = (code) => code) =>
+  legs.map((l, i) => (i && legs[i - 1].to === l.from ? ` → ${name(l.to)}` : `${i ? ", " : ""}${name(l.from)} → ${name(l.to)}`)).join("");
 
 export interface FlightSegment {
   id: string;
@@ -50,10 +68,20 @@ export interface FlightSegment {
   layoverMin?: number; // layover after this segment
   techStops?: number; // landings on the way under the same flight number
   back?: boolean; // part of the return journey, in a round trip sold as one fare
+  /** Multi-city: which flight of the trip this is part of, from 0. */
+  leg?: number;
 }
 
 /** The sandbox marks its return flights by id, TripJack's are marked when they are read. */
 export const isReturnSeg = (s: Pick<FlightSegment, "id" | "back">) => !!s.back || s.id.startsWith("R");
+
+/** The segments grouped into the flights of the trip: one group per city pair of a multi-city trip, else the way out and the way back. */
+export function tripWays<T extends Pick<FlightSegment, "id" | "back" | "leg">>(segments: T[]): T[][] {
+  const multi = segments.some((s) => s.leg !== undefined);
+  const ways: T[][] = [];
+  for (const s of segments) (ways[multi ? (s.leg ?? 0) : isReturnSeg(s) ? 1 : 0] ??= []).push(s);
+  return ways.filter(Boolean);
+}
 
 export interface FareOption {
   /** Supplier price id (TripJack totalPriceList[].id). Used for review/book. */
@@ -72,7 +100,17 @@ export interface FareOption {
   mealIncluded?: boolean;
   changeFee?: number;
   cancelFee?: number;
+  /** Set on a Special Return fare: its own code, and the codes of the fares it can be bought with the other way. */
+  returnPair?: ReturnPair;
 }
+
+export interface ReturnPair {
+  sri: string;
+  msri: string[];
+}
+
+/** Whether the fares picked there and back can be bought together. A Special Return only goes with its partner. */
+export const returnPairOk = (out?: ReturnPair, back?: ReturnPair) => (!out && !back) || (!!out && !!back && out.msri.includes(back.sri) && back.msri.includes(out.sri));
 
 export interface FlightOption {
   id: string; // stable within a search result
@@ -86,6 +124,8 @@ export interface FlightOption {
 export interface FlightSearchResult {
   onward: FlightOption[];
   return: FlightOption[];
+  /** Multi-city priced flight by flight (domestic trips): the choices for each. Empty `onward` then. */
+  legs?: FlightOption[][];
   searchedAt: string;
 }
 
@@ -103,7 +143,7 @@ export interface FlightReview {
     baggage: AddonItem[];
     meals: AddonItem[];
   };
-  requires: { passport: boolean; dob: boolean; gst: boolean };
+  requires: { passport: boolean; dob: boolean; gst: boolean; emergencyContact?: boolean };
   /** The airline lets travellers pick seats on this fare (TripJack review `conditions.isa`). */
   seatSelection?: boolean;
 }
@@ -152,6 +192,8 @@ export interface HotelSearch {
   checkOut: string;
   rooms: { adults: number; children: number; childAges?: number[] }[];
   stars?: number[];
+  /** The guests' nationality as the supplier's country id, when it isn't India. */
+  nationality?: string;
 }
 
 export interface HotelSummary {
@@ -234,6 +276,12 @@ export interface HotelReview {
   cancellation: string;
   /** Cancellation charge slabs, as epoch ms windows (amount = what is kept if cancelled in that window). */
   penalties?: HotelPenalty[];
+  /** The hotel needs each adult's PAN, or each guest's passport, to take the booking. */
+  panRequired?: boolean;
+  passportRequired?: boolean;
+  /** The room can be held unpaid and confirmed later, until `holdUntil` (ISO time). */
+  holdAllowed?: boolean;
+  holdUntil?: string;
 }
 
 export interface HotelPenalty {
@@ -341,7 +389,9 @@ export interface BookTraveller {
   gender?: string;
   passportNo?: string;
   passportExpiry?: string;
+  passportIssue?: string;
   nationality?: string;
+  pan?: string;
   baggage?: string;
   meal?: string;
   /** Every extra bag and meal with the flight segment it is for, at most one of each per segment. */
@@ -446,7 +496,10 @@ export interface HotelProvider extends Amendable {
   review(hotelId: string, optionId: string, q: HotelSearch): Promise<HotelReview>;
   /** True when this hotel is one of those listed for the city. */
   inCity(hotelId: string, city: string): Promise<boolean>;
+  /** With `extra.held`, confirms a room that `hold` has kept. */
   book(r: BookRequest): Promise<BookResult>;
+  /** Keeps the room in the guests' names without paying yet. */
+  hold?(r: BookRequest): Promise<BookResult>;
 }
 export interface PlaceSuggestion {
   id: string;

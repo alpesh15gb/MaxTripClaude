@@ -1,6 +1,6 @@
 // View models for the flight results UI. Built on the server with SELL prices only:
 // supplier net fares never reach the browser.
-import { isReturnSeg, type FareOption, type FlightOption, type FlightSegment } from "@/lib/providers/types";
+import { tripWays, type FareOption, type FlightOption, type FlightSegment, type ReturnPair } from "@/lib/providers/types";
 
 export interface VFare {
   id: string;
@@ -13,6 +13,7 @@ export interface VFare {
   mealIncluded?: boolean;
   changeFee?: number;
   cancelFee?: number;
+  returnPair?: ReturnPair;
 }
 
 /** One way of a trip. */
@@ -33,6 +34,8 @@ export interface VFlight extends VLeg {
   isLcc: boolean;
   /** The way back, when both ways are sold as one fare (international round trips). */
   back?: VLeg;
+  /** The flights after the first, when one fare covers a multi-city trip. */
+  more?: VLeg[];
   fares: VFare[]; // cheapest first
   price: number; // cheapest sell price
 }
@@ -56,15 +59,17 @@ function legOf(segments: FlightSegment[]): VLeg {
   };
 }
 
-/** For sorting and filtering: a fare for both ways counts both of them. */
-export const mostStops = (f: VFlight) => Math.max(f.stops, f.back?.stops ?? 0);
-export const totalMinutes = (f: VFlight) => f.durationMin + (f.back?.durationMin ?? 0);
+/** The ways a fare covers after the first one. */
+export const laterWays = (f: VFlight): VLeg[] => [...(f.back ? [f.back] : []), ...(f.more ?? [])];
+
+/** For sorting and filtering: a fare for several ways counts all of them. */
+export const mostStops = (f: VFlight) => Math.max(f.stops, ...laterWays(f).map((w) => w.stops));
+export const totalMinutes = (f: VFlight) => laterWays(f).reduce((a, w) => a + w.durationMin, f.durationMin);
 
 export function toView(o: FlightOption, sell: (f: FareOption) => number): VFlight {
   const first = o.segments[0];
-  const out = o.segments.filter((s) => !isReturnSeg(s));
-  const back = o.segments.filter(isReturnSeg);
-  const both = out.length > 0 && back.length > 0;
+  const ways = tripWays(o.segments);
+  const multi = o.segments.some((s) => s.leg !== undefined);
   const fares = o.fares
     .map<VFare>((f) => ({
       id: f.id,
@@ -77,12 +82,14 @@ export function toView(o: FlightOption, sell: (f: FareOption) => number): VFligh
       mealIncluded: f.mealIncluded,
       changeFee: f.changeFee,
       cancelFee: f.cancelFee,
+      returnPair: f.returnPair,
     }))
     .sort((a, b) => a.price - b.price);
   return {
     id: o.id,
-    ...legOf(both ? out : o.segments),
-    back: both ? legOf(back) : undefined,
+    ...legOf(ways[0] ?? o.segments),
+    back: !multi && ways[1] ? legOf(ways[1]) : undefined,
+    more: multi && ways.length > 1 ? ways.slice(1).map(legOf) : undefined,
     airline: first.airline,
     airlineName: first.airlineName,
     mixedCarriers: o.segments.some((s) => s.airline !== first.airline),

@@ -9,7 +9,7 @@ import { airportOf } from "@/lib/airports";
 import { cityOfPlace } from "@/lib/city-names";
 import { isDomestic, CITY_BY_CODE } from "@/lib/providers/mock/data";
 import type { BookResult, CabSearch, FlightSearch, HotelSearch, InsuranceSearch, Product } from "@/lib/providers/types";
-import { isReturnSeg, isUncertain, SupplierError } from "@/lib/providers/types";
+import { isUncertain, searchLegs, SupplierError, tripRoute, tripWays, type FlightLegQuery, type FlightSegment } from "@/lib/providers/types";
 import { alertDesk } from "@/lib/alerts";
 import { activeRules, computeTotal, evaluatePromo, feeFor, markupFor, pickRule, type PricingContext } from "@/lib/pricing";
 import { gateway, gatewayFor, modeProblem, paidButNotReal, paymentMode, supplierIsLive, testPayment, type CallbackResult } from "@/lib/payments";
@@ -120,7 +120,8 @@ async function createDraft(actor: Actor, data: {
  * saw is shown as a price change before they pay.
  */
 async function reviewFlight(search: FlightSearch, priceIds: string[]) {
-  if (!priceIds.length || priceIds.length > 2) throw new BookingError("Please pick a flight first.");
+  // One fare for the whole trip, or one for each flight of it.
+  if (!priceIds.length || priceIds.length > searchLegs(search).length) throw new BookingError("Please pick a flight first.");
   // The fare must have been quoted for exactly these travellers, dates and cabin.
   // An id we don't remember says nothing about what it was quoted for, so it needs a new search too.
   if (priceIds.some((id) => shownNet(id) === undefined)) throw new BookingError("This fare is no longer available. Please search again and pick a flight.", "SEARCH");
@@ -144,14 +145,25 @@ async function reviewFlight(search: FlightSearch, priceIds: string[]) {
 }
 
 /** The reviewed flights have to be the route and dates of the search: policy and pricing go by those. */
-function assertSameTrip(option: { segments: { from: string; to: string; depart: string; arrive: string }[] }, q: FlightSearch) {
+function assertSameTrip(option: { segments: FlightSegment[] }, q: FlightSearch) {
   const s = option.segments;
+  if (q.legs) return assertSameLegs(s, q.legs);
   const back = q.returnDate ? s.findIndex((x, i) => i > 0 && x.from === q.to && s[i - 1].to === q.to && x.depart.slice(0, 10) === q.returnDate) : -1;
   const lastOut = q.returnDate ? s[back - 1] : s.at(-1);
   const ok = s[0]?.from === q.from && s[0].depart.slice(0, 10) === q.date && lastOut?.to === q.to && (!q.returnDate || (back > 0 && s.at(-1)?.to === q.from));
   if (!ok) throw new BookingError("These flights don't match your search. Please search again.", "SEARCH");
   // Both times are on the clock of the city they turn round in.
   if (q.returnDate && s[back].depart <= s[back - 1].arrive) throw new BookingError("The return flight leaves before you arrive. Please pick a later return flight.", "OVERLAP");
+}
+
+function assertSameLegs(segments: FlightSegment[], legs: FlightLegQuery[]) {
+  const ways = tripWays(segments);
+  const ok =
+    ways.length === legs.length &&
+    legs.every((l, i) => ways[i][0].from === l.from && ways[i][0].depart.slice(0, 10) === l.date && ways[i].at(-1)!.to === l.to);
+  if (!ok) throw new BookingError("These flights don't match your search. Please search again.", "SEARCH");
+  const clash = ways.findIndex((w, i) => i > 0 && w[0].depart <= ways[i - 1].at(-1)!.arrive);
+  if (clash > 0) throw new BookingError(`Flight ${clash + 1} leaves before flight ${clash} lands. Please pick a later one.`, "OVERLAP");
 }
 
 const sessionEnd = (seconds: number) => new Date(Date.now() + Math.min(3600, Math.max(60, seconds || 900)) * 1000).toISOString();
@@ -267,7 +279,6 @@ export async function createFlightDraft(actor: Actor, search: FlightSearch, pick
       ? { ...review, priceChanged: true, oldTotal: shownTotal }
       : review;
   const first = r.option.segments[0];
-  const lastOnward = r.option.segments.filter((s) => !isReturnSeg(s)).at(-1) ?? first;
   const it: Itinerary = {
     kind: "FLIGHT",
     search,
@@ -282,17 +293,18 @@ export async function createFlightDraft(actor: Actor, search: FlightSearch, pick
     sessionExpiresAt: sessionEnd(r.sessionSeconds),
   };
   const pax = search.pax.adults + search.pax.children + search.pax.infants;
+  const lastDate = search.returnDate ?? search.legs?.at(-1)?.date;
   return createDraft(actor, {
     product: "FLIGHT",
     supplierRef: r.supplierRef,
     supplierItemId: priceIds.join(","),
-    title: `${search.from} → ${search.to}${search.returnDate ? " → " + search.from : ""}`,
-    subtitle: `${fmtDate(search.date)}${search.returnDate ? " – " + fmtDate(search.returnDate) : ""} · ${first.airlineName} · ${pax} traveller${pax > 1 ? "s" : ""}`,
+    title: tripRoute(searchLegs(search)),
+    subtitle: `${fmtDate(search.date)}${lastDate ? " – " + fmtDate(lastDate) : ""} · ${first.airlineName} · ${pax} traveller${pax > 1 ? "s" : ""}`,
     travelDate: parseDay(search.date),
-    endDate: search.returnDate ? parseDay(search.returnDate) : undefined,
+    endDate: lastDate ? parseDay(lastDate) : undefined,
     itinerary: it,
     net: r.total,
-    ctx: { airline: first.airline, origin: search.from, destination: lastOnward.to === search.to ? search.to : search.to, cabin: search.cabin, domestic: isDomestic(search.from, search.to) },
+    ctx: { airline: first.airline, origin: search.from, destination: search.to, cabin: search.cabin, domestic: searchLegs(search).every((l) => isDomestic(l.from, l.to)) },
   });
 }
 
@@ -310,7 +322,20 @@ export async function createHotelDraft(actor: Actor, search: HotelSearch, hotelI
     subtitle: `${r.hotel.city} · ${fmtDate(search.checkIn)} – ${fmtDate(search.checkOut)} · ${nights} night${nights > 1 ? "s" : ""} · ${guests} guest${guests > 1 ? "s" : ""}`,
     travelDate: parseDay(search.checkIn),
     endDate: parseDay(search.checkOut),
-    itinerary: { kind: "HOTEL", search, hotel: r.hotel, room: r.room, cancellation: r.cancellation, penalties: r.penalties, nights, priceChanged: r.priceChanged && r.oldTotal ? { from: r.oldTotal, to: r.total } : undefined },
+    itinerary: {
+      kind: "HOTEL",
+      search,
+      hotel: r.hotel,
+      room: r.room,
+      cancellation: r.cancellation,
+      penalties: r.penalties,
+      nights,
+      priceChanged: r.priceChanged && r.oldTotal ? { from: r.oldTotal, to: r.total } : undefined,
+      panRequired: r.panRequired,
+      passportRequired: r.passportRequired,
+      holdAllowed: r.holdAllowed,
+      holdUntil: r.holdUntil,
+    },
     net: r.total,
     ctx: { city: search.city, stars: r.hotel.stars },
   });
@@ -438,7 +463,7 @@ export function validateDetails(it: Itinerary, input: CheckoutInput): string[] {
   if (!isEmailAddress(input.contact.email.trim())) errs.push("Enter a valid email address.");
   if (input.contact.phone.replace(/\D/g, "").length < 10) errs.push("Enter a valid 10-digit mobile number.");
   const expected =
-    it.kind === "FLIGHT" ? it.search.pax.adults + it.search.pax.children + it.search.pax.infants : it.kind === "HOTEL" ? it.search.rooms.length : it.kind === "INSURANCE" ? it.search.travellers : 1;
+    it.kind === "FLIGHT" ? it.search.pax.adults + it.search.pax.children + it.search.pax.infants : it.kind === "HOTEL" ? it.search.rooms.reduce((a, r) => a + r.adults + r.children, 0) : it.kind === "INSURANCE" ? it.search.travellers : 1;
   if (input.travellers.length < expected) errs.push(`Please add details for all ${expected} traveller${expected > 1 ? "s" : ""}.`);
   // Everyone travelling was priced, and everyone priced is travelling.
   if (input.travellers.length > expected) errs.push(`This booking is priced for ${expected} traveller${expected > 1 ? "s" : ""}. Please search again to add more.`);
@@ -447,6 +472,7 @@ export function validateDetails(it: Itinerary, input: CheckoutInput): string[] {
     const { adults, children, infants } = it.search.pax;
     if (n("ADULT") !== adults || n("CHILD") !== children || n("INFANT") !== infants) errs.push("The travellers don't match the adults, children and infants this fare was priced for. Please search again.");
   }
+  if (it.kind === "HOTEL" && input.travellers.length === expected) errs.push(...hotelGuestErrors(it, input.travellers));
   input.travellers.forEach((t, i) => {
     if (t.dob && !isPastDay(t.dob)) errs.push(`Traveller ${i + 1}: enter a valid date of birth.`);
     else if (t.dob && it.kind === "FLIGHT" && PAX_AGES[t.type]) {
@@ -470,6 +496,23 @@ export function validateDetails(it: Itinerary, input: CheckoutInput): string[] {
   if (input.cab?.request && input.cab.request.length > 200) errs.push("Keep the special request under 200 characters.");
   if (input.gst?.number && !validGstin(input.gst.number)) errs.push(GSTIN_ERROR);
   if (input.gst?.number && input.gst.email && !isEmailAddress(input.gst.email.trim())) errs.push("Enter a valid email address for the GST details.");
+  return errs;
+}
+
+const PAN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+
+/** The guests are listed room by room, adults first, because that is how the room is booked. */
+function hotelGuestErrors(it: Extract<Itinerary, { kind: "HOTEL" }>, travellers: CheckoutInput["travellers"]) {
+  const errs: string[] = [];
+  const slots = it.search.rooms.flatMap((r, room) => [...Array.from({ length: r.adults }, (_, a) => ({ type: "ADULT", room, lead: a === 0 })), ...Array.from({ length: r.children }, () => ({ type: "CHILD", room, lead: false }))]);
+  if (travellers.some((t, i) => t.type !== slots[i].type)) return ["The guests don't match the rooms you searched for. Please search again."];
+  const leads = travellers.filter((_, i) => slots[i].lead).map((t) => t.firstName.trim().toLowerCase());
+  if (new Set(leads).size !== leads.length) errs.push("Give each room's lead guest a different first name: the hotel tells the rooms apart by it.");
+  travellers.forEach((t, i) => {
+    if (it.panRequired && t.type === "ADULT" && !PAN.test(t.pan ?? "")) errs.push(`Guest ${i + 1}: this hotel needs each adult's PAN, such as ABCDE1234F.`);
+    if (it.passportRequired && (!t.passportNo || !t.passportExpiry || !t.dob)) errs.push(`Guest ${i + 1}: this hotel needs the passport number, its expiry date and the date of birth.`);
+    else if (it.passportRequired && t.passportExpiry! <= it.search.checkOut) errs.push(`Guest ${i + 1}: the passport must be valid beyond the stay.`);
+  });
   return errs;
 }
 
@@ -503,10 +546,15 @@ export async function saveDetails(bookingId: string, input: CheckoutInput) {
   }
   const travellers: Traveller[] = input.travellers.map((t, i) => ({
     ...t,
+    // Only kept when the hotel asks for it.
+    pan: it.kind === "HOTEL" && it.panRequired && t.type === "ADULT" ? t.pan : undefined,
     firstName: t.firstName.trim(),
     lastName: t.lastName.trim(),
     ...extrasByTraveller(addons, i),
   }));
+  if (it.kind === "HOTEL" && it.held && whoTravels(JSON.stringify(travellers)) !== whoTravels(b.travellers)) {
+    throw new BookingError("The hotel is holding this room in these guests' names, so they can't be changed. Call us if a name is wrong.", "LOCKED");
+  }
   const addonsTotal = addons.reduce((a, x) => a + x.amount, 0);
   // Travel insurance with the flight: priced again for the real travellers' ages.
   let cover: FlightCover | null = null;
@@ -719,6 +767,10 @@ async function renewOffer(b: Booking, it: Itinerary) {
   if (late) throw new BookingError(late, "SEARCH");
   await renewInsurance(b, it);
   if (it.kind === "FLIGHT") await renewFlightHold(b, it);
+  // A hold that was released or has run out took its reservation with it, so there is nothing left to pay for.
+  if (it.kind === "HOTEL" && it.held && (it.held.released || Date.parse(it.held.until) < Date.now() + 5 * 60_000)) {
+    throw new BookingError("The hold on this room has ended, so nothing was charged. Please search again.", "SEARCH");
+  }
 }
 
 /** TripJack's servers are set per product. One still on a test server isn't sold for real money. */
@@ -945,6 +997,70 @@ const PENDING_TEXT: Record<string, string> = {
   INSURANCE: "Your policy is being issued",
 };
 
+/** What the supplier is sent to book a saved trip. */
+function bookRequest(b: Booking, it: Itinerary) {
+  const gst = safeJson<{ gst?: CheckoutInput["gst"] }>(b.gstDetails, {}).gst ?? undefined;
+  return {
+    supplierRef: b.supplierRef ?? "",
+    amount: b.supplierFare + b.addonsTotal,
+    travellers: safeJson<Traveller[]>(b.travellers, []),
+    contact: { email: b.contactEmail ?? "", phone: b.contactPhone ?? "", name: b.contactName ?? "" },
+    gst,
+    extra:
+      it.kind === "FLIGHT"
+        ? { firstSegmentId: it.option.segments[0]?.id, emergencyContact: it.requires.emergencyContact }
+        : it.kind === "HOTEL"
+          ? { rooms: it.search.rooms.length, occupancy: it.search.rooms, held: !!it.held && !it.held.released }
+          : it.kind === "CAB"
+            ? { cab: it.cab, search: it.search, flightNo: it.notes?.flightNo, request: it.notes?.request }
+            : { plan: it.plan, search: it.search },
+  };
+}
+
+/** Why a hotel booking can't be held now, or null when it can. */
+export function holdProblem(b: Booking & { payments: { status: string }[] }, it: Itinerary | null): string | null {
+  if (it?.kind !== "HOTEL" || !hotels().hold) return "Only hotel rooms can be held.";
+  if (!EDITABLE.includes(b.status) || b.payments.some((p) => p.status === "SUCCESS")) return "Only an unpaid booking can be held.";
+  if (it.held) return "This room has already been held once.";
+  if (!it.holdAllowed || !it.holdUntil || Date.parse(it.holdUntil) < Date.now() + 10 * 60_000) return "The supplier doesn't allow this room to be held.";
+  if (!b.contactEmail || b.travellers === "[]") return "Add the guest and contact details first.";
+  if (supplierOf(b) !== supplierMode()) return "This price is from another booking system.";
+  return null;
+}
+
+/** Keeps a hotel room in the guests' names without paying the supplier yet. Staff only. */
+export async function holdHotel(bookingId: string) {
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  const it = safeJson<Itinerary | null>(b.itinerary, null);
+  const why = holdProblem(b, it);
+  if (why || it?.kind !== "HOTEL") throw new BookingError(why ?? "This booking can't be held.", "LOCKED");
+  // Written down before the supplier is asked, so the reservation is never used twice.
+  const held = { at: new Date().toISOString(), until: it.holdUntil! };
+  const claimed = await db.booking.updateMany({ where: { id: b.id, updatedAt: b.updatedAt }, data: { itinerary: JSON.stringify({ ...it, held }) } });
+  if (!claimed.count) throw new BookingError("This booking has just changed. Please reload the page.", "LOCKED");
+  const res = await hotels().hold!(bookRequest(b, it));
+  if (res.ok) return held;
+  // No hold to show for it. The reference may still have been used, so the room has to be searched again.
+  await db.booking.update({ where: { id: b.id }, data: { itinerary: JSON.stringify({ ...it, held: { ...held, released: new Date().toISOString() } }) } });
+  throw new BookingError(`The supplier didn't hold the room: ${res.message}. Check it on TripJack, then search again.`, "SUPPLIER");
+}
+
+/** Gives a held room back. Staff only. */
+export async function releaseHotelHold(bookingId: string) {
+  const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
+  if (!b) throw new BookingError("Booking not found", "NOT_FOUND");
+  const it = safeJson<Itinerary | null>(b.itinerary, null);
+  if (it?.kind !== "HOTEL" || !it.held || it.held.released) throw new BookingError("There is no held room to release.", "LOCKED");
+  // Money taken means it is a booking to cancel, not a hold to drop.
+  if (b.payments.some((p) => p.status === "SUCCESS")) throw new BookingError("This booking has been paid. Cancel it instead.", "LOCKED");
+  const p = amendableFor(b);
+  if (!p?.cancel) throw new BookingError("Release this room on the supplier's portal.", "UNSUPPORTED");
+  const res = await p.cancel(b.supplierRef ?? "", { paid: 0 });
+  if (!res.ok) throw new BookingError(`The supplier didn't release the room: ${res.message}`, "SUPPLIER");
+  await db.booking.update({ where: { id: b.id }, data: { itinerary: JSON.stringify({ ...it, held: { ...it.held, released: new Date().toISOString() } }) } });
+}
+
 /** Books with the supplier after money is secured. If the supplier fails, the money is refunded or waits for approval. */
 export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
   const b = await db.booking.findUnique({ where: { id: bookingId }, include: { payments: true } });
@@ -953,23 +1069,7 @@ export async function fulfill(bookingId: string): Promise<CheckoutOutcome> {
   if (b.status !== "PENDING_PAYMENT") throw new BookingError("This booking isn't waiting to be booked.", "LOCKED");
   if (!fullyPaid(b)) throw new BookingError("The money held for this booking doesn't cover its total, so it can't be booked.", "UNDERPAID");
   const it = safeJson<Itinerary>(b.itinerary, null as unknown as Itinerary);
-  const travellers = safeJson<Traveller[]>(b.travellers, []);
-  const gst = safeJson<{ gst?: CheckoutInput["gst"] }>(b.gstDetails, {}).gst ?? undefined;
-  const req = {
-    supplierRef: b.supplierRef ?? "",
-    amount: b.supplierFare + b.addonsTotal,
-    travellers,
-    contact: { email: b.contactEmail ?? "", phone: b.contactPhone ?? "", name: b.contactName ?? "" },
-    gst: gst ?? undefined,
-    extra:
-      it.kind === "FLIGHT"
-        ? { firstSegmentId: it.option.segments[0]?.id }
-        : it.kind === "HOTEL"
-          ? { rooms: it.search.rooms.length }
-          : it.kind === "CAB"
-            ? { cab: it.cab, search: it.search, flightNo: it.notes?.flightNo, request: it.notes?.request }
-            : { plan: it.plan, search: it.search },
-  };
+  const req = bookRequest(b, it);
   let res: BookResult;
   try {
     // The last look before a supplier is asked for a real booking.

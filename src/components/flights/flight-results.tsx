@@ -5,7 +5,7 @@ import { useSessionState } from "@/lib/use-session-state";
 import { ArrowRight, Clock3, IndianRupee, SlidersHorizontal, Sparkles, Sunrise } from "lucide-react";
 import { startBookingAction } from "@/app/actions/booking";
 import { Alert, AirlineLogo, EmptyState, Spinner } from "@/components/ui";
-import type { FlightSearch } from "@/lib/providers/types";
+import { returnPairOk, type FlightSearch } from "@/lib/providers/types";
 import { cn, fmtDate, fmtTime, minutesToDuration, money } from "@/lib/format";
 import { FareOptions, FlightCard, LegRow, paxNote } from "./flight-card";
 import { FlightDetails, Sheet } from "./flight-details";
@@ -26,17 +26,36 @@ function sortList(list: VFlight[], key: SortKey) {
   return out.sort((a, b) => score(a) - score(b));
 }
 
-export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onward: VFlight[]; ret: VFlight[]; cities: { from: string; to: string } }) {
+const NONE: VFlight[][] = [];
+
+export function FlightResults({
+  q,
+  onward,
+  ret,
+  cities,
+  legs = NONE,
+  legTitles = [],
+}: {
+  q: FlightSearch;
+  onward: VFlight[];
+  ret: VFlight[];
+  cities: { from: string; to: string };
+  /** Multi-city priced flight by flight: the choices for each, with a title for each. */
+  legs?: VFlight[][];
+  legTitles?: string[];
+}) {
   const router = useRouter();
   // Round trips are two lists to pick from, or one list where each fare covers both ways (international).
   const roundTrip = !!q.returnDate && ret.length > 0;
+  const byLeg = legs.length > 0;
+  const multiCombo = !byLeg && !!q.legs;
   const backs = useMemo(() => onward.flatMap((x) => (x.back ? [x.back] : [])), [onward]);
   const pax = q.pax.adults + q.pax.children + q.pax.infants;
   const searchJson = useMemo(() => JSON.stringify(q), [q]);
-  const all = useMemo(() => [...onward, ...ret], [onward, ret]);
+  const all = useMemo(() => [...onward, ...ret, ...legs.flat()], [onward, ret, legs]);
 
   const keepKey = `mt:fr:${searchJson}`;
-  const [sort, setSort] = useSessionState<SortKey>(`${keepKey}:sort`, roundTrip ? "cheapest" : "best");
+  const [sort, setSort] = useSessionState<SortKey>(`${keepKey}:sort`, roundTrip || byLeg ? "cheapest" : "best");
   const [filters, setFilters] = useSessionState<FlightFilters>(`${keepKey}:filters`, { ...EMPTY_FILTERS, stops: q.directOnly ? [0] : [] });
   const [sheet, setSheet] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -53,7 +72,19 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
     // The cheapest one that leaves after the picked flight has landed, when there is one.
     const landed = cheapestOf(onward)?.arrive ?? "";
     const r = cheapestOf(ret.filter((x) => x.depart > landed)) ?? cheapestOf(ret);
-    return { id: r?.id ?? "", fare: r?.fares[0]?.id ?? "" };
+    // Its cheapest fare that can be bought with the one picked on the way out.
+    const out = cheapestOf(onward)?.fares[0]?.returnPair;
+    return { id: r?.id ?? "", fare: (r?.fares.find((f) => returnPairOk(out, f.returnPair)) ?? r?.fares[0])?.id ?? "" };
+  });
+
+  // Multi-city picks: the cheapest flight for each that leaves after the one before has landed.
+  const [picks, setPicks] = useState(() => {
+    let landed = "";
+    return legs.map((list) => {
+      const f = cheapestOf(list.filter((x) => x.depart > landed)) ?? cheapestOf(list);
+      landed = f?.arrive ?? landed;
+      return { id: f?.id ?? "", fare: f?.fares[0]?.id ?? "" };
+    });
   });
 
   useEffect(() => {
@@ -65,9 +96,11 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
 
   const fOnward = useMemo(() => sortList(applyFilters(onward, filters, "onward"), sort), [onward, filters, sort]);
   const fReturn = useMemo(() => sortList(applyFilters(ret, filters, "return"), sort), [ret, filters, sort]);
+  const fLegs = useMemo(() => legs.map((list) => sortList(applyFilters(list, filters, "onward"), sort)), [legs, filters, sort]);
+  const showing = fOnward.length + fReturn.length + fLegs.reduce((a, l) => a + l.length, 0);
   const n = activeCount(filters);
 
-  const base = applyFilters(onward, filters, "onward");
+  const base = applyFilters(byLeg ? legs[0] : onward, filters, "onward");
   const stats = {
     best: base.length ? sortList(base, "best")[0] : null,
     cheapest: base.length ? sortList(base, "cheapest")[0] : null,
@@ -85,21 +118,30 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
   ];
 
   const filterPanel = (
-    <FilterPanel all={all} onward={onward} ret={roundTrip ? ret : backs} value={filters} onChange={(f) => { setFilters(f); setLimit(PAGE); }} roundTrip={roundTrip || backs.length > 0} fromCode={q.from} toCode={q.to} />
+    <FilterPanel all={all} onward={byLeg ? all : onward} ret={roundTrip ? ret : backs} value={filters} onChange={(f) => { setFilters(f); setLimit(PAGE); }} roundTrip={roundTrip || backs.length > 0} fromCode={q.from} toCode={q.to} />
   );
 
   const selO = onward.find((x) => x.id === pickO.id);
   const selR = ret.find((x) => x.id === pickR.id);
   const fareO = selO?.fares.find((x) => x.id === pickO.fare) ?? selO?.fares[0];
   const fareR = selR?.fares.find((x) => x.id === pickR.fare) ?? selR?.fares[0];
+  const unpaired = !!fareO && !!fareR && !returnPairOk(fareO.returnPair, fareR.returnPair);
   const overlap = roundTrip && !!selO && !!selR && selR.depart <= selO.arrive;
   const total = (fareO?.price ?? 0) + (fareR?.price ?? 0);
+
+  const chosen = legs.map((list, i) => {
+    const f = list.find((x) => x.id === picks[i]?.id);
+    return { f, fare: f?.fares.find((x) => x.id === picks[i]?.fare) ?? f?.fares[0] };
+  });
+  // The first flight that leaves before the one ahead of it lands.
+  const clash = chosen.findIndex((c, i) => i > 0 && !!c.f && !!chosen[i - 1].f && c.f.depart <= chosen[i - 1].f!.arrive);
+  const legsTotal = chosen.reduce((a, c) => a + (c.fare?.price ?? 0), 0);
 
   return (
     <div className="mt-5 grid gap-6 lg:grid-cols-[17.5rem_minmax(0,1fr)]">
       {/* Desktop filters */}
       <aside className="hidden lg:block" aria-label="Filters">
-        <div className={cn("sticky top-20 overflow-y-auto rounded-2xl scrollbar-thin border border-ink-100 bg-white p-5 shadow-soft", roundTrip ? "max-h-[calc(100dvh-12rem)]" : "max-h-[calc(100dvh-6rem)]")}>
+        <div className={cn("sticky top-20 overflow-y-auto rounded-2xl scrollbar-thin border border-ink-100 bg-white p-5 shadow-soft", roundTrip || byLeg ? "max-h-[calc(100dvh-12rem)]" : "max-h-[calc(100dvh-6rem)]")}>
           <div className="mb-5 flex items-center justify-between">
             <p className="text-base font-extrabold text-ink-900">Filters</p>
             {n > 0 && (
@@ -163,7 +205,7 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
         {n > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
             <span className="font-semibold text-ink-500">
-              Showing {fOnward.length + fReturn.length} of {all.length} flights
+              Showing {showing} of {all.length} flights
             </span>
             <button type="button" onClick={() => setFilters(EMPTY_FILTERS)} className="rounded-full bg-white px-2.5 py-1 font-bold text-brand-700 ring-1 ring-brand-200 hover:bg-brand-50">
               Clear filters
@@ -171,7 +213,56 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
           </div>
         )}
 
-        {!roundTrip ? (
+        {byLeg ? (
+          <>
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-4">
+              {fLegs.map((list, i) => (
+                <Leg
+                  key={i}
+                  title={legTitles[i]}
+                  date={q.legs![i].date}
+                  list={list}
+                  pick={picks[i]}
+                  expect={q.legs![i]}
+                  onPick={(p) => setPicks((all) => all.map((old, at) => (at === i ? p : old)))}
+                  onDetails={setDetail}
+                  onClear={() => setFilters(EMPTY_FILTERS)}
+                />
+              ))}
+            </div>
+            <div className="h-28" aria-hidden />
+            <div data-results-bar className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-ink-900 pb-[env(safe-area-inset-bottom)] text-white shadow-[0_-10px_40px_-10px_rgb(19_23_47/0.5)]">
+              {clash > 0 && (
+                <p role="alert" className="container-page pt-3 text-sm font-semibold text-amber-300">
+                  Flight {clash + 1} leaves before flight {clash} lands. Please pick a later one.
+                </p>
+              )}
+              <form action={formAction} className="container-page flex items-center gap-3 py-3 sm:gap-6">
+                <input type="hidden" name="product" value="FLIGHT" />
+                <input type="hidden" name="search" value={searchJson} />
+                <input type="hidden" name="priceIds" value={chosen.map((c) => c.fare?.id ?? "").join(",")} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs text-white/70">{chosen.map((c) => (c.f ? `${fmtTime(c.f.depart)}–${fmtTime(c.f.arrive)}` : "—")).join(" · ")}</p>
+                  <p className="text-[11px] text-white/60">{chosen.length} flights</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-lg font-extrabold tabular md:text-2xl">{money(legsTotal)}</p>
+                  <p className="text-[11px] text-white/60 md:text-xs">Total {paxNote(pax)}</p>
+                </div>
+                <button
+                  type="submit"
+                  disabled={isPending || chosen.some((c) => !c.fare) || clash > 0}
+                  aria-busy={isPending}
+                  className="inline-flex h-12 shrink-0 items-center gap-2 rounded-xl bg-accent-500 px-5 text-sm font-bold text-white transition hover:bg-accent-600 disabled:opacity-70 sm:px-7"
+                >
+                  {isPending ? <Spinner className="h-4 w-4" /> : null}
+                  {isPending ? "Holding fares…" : "Book now"}
+                  {!isPending && <ArrowRight className="h-4 w-4" aria-hidden />}
+                </button>
+              </form>
+            </div>
+          </>
+        ) : !roundTrip ? (
           <div className="mt-4 space-y-3">
             {fOnward.length === 0 ? (
               <NoMatch onClear={() => setFilters(EMPTY_FILTERS)} />
@@ -186,6 +277,7 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
                   onDetails={() => setDetail(f)}
                   badge={f.id === cheapestId ? "Cheapest" : f.id === fastestId ? "Fastest" : null}
                   expect={{ from: q.from, to: q.to }}
+                  expectLater={multiCombo ? q.legs!.slice(1) : undefined}
                   renderFares={() => (
                     <FareOptions f={f} pax={pax} pendingId={pendingId} disabled={isPending} formAction={formAction} searchJson={searchJson} onSubmitFare={setPendingId} />
                   )}
@@ -224,6 +316,11 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
             </div>
             <div className="h-28" aria-hidden />
             <div data-results-bar className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-ink-900 pb-[env(safe-area-inset-bottom)] text-white shadow-[0_-10px_40px_-10px_rgb(19_23_47/0.5)]">
+              {!overlap && unpaired && (
+                <p role="alert" className="container-page pt-3 text-sm font-semibold text-amber-300">
+                  A Special Return fare only goes with its partner on the other flight. Pick two that go together, or another fare type.
+                </p>
+              )}
               {overlap && (
                 <p role="alert" className="container-page pt-3 text-sm font-semibold text-amber-300">
                   This return flight leaves before you arrive. Please pick a later one.
@@ -251,7 +348,7 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
                 </div>
                 <button
                   type="submit"
-                  disabled={isPending || !fareO || !fareR || overlap}
+                  disabled={isPending || !fareO || !fareR || overlap || unpaired}
                   aria-busy={isPending}
                   className="inline-flex h-12 shrink-0 items-center gap-2 rounded-xl bg-accent-500 px-5 text-sm font-bold text-white transition hover:bg-accent-600 disabled:opacity-70 sm:px-7"
                 >
@@ -276,7 +373,7 @@ export function FlightResults({ q, onward, ret, cities }: { q: FlightSearch; onw
               Clear all
             </button>
             <button type="button" onClick={() => setSheet(false)} className="h-12 flex-[2] rounded-xl bg-brand-600 text-sm font-bold text-white">
-              Show {fOnward.length + fReturn.length} flights
+              Show {showing} flights
             </button>
           </div>
         }

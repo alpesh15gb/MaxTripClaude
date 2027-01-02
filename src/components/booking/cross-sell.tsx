@@ -6,7 +6,7 @@ import { ArrowRight, BedDouble, Car, ShieldCheck, Plane } from "lucide-react";
 import type { Itinerary } from "@/lib/booking/types";
 import { airportOf } from "@/lib/airports";
 import { AIRPORTS, CITIES, CITY_BY_CODE, isDomestic, sellsCity } from "@/lib/providers/mock/data";
-import { isReturnSeg } from "@/lib/providers/types";
+import { searchLegs, tripWays } from "@/lib/providers/types";
 import { cabSearchUrl, flightSearchUrl, hotelSearchUrl, insuranceSearchUrl } from "@/lib/search-params";
 import { addDays, toDay } from "@/lib/format";
 
@@ -24,8 +24,12 @@ const airportForCity = (name: string) => AIRPORTS.find((a) => a.city.toLowerCase
 export function crossSellFor(it: Itinerary): Offer[] {
   const out: Offer[] = [];
   if (it.kind === "FLIGHT") {
-    const onward = it.option.segments.filter((s) => !isReturnSeg(s));
+    // The first place the trip goes to.
+    const onward = tripWays(it.option.segments)[0];
     const last = onward[onward.length - 1];
+    const asked = searchLegs(it.search);
+    const abroad = asked.find((l) => !isDomestic(l.from, l.to));
+    const endDate = it.search.returnDate ?? it.search.legs?.at(-1)?.date;
     const ap = airportOf(last.to);
     const pax = it.search.pax;
     if (ap?.country === "India") {
@@ -40,7 +44,7 @@ export function crossSellFor(it: Itinerary): Offer[] {
     const cc = ap ? cityCode(ap.city) : undefined;
     if (cc && sellsCity(cc)) {
       out.push({
-        href: hotelSearchUrl({ city: cc, checkIn: last.arrive.slice(0, 10), checkOut: it.search.returnDate ?? toDay(addDays(new Date(last.arrive.slice(0, 10)), 2)), rooms: [{ adults: Math.min(4, Math.max(1, pax.adults)), children: Math.min(3, pax.children) }] }),
+        href: hotelSearchUrl({ city: cc, checkIn: last.arrive.slice(0, 10), checkOut: it.search.returnDate ?? it.search.legs?.[1].date ?? toDay(addDays(new Date(last.arrive.slice(0, 10)), 2)), rooms: [{ adults: Math.min(4, Math.max(1, pax.adults)), children: Math.min(3, pax.children) }] }),
         icon: BedDouble,
         title: `Stays in ${ap!.city}`,
         body: "Hand-picked hotels with free cancellation.",
@@ -49,10 +53,10 @@ export function crossSellFor(it: Itinerary): Offer[] {
     }
     if (OFFER.insurance) out.push({
       href: insuranceSearchUrl({
-        tripType: isDomestic(it.search.from, it.search.to) ? "DOMESTIC" : "INTERNATIONAL",
-        destination: ap?.city ?? it.search.to,
+        tripType: abroad ? "INTERNATIONAL" : "DOMESTIC",
+        destination: abroad && it.search.legs ? (airportOf(abroad.to)?.city ?? abroad.to) : (ap?.city ?? it.search.to),
         startDate: it.search.date,
-        endDate: it.search.returnDate ?? it.search.date,
+        endDate: endDate ?? it.search.date,
         travellers: pax.adults + pax.children,
         ages: [],
       }),
