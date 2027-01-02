@@ -4,11 +4,12 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { assertTestServers, cancelAll, certifyPace, checkConfig, checkHold, FLIGHT_CASES, HOTEL_CASES, rerun, results, runFlights, runHotels, type CertifyConfig } from "@/lib/providers/tripjack/certify";
+import { assertTestServers, cancelAll, certifyPace, checkConfig, checkHold, FLIGHT_CASES, flightPicks, HOTEL_CASES, rerun, results, runFlights, runHotels, type CertifyConfig } from "@/lib/providers/tripjack/certify";
+import { tripjackFlights } from "@/lib/providers/tripjack/flights";
 import { pace } from "@/lib/providers/tripjack/hotels";
 import { tj } from "@/lib/providers/tripjack/client";
 import { recordTripjack, type WireCall } from "@/lib/providers/tripjack/record";
-import { returnPairOk } from "@/lib/providers/types";
+import { returnPairOk, type FlightOption, type FlightSearchResult } from "@/lib/providers/types";
 
 const KEY = "certify-secret-key-123";
 type Body = Record<string, unknown> & { [k: string]: unknown };
@@ -16,7 +17,7 @@ const reply = (data: unknown) => new Response(JSON.stringify(data), { status: 20
 const ok = { status: { success: true, httpStatus: 200 } };
 
 /** What the made-up TripJack does wrong, for the tests that ask for it. */
-const trouble = { reviewsToRefuse: 0, slowBookings: 0, cancelTimesOut: false, noOrder: false };
+const trouble = { reviewsToRefuse: 0, slowBookings: 0, cancelTimesOut: false, noOrder: false, cancelGatewayErrors: 0, noCharges: false, noFlightCancel: false };
 
 /* ---- flights ---- */
 const INDIAN = new Set(["DEL", "BOM", "BLR", "MAA"]);
@@ -93,8 +94,10 @@ function fakeTripJack(url: string, init: RequestInit): Response {
     case "/oms/v1/booking-details":
       return reply({ ...ok, order: { status: bookings.get(id) }, itemInfos: { AIR: { travellerInfos: [{ pnrDetails: { "DEL-BOM": "ABC123" } }] } }, echoed: KEY });
     case "/oms/v1/air/amendment/amendment-charges":
+      if (trouble.noCharges) return reply({ status: { success: false, httpStatus: 400 }, errors: [{ errCode: "2540", message: "Please contact support team to know the amendment charges" }] });
       return reply({ ...ok, trips: [] });
     case "/oms/v1/air/amendment/submit-amendment":
+      if (trouble.noFlightCancel) return reply({ status: { success: false, httpStatus: 400 }, errors: [{ errCode: "2563", message: "Unable to raise amendment. Please try again after sometime", details: "Supplier rejected auto cancellation" }] });
       return reply({ ...ok, amendmentId: "AMD1" });
     case "/oms/v1/air/amendment/amendment-details":
       return reply({ ...ok, amendmentStatus: "SUCCESS" });
@@ -118,6 +121,7 @@ function fakeTripJack(url: string, init: RequestInit): Response {
       return reply({ ...ok, order: { bookingId: id, status: trouble.slowBookings-- > 0 ? "IN_PROGRESS" : bookings.get(id) } });
     default:
       if (path.startsWith("/oms/v3/hotel/cancel-booking/")) {
+        if (trouble.cancelGatewayErrors-- > 0) return new Response("<html>Gateway Time-out</html>", { status: 504 });
         bookings.set(path.split("/").pop()!, "CANCELLED");
         if (trouble.cancelTimesOut) throw Object.assign(new Error("aborted"), { name: "AbortError" });
         return reply(ok);
@@ -146,6 +150,7 @@ beforeAll(() => {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => fakeTripJack(url, init));
   certifyPace.gap = 0;
   certifyPace.poll = 0;
+  certifyPace.cancelWait = 0;
   pace.gap = 0;
   pace.holdGap = 0;
 });
@@ -280,6 +285,51 @@ describe("TripJack certification run", () => {
     trouble.noOrder = false;
     expect(said.find((l) => l.startsWith("Flight case 1 "))).toContain("nothing to cancel");
     expect(results(dir).bookings.filter((b) => !b.cancelled)).toEqual([]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("tries other airlines, other fares and fares with enough seats", () => {
+    const option = (airline: string, ...fares: [string, number, number?][]) =>
+      ({ segments: [{ id: "s1", airline }, { id: "s2", airline }], fares: fares.map(([id, total, seatsLeft]) => ({ id, total, seatsLeft })) }) as unknown as FlightOption;
+    const res = {
+      onward: [option("6E", ["a1", 100], ["a2", 200]), option("6E", ["b1", 110]), option("AI", ["c1", 120, 1], ["c2", 220, 9]), option("UK", ["d1", 130, 1])],
+      return: [],
+    } as unknown as FlightSearchResult;
+    const picks = (pax: [number, number, number]) => flightPicks({ ...FLIGHT_CASES.find((c) => c.no === "2")!, pax }, res).map((p) => p.priceIds[0]);
+    expect(picks([1, 0, 0])).toEqual(["a1", "c1", "d1", "b1", "a2", "c2"]);
+    expect(picks([2, 2, 0])).toEqual(["a1", "c2", "b1", "a2"]);
+  });
+
+  it("waits for a ticket, and gets past a dropped cancellation and refused charges", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "certify-cancel-"));
+    const opts = { out: dir, config };
+    const log = (said: string[]) => ({ ...opts, log: (l: string) => said.push(l) });
+    // TripJack's server drops the first cancellation: it is sent again, and the logs show the answered one.
+    trouble.cancelGatewayErrors = 1;
+    await runHotels(opts, "4");
+    expect(results(dir).hotels["4"]).toMatchObject({ outcome: "DONE" });
+    expect(JSON.parse(readFileSync(join(dir, "hotels", "Test Case 4", "TJ Test Hotel Cancel Response.json"), "utf8")).status.success).toBe(true);
+    // A ticket that isn't issued at first is read again until it is.
+    const book = vi.spyOn(tripjackFlights, "book").mockImplementationOnce(async (r) => {
+      bookings.set(r.supplierRef, "SUCCESS");
+      return { ok: true, supplierRef: r.supplierRef, status: "PENDING", message: "Ticketing in progress" };
+    });
+    await runFlights(opts, "1");
+    book.mockRestore();
+    expect(results(dir).flights["1"]).toMatchObject({ outcome: "DONE" });
+    expect(results(dir).flights["1"].note).toBeUndefined();
+    // TripJack refuses the cancellation: its code and reason are reported.
+    const said: string[] = [];
+    trouble.noFlightCancel = true;
+    await cancelAll(log(said));
+    trouble.noFlightCancel = false;
+    expect(said.find((l) => l.startsWith("Flight case 1 "))).toContain("Supplier rejected auto cancellation (TripJack's supplier won't cancel it online)");
+    // Refused charges don't stop the cancellation itself.
+    trouble.noCharges = true;
+    await cancelAll(log(said));
+    trouble.noCharges = false;
+    expect(results(dir).bookings.filter((b) => !b.cancelled)).toEqual([]);
+    expect(existsSync(join(dir, "failed", "flights", "cancellation", `case-1 ${results(dir).flights["1"].bookingId}`))).toBe(false);
     rmSync(dir, { recursive: true, force: true });
   });
 

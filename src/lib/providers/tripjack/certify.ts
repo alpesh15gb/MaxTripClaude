@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { addDays, toDay } from "@/lib/format";
 import {
+  isUncertain,
   returnPairOk,
   tripWays,
   type BookRequest,
@@ -19,6 +20,7 @@ import {
   type FlightSegment,
   type HotelReview,
   type HotelSearch,
+  type SupplierError,
 } from "../types";
 import { tripjackBase, tripjackKey } from "./account";
 import { tripjackFlights } from "./flights";
@@ -68,7 +70,7 @@ export function assertTestServers() {
 }
 
 /** Between two tries, so TripJack doesn't see a burst. Tests set it to 0. */
-export const certifyPace = { gap: 700, tries: 6, hotelsPerCity: 10, reviewsPerCase: 25, poll: 5000, polls: 36 };
+export const certifyPace = { gap: 700, tries: 6, picks: 15, hotelsPerCity: 10, reviewsPerCase: 25, poll: 5000, polls: 36, cancelWait: 60000 };
 const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
 /* ---------------- the cases ---------------- */
@@ -202,8 +204,11 @@ export function writeFlightLogs(dir: string, calls: WireCall[]) {
 }
 
 export function writeHotelLogs(dir: string, calls: WireCall[]) {
-  const cancelAt = calls.findIndex((c) => c.path.startsWith("/oms/v3/hotel/cancel-booking/"));
-  const before = cancelAt < 0 ? calls : calls.slice(0, cancelAt);
+  const isCancel = (c: WireCall) => c.path.startsWith("/oms/v3/hotel/cancel-booking/");
+  const firstCancel = calls.findIndex(isCancel);
+  // A cancellation can be sent a second time: the logs show the one that was answered.
+  const cancelAt = calls.map(isCancel).lastIndexOf(true);
+  const before = firstCancel < 0 ? calls : calls.slice(0, firstCancel);
   pair(dir, "TJ test Hotel Search", lastOf(calls, "/hms/v3/hotel/listing"));
   pair(dir, "TJ test hotelDetail-search", lastOf(calls, "/hms/v3/hotel/pricing"));
   const review = lastOf(calls, "/hms/v3/hotel/review");
@@ -293,17 +298,43 @@ const fits = (o: FlightOption, want: Stops[]) => {
   const ways = tripWays(o.segments);
   return ways.length === want.length && ways.every((w, i) => stopsOf(w) === want[i]);
 };
-const plain = (o: FlightOption) => o.fares.find((f) => !f.returnPair);
+/**
+ * The flights to try, best first, each with the fare to ask for. TripJack often can't confirm a fare it
+ * has just listed, so one airline or one kind of fare mustn't use up every try: airlines take turns, then
+ * each flight's next fare. Fares with too few seats for the party are passed over, unless none is left.
+ */
+function choices(list: FlightOption[], seats: number): { option: FlightOption; fare: FareOption }[] {
+  const byAirline = new Map<string, FlightOption[]>();
+  for (const o of list) {
+    const key = airlinesOf(o).join("+");
+    byAirline.set(key, [...(byAirline.get(key) ?? []), o]);
+  }
+  const inTurn: FlightOption[] = [];
+  for (let n = 0; [...byAirline.values()].some((l) => l[n]); n++) for (const l of byAirline.values()) if (l[n]) inTurn.push(l[n]);
+  const take = (wanted: (f: FareOption) => boolean) => {
+    // A Special Return fare is only sold with its partner, so it is paired separately.
+    const fares = inTurn.map((option) => ({ option, fares: option.fares.filter((f) => !f.returnPair && wanted(f)) }));
+    const out: { option: FlightOption; fare: FareOption }[] = [];
+    for (let n = 0; fares.some((x) => x.fares[n]); n++) for (const x of fares) if (x.fares[n]) out.push({ option: x.option, fare: x.fares[n] });
+    return out;
+  };
+  const roomy = take((f) => f.seatsLeft === undefined || f.seatsLeft >= seats);
+  return (roomy.length ? roomy : take(() => true)).slice(0, certifyPace.picks);
+}
+const airlinesOf = (o: FlightOption) => [...new Set(o.segments.map((s) => s.airline))];
 
 /** The price ids worth trying for a case, best first. */
-export function flightPicks(c: FlightCase, res: FlightSearchResult): { priceIds: string[]; special: boolean }[] {
-  const picks: { priceIds: string[]; special: boolean }[] = [];
-  const add = (fares: (FareOption | undefined)[]) => {
-    if (fares.every(Boolean)) picks.push({ priceIds: fares.map((f) => f!.id), special: fares.some((f) => !!f!.returnPair) });
+export function flightPicks(c: FlightCase, res: FlightSearchResult): { priceIds: string[]; special: boolean; airlines: string[] }[] {
+  const picks: ReturnType<typeof flightPicks> = [];
+  const add = (parts: ({ option: FlightOption; fare: FareOption } | undefined)[]) => {
+    if (!parts.every(Boolean)) return;
+    picks.push({ priceIds: parts.map((p) => p!.fare.id), special: parts.some((p) => !!p!.fare.returnPair), airlines: parts.flatMap((p) => airlinesOf(p!.option)) });
   };
+  // Infants sit on a lap.
+  const seats = c.pax[0] + c.pax[1];
   if (res.legs) {
-    const lists = res.legs.map((l, i) => l.filter((o) => fits(o, [c.stops[i]])));
-    for (let n = 0; n < certifyPace.tries; n++) add(lists.map((l) => (l[n] ?? l[0]) && plain(l[n] ?? l[0])));
+    const lists = res.legs.map((l, i) => choices(l.filter((o) => fits(o, [c.stops[i]])), seats));
+    for (let n = 0; n < certifyPace.picks; n++) add(lists.map((l) => l[n % l.length]));
   } else if (res.return.length) {
     const out = res.onward.filter((o) => fits(o, [c.stops[0]]));
     const back = res.return.filter((o) => fits(o, [c.stops[1]]));
@@ -311,18 +342,23 @@ export function flightPicks(c: FlightCase, res: FlightSearchResult): { priceIds:
     if (c.special) {
       for (const a of out) {
         for (const f of a.fares.filter((x) => x.returnPair)) {
-          const g = back.filter((b) => later(a, b)).flatMap((b) => b.fares).find((x) => returnPairOk(f.returnPair, x.returnPair));
-          if (g) add([f, g]);
+          for (const b of back.filter((x) => later(a, x))) {
+            const g = b.fares.find((x) => returnPairOk(f.returnPair, x.returnPair));
+            if (!g) continue;
+            add([{ option: a, fare: f }, { option: b, fare: g }]);
+            break;
+          }
         }
         if (picks.length >= 2) break;
       }
     }
-    for (const a of out.slice(0, certifyPace.tries)) {
-      const b = back.find((x) => later(a, x) && plain(x));
-      if (b) add([plain(a), plain(b)]);
+    const returns = choices(back, seats);
+    for (const [i, a] of choices(out, seats).entries()) {
+      const after = returns.filter((b) => later(a.option, b.option));
+      add([a, after[i % after.length]]);
     }
   } else {
-    for (const o of res.onward.filter((x) => fits(x, c.stops)).slice(0, certifyPace.tries)) add([plain(o) ?? o.fares[0]]);
+    for (const choice of choices(res.onward.filter((x) => fits(x, c.stops)), seats)) add([choice]);
   }
   const seen = new Set<string>();
   return picks.filter((p) => !seen.has(p.priceIds.join()) && !!seen.add(p.priceIds.join()));
@@ -385,11 +421,13 @@ function flightRequest(c: FlightCase, cfg: CertifyConfig, q: FlightSearch, revie
 }
 
 /** TripJack often answers that a fare has just gone, so later dates are searched afresh. */
-const LATER_DAYS = [0, 9, 23];
+const LATER_DAYS = [0, 9, 23, 37];
 
 /** The first fare TripJack still has when asked to review it. */
 async function reviewedFare(c: FlightCase, cfg: CertifyConfig): Promise<{ q: FlightSearch; special: boolean; review: FlightReview }> {
   let lastError: unknown;
+  let tried = 0;
+  const airlines = new Set<string>();
   for (const later of LATER_DAYS) {
     const q = flightSearch(c, cfg, later);
     let picks: ReturnType<typeof flightPicks>;
@@ -406,6 +444,8 @@ async function reviewedFare(c: FlightCase, cfg: CertifyConfig): Promise<{ q: Fli
         review = await tripjackFlights.review(pick.priceIds, q);
       } catch (e) {
         lastError = e;
+        tried++;
+        for (const a of pick.airlines) airlines.add(a);
         continue;
       }
       // Try another fare for one that sells the extras.
@@ -413,6 +453,7 @@ async function reviewedFare(c: FlightCase, cfg: CertifyConfig): Promise<{ q: Fli
       return { q, special: pick.special, review };
     }
   }
+  if (tried) throw new Error(`${(lastError as Error).message} (${tried} fares tried, airlines ${[...airlines].join(", ")})`);
   throw lastError ?? new Error(`TripJack listed no ${c.stops.join(" + ")} flights for these dates`);
 }
 
@@ -421,9 +462,10 @@ async function runFlightCase(c: FlightCase, cfg: CertifyConfig, made: (b: MadeBo
   const { request, note } = flightRequest(c, cfg, q, review);
   if (review.seatSelection) await tripjackFlights.seatMap!(review.supplierRef, review.option).catch(() => note.push("seat map not given"));
   made({ product: "FLIGHT", case: c.no, bookingId: review.supplierRef, amount: request.amount, pax: q.pax });
-  const booked = await tripjackFlights.book(request);
+  const booked = await settled(tripjackFlights.status!, review.supplierRef, await tripjackFlights.book(request));
   if (c.special && !special) note.push("no Special Return pair offered, booked an ordinary fare");
-  if (booked.status !== "CONFIRMED") note.push(booked.message ?? booked.status);
+  if (booked.status === "PENDING") note.push("ticketing still in progress at TripJack");
+  else if (booked.status !== "CONFIRMED") note.push(booked.message ?? booked.status);
   return { outcome: booked.status === "FAILED" ? "FAILED" : "DONE", bookingId: review.supplierRef, note: note.join("; ") || undefined };
 }
 
@@ -511,12 +553,25 @@ async function countryId(value: string): Promise<string> {
 }
 
 /** TripJack says to read a booking every 5 s, for up to 180 s, until it settles. */
-async function settled(ref: string, res: BookResult): Promise<BookResult> {
+async function settled(status: (ref: string) => Promise<BookResult>, ref: string, res: BookResult): Promise<BookResult> {
   for (let i = 0; i < certifyPace.polls && res.status === "PENDING"; i++) {
     await sleep(certifyPace.poll);
-    res = await tripjackHotels.status!(ref).catch(() => res);
+    res = await status(ref).catch(() => res);
   }
   return res;
+}
+
+/** Sends the cancellation, and once more after a wait if TripJack's server gave no answer and the booking still stands. */
+async function cancelHotel(ref: string) {
+  try {
+    return await tripjackHotels.cancel!(ref);
+  } catch (e) {
+    if (!isUncertain(e)) throw e;
+    await sleep(certifyPace.cancelWait);
+    const now = await tripjackHotels.cancelStatus!(ref).catch(() => null);
+    if (now?.state === "DONE") return { ok: true, message: CANCEL_UNANSWERED };
+    return tripjackHotels.cancel!(ref);
+  }
 }
 
 async function runHotelCase(c: HotelCase, cfg: CertifyConfig, made: (b: MadeBooking) => void): Promise<CaseResult> {
@@ -537,15 +592,15 @@ async function runHotelCase(c: HotelCase, cfg: CertifyConfig, made: (b: MadeBook
     if (!held.ok) return failed(held.message);
     if (c.step === "autoHold") return done(`held until ${review.holdUntil}; run "check" after that`);
     if (c.step === "holdConfirm") {
-      const booked = await settled(ref, await tripjackHotels.book({ ...request, extra: { ...request.extra, held: true } }));
+      const booked = await settled(tripjackHotels.status!, ref, await tripjackHotels.book({ ...request, extra: { ...request.extra, held: true } }));
       return booked.status === "CONFIRMED" ? done() : failed(booked.staffNote ?? booked.message ?? booked.status);
     }
   } else {
-    const booked = await settled(ref, await tripjackHotels.book(request));
+    const booked = await settled(tripjackHotels.status!, ref, await tripjackHotels.book(request));
     if (booked.status === "FAILED") return failed(booked.message);
     if (c.step === "instant") return done(booked.status === "CONFIRMED" ? undefined : "still in progress at TripJack");
   }
-  const cancelled = await tripjackHotels.cancel!(ref);
+  const cancelled = await cancelHotel(ref);
   // TripJack wants its own answer to the cancellation in the logs.
   if (cancelled.message === CANCEL_UNANSWERED) return failed("cancelled, but TripJack's answer to the cancellation didn't arrive, so the log is incomplete");
   return done(cancelled.pending ? "cancellation still in progress at TripJack" : undefined);
@@ -597,7 +652,7 @@ export async function runHotels(opts: RunOptions, only?: string) {
 /** Only the cases that didn't go through last time (failed, skipped, never run) or were left in progress. */
 export async function rerun(opts: RunOptions) {
   const last = readResults(opts.out);
-  const again = (x?: CaseResult) => x?.outcome !== "DONE" || /still in progress/.test(x.note ?? "");
+  const again = (x?: CaseResult) => x?.outcome !== "DONE" || /in progress/i.test(x.note ?? "");
   await runFlightCases(opts, FLIGHT_CASES.filter((c) => again(last.flights[c.no])));
   await runHotelCases(opts, HOTEL_CASES.filter((c) => again(last.hotels[String(c.no)])));
 }
@@ -633,42 +688,72 @@ export async function cancelAll(opts: RunOptions) {
   const results = readResults(opts.out);
   for (const b of results.bookings.filter((x) => !x.cancelled && !x.leave)) {
     const calls: WireCall[] = [];
+    const name = `${b.product === "HOTEL" ? "Hotel" : "Flight"} case ${b.case} ${b.bookingId}`;
     let note = "cancelled";
+    let gone = false;
     try {
       await recordTripjack(
         (c) => calls.push(c),
         async () => {
           if (b.product === "HOTEL") {
             await tripjackHotels.status!(b.bookingId);
-            await tripjackHotels.cancel!(b.bookingId);
-          } else {
-            await tripjackFlights.cancelQuote!(b.bookingId, { paid: b.amount, itinerary: { search: { pax: b.pax } } });
-            const res = await tripjackFlights.cancel!(b.bookingId);
-            await sleep(certifyPace.gap * 4);
-            await tripjackFlights.cancelStatus!(b.bookingId, res.amendmentId);
-          }
+            await cancelHotel(b.bookingId);
+          } else gone = !(await cancelFlight(b));
         },
       );
       b.cancelled = true;
     } catch (e) {
-      const why = (e as Error).message.slice(0, 200);
+      const why = reason(e);
       // A booking TripJack turned down was never made.
       if (/no order found/i.test(why)) {
         b.cancelled = true;
         save(opts.out, results);
-        opts.log?.(`${b.product === "HOTEL" ? "Hotel" : "Flight"} case ${b.case} ${b.bookingId}: nothing to cancel, TripJack never made this booking`);
+        opts.log?.(`${name}: nothing to cancel, TripJack never made this booking`);
         continue;
       }
-      note = `couldn't cancel: ${why}`;
-      if (/unable to raise amendment/i.test(why)) note += ' (run "cancel" again 15 minutes or more after booking)';
+      const code = (e as SupplierError).code;
+      note = `couldn't cancel: ${why}${CANCEL_HINTS[code] ? ` (${CANCEL_HINTS[code]})` : ""}`;
+    }
+    if (gone) {
+      save(opts.out, results);
+      opts.log?.(`${name}: nothing to cancel, TripJack shows it as failed or already cancelled`);
+      continue;
     }
     const folder = b.product === "HOTEL" ? join(hotelFolder(14), `case ${b.case} ${b.bookingId}`) : join("flights", "cancellation", `case-${b.case} ${b.bookingId}`);
     const dir = join(opts.out, note === "cancelled" ? folder : join("failed", folder));
+    rmSync(join(opts.out, "failed", folder), { recursive: true, force: true });
     if (note !== "cancelled") writeAll(dir, calls);
     else (b.product === "HOTEL" ? writeHotelLogs : writeFlightLogs)(dir, calls);
     save(opts.out, results);
-    opts.log?.(`${b.product === "HOTEL" ? "Hotel" : "Flight"} case ${b.case} ${b.bookingId}: ${note}`);
+    opts.log?.(`${name}: ${note}`);
   }
 }
+
+/** False when there was nothing left to cancel. */
+async function cancelFlight(b: MadeBooking): Promise<boolean> {
+  // TripJack only cancels a ticketed booking, so its status goes in the log first.
+  const now = await tripjackFlights.status!(b.bookingId);
+  if (now.status === "FAILED") return false;
+  // Asking the charges first is optional at TripJack: a refusal there doesn't stop the cancellation.
+  await tripjackFlights.cancelQuote!(b.bookingId, { paid: b.amount, itinerary: { search: { pax: b.pax } } }).catch(() => null);
+  const res = await tripjackFlights.cancel!(b.bookingId);
+  await sleep(certifyPace.gap * 4);
+  await tripjackFlights.cancelStatus!(b.bookingId, res.amendmentId);
+  return true;
+}
+
+/** TripJack's message and, where it gives one, the detail behind it (often the airline's own reason). */
+function reason(e: unknown) {
+  const { message, details } = e as SupplierError;
+  const more = Array.isArray(details) ? (details[0] as { details?: unknown } | undefined)?.details : undefined;
+  return [message, typeof more === "string" && more !== message ? more : ""].filter(Boolean).join(": ").slice(0, 300);
+}
+
+/** By TripJack's error code. */
+const CANCEL_HINTS: Record<string, string> = {
+  "2518": 'not ticketed yet; run "cancel" again later',
+  "2540": "TripJack's support has to cancel this one",
+  "2563": "TripJack's supplier won't cancel it online",
+};
 
 export const results = readResults;
